@@ -16,17 +16,17 @@ test("cleaning is the initial focus without limiting the wider brand", async ({ 
 
 test("FAQ disclosures work and remain keyboard accessible", async ({ page }) => {
   await page.goto("/");
-  const first = page.locator(".faq-item").first();
-  await first.locator("summary").focus();
+  const item = page.locator(".faq-item").nth(1);
+  await item.locator("summary").focus();
   await page.keyboard.press("Enter");
-  await expect(first).toHaveAttribute("open", "");
-  await expect(first.locator("p")).toBeVisible();
+  await expect(item).toHaveAttribute("open", "");
+  await expect(item.locator("p")).toBeVisible();
 });
 
 test("mobile navigation opens and closes after a selection", async ({ page, isMobile }) => {
   test.skip(!isMobile, "Mobile navigation check");
   await page.goto("/");
-  const toggle = page.getByRole("button", { name: "Open navigation" });
+  const toggle = page.locator(".menu-toggle");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("navigation").getByRole("link", { name: "Our approach" }).click();

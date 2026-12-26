@@ -14,7 +14,7 @@ GRANT USAGE ON SCHEMA public TO covert_pulse_test_runtime;
 GRANT SELECT ON tenants, app_users, tenant_memberships TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE ON enquiries TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE ON follow_up_tasks TO covert_pulse_test_runtime;
-GRANT SELECT, INSERT ON enquiry_activities TO covert_pulse_test_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON enquiry_activities TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO covert_pulse_test_runtime;
 
 INSERT INTO tenants (id, name) VALUES

@@ -106,3 +106,28 @@ test("rejects suspended or closed tenants", async () => {
   assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
   assert.equal(fake.released, true);
 });
+
+test("follow-up task and activity writes share one transaction and roll back together", async () => {
+  const activityInsert = "INSERT INTO enquiry_activities";
+  const fake = fakePool({ failOn: activityInsert });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(repository.withTenantTransaction(principal, async tx => {
+    await tx.insertTask({
+      id: "aaaaaaaa-0000-4000-8000-000000000002",
+      enquiryId: "aaaaaaaa-0000-4000-8000-000000000001",
+      title: "Call customer", description: null, assignedToUserId: principal.userId,
+      dueAt: "2026-12-27T09:00:00.000Z", status: "pending", completedAt: null,
+      createdAt: "2026-12-26T12:00:00.000Z", updatedAt: "2026-12-26T12:00:00.000Z", version: 1
+    });
+    await tx.insertActivity({
+      id: "aaaaaaaa-0000-4000-8000-000000000003",
+      enquiryId: "aaaaaaaa-0000-4000-8000-000000000001",
+      activityType: "follow_up_task.created", summary: "Task created",
+      metadata: {}, occurredAt: "2026-12-26T12:00:00.000Z"
+    });
+  }), /simulated database failure/);
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO follow_up_tasks")));
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO enquiry_activities")));
+  assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
+  assert.equal(fake.released, true);
+});

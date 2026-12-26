@@ -41,7 +41,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
     async createTask(principal, input = {}) {
       principalFor(principal, WRITE_ROLES);
       const enquiryId = text(input.enquiryId, "enquiryId", 128);
-      const title = text(input.title, "title");
+      const title = text(input.title, "title", 200);
       const dueAt = timestamp(input.dueAt, "dueAt");
       const description = input.description == null ? null : text(input.description, "description", 2000);
       const assignedToUserId = input.assignedToUserId == null ? principal.userId : text(input.assignedToUserId, "assignedToUserId", 128);

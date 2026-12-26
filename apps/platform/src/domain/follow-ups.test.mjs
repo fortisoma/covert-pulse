@@ -82,6 +82,8 @@ test("team members can complete only tasks assigned to themselves", async () => 
   const f = fixture();
   const task = await f.service.createTask(owner, { enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00Z" });
   await assert.rejects(f.service.completeTask(teamMember, { taskId: task.id, expectedVersion: 1 }), error => error.code === "FORBIDDEN");
+  const manager = { userId: "manager-user", tenantId: "tenant-a", role: "manager" };
+  await assert.rejects(f.service.completeTask(manager, { taskId: task.id, expectedVersion: 1 }), error => error.code === "FORBIDDEN");
   const ownTask = await f.service.createTask(teamMember, { enquiryId: "enquiry-a", title: "Email customer", dueAt: "2026-12-27T10:00:00Z" });
   const completed = await f.service.completeTask(teamMember, { taskId: ownTask.id, expectedVersion: 1 });
   assert.equal(completed.status, "completed");

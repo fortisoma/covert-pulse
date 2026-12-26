@@ -113,9 +113,25 @@ CREATE POLICY tenant_memberships_isolation ON tenant_memberships
 
 ALTER TABLE enquiries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE enquiries FORCE ROW LEVEL SECURITY;
-CREATE POLICY enquiries_tenant_isolation ON enquiries
-  USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
-  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+CREATE POLICY enquiries_active_membership_isolation ON enquiries
+  USING (
+    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+    AND EXISTS (
+      SELECT 1 FROM tenant_memberships membership
+      WHERE membership.tenant_id = enquiries.tenant_id
+        AND membership.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+        AND membership.status = 'active'
+    )
+  )
+  WITH CHECK (
+    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+    AND EXISTS (
+      SELECT 1 FROM tenant_memberships membership
+      WHERE membership.tenant_id = enquiries.tenant_id
+        AND membership.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+        AND membership.status = 'active'
+    )
+  );
 
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events FORCE ROW LEVEL SECURITY;

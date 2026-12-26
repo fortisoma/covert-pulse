@@ -110,7 +110,7 @@ test("status transitions are constrained, versioned and audited", async () => {
   assert.equal(audit.at(-1).metadata.from, "new");
   assert.equal(audit.at(-1).metadata.to, "contacted");
   await assert.rejects(
-    service.transition(ownerA, { enquiryId: created.id, toStatus: "won", expectedVersion: 2 }),
+    service.transition(ownerA, { enquiryId: created.id, toStatus: "new", expectedVersion: 2 }),
     error => error.code === "INVALID_TRANSITION"
   );
 });

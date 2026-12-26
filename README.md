@@ -36,3 +36,14 @@ COVERT PULSE helps service businesses identify and improve gaps in enquiry respo
 ## Deployment
 
 The site is static and can be deployed to a static host such as Cloudflare Pages. Do not deploy publicly until the launch checklist above is complete.
+
+
+## Website experience direction
+
+The current design branch develops an original **Opportunity Control** identity for COVERT PULSE. It uses a warm mineral-paper, graphite, signal-orange and acid-lime palette, editorial typography and operational field-note graphics. This direction is intentionally independent from the LANEVANT SYSTEMS visual identity.
+
+The experience includes an interactive six-stage opportunity journey and a local-only revenue scenario calculator. The calculator uses only visitor-entered assumptions; it does not use industry benchmarks, predict outcomes, transmit answers or store them. It is not a promise of recoverable revenue.
+
+Design research and the adaptation principles are recorded in [docs/design-research-and-direction.md](docs/design-research-and-direction.md).
+
+The design branch is not production-ready. Pricing, diagnostic scope, enquiry handling, privacy/legal details, metadata imagery and final browser/accessibility review remain release gates.

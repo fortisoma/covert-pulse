@@ -50,3 +50,54 @@
  .hero-art .pipe-highlight:after,.hero-art .pipe-highlight .pipe-dot{animation:none}
  .map-interface-head:after{transition:none}
 }
+
+/* Hero atmosphere: a quiet signal layer that adds depth without competing with the proposition. */
+.hero {
+  isolation: isolate;
+}
+.hero::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 22px -38px 34px -38px;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 79% 43%, rgba(213, 235, 115, .19), transparent 38%),
+    radial-gradient(ellipse at 15% 12%, rgba(240, 90, 59, .075), transparent 35%),
+    linear-gradient(rgba(27, 32, 28, .035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(27, 32, 28, .035) 1px, transparent 1px);
+  background-size: auto, auto, 34px 34px, 34px 34px;
+  mask-image: linear-gradient(90deg, transparent 0%, #000 13%, #000 88%, transparent 100%);
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  top: 48px;
+  bottom: 65px;
+  left: 50%;
+  width: 1px;
+  pointer-events: none;
+  background: linear-gradient(transparent, rgba(166, 184, 112, .38) 22%, rgba(166, 184, 112, .12) 78%, transparent);
+}
+.hero-copy,
+.hero-art,
+.hero-index {
+  z-index: 1;
+}
+.hero-art {
+  box-shadow: 12px 12px 0 var(--lime), 0 24px 60px rgba(27, 32, 28, .10);
+}
+@media (max-width: 800px) {
+  .hero::before {
+    inset: 12px -16px 24px;
+    background-size: auto, auto, 30px 30px, 30px 30px;
+  }
+  .hero::after {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero::before,
+  .hero::after { transition: none; }
+}

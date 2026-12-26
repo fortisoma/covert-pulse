@@ -4,7 +4,7 @@ test("homepage communicates COVERT PULSE's contractor growth proposition", async
   await page.goto("/");
   await expect(page).toHaveTitle(/COVERT PULSE/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Make every enquiry easier to move forward");
-  await expect(page.getByRole("link", { name: "Explore the six-stage journey", exact: true })).toBeVisible();
+  await expect(page.locator(".hero-actions").getByRole("link", { name: /Explore the six-stage journey/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: /More leads won't fix/i })).toBeVisible();
 });
 

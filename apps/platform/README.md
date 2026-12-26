@@ -19,6 +19,10 @@ The platform now has an independently buildable Next.js 16.4.6 application using
 - A constrained enquiry status lifecycle.
 - Optimistic concurrency through record versions.
 - Audit events for creation and status transitions.
+- Tenant-scoped follow-up tasks with an assignee, due date, pending/completed state and optimistic completion.
+- An enquiry-linked activity timeline with actor identity, event timestamp and structured metadata.
+- Atomic task, activity and audit writes inside the same tenant transaction; activity history is append-only.
+- A second PostgreSQL migration adds forced RLS and tenant-consistent foreign keys for tasks and activities. CI applies both migrations and tests cross-tenant, mismatched-identity and revoked-membership access.
 - A PostgreSQL repository adapter that sets transaction-local tenant/user context, rechecks active membership and database-authoritative role, and commits or rolls back atomically.
 - A PostgreSQL schema with forced row-level security for tenant, identity, membership, enquiry and audit records.
 - Automated tests for tenant separation, permissions, invalid transitions, stale writes and transaction handling.

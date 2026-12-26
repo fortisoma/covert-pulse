@@ -126,6 +126,10 @@ export async function assertPostgresRuntimeRole({ pool } = {}) {
        role.rolcreatedb AS can_create_database,
        role.rolcreaterole AS can_create_roles,
        role.rolreplication AS can_replicate,
+       EXISTS (
+         SELECT 1 FROM pg_auth_members AS membership
+         WHERE membership.member = role.oid
+       ) AS has_any_role_membership,
        pg_has_role(role.oid, 'covert_pulse_identity_lookup_owner', 'MEMBER')
          AS member_of_identity_lookup_owner,
        has_schema_privilege(role.oid, 'public', 'USAGE') AS can_use_public_schema,
@@ -176,6 +180,19 @@ export async function assertPostgresRuntimeRole({ pool } = {}) {
          )
          FROM expected_privileges
        ) AS table_privileges_match,
+       (
+         WITH protected_tables(table_name) AS (
+           VALUES
+             ('app_users'), ('tenant_memberships'), ('tenants'), ('enquiries'),
+             ('follow_up_tasks'), ('enquiry_activities'), ('audit_events')
+         )
+         SELECT bool_and(
+           NOT has_table_privilege(role.oid, format('public.%I', table_name), 'TRUNCATE')
+           AND NOT has_table_privilege(role.oid, format('public.%I', table_name), 'REFERENCES')
+           AND NOT has_table_privilege(role.oid, format('public.%I', table_name), 'TRIGGER')
+         )
+         FROM protected_tables
+       ) AS no_elevated_table_privileges,
        EXISTS (
          SELECT 1
          FROM pg_class AS relation
@@ -196,11 +213,13 @@ export async function assertPostgresRuntimeRole({ pool } = {}) {
     role.can_create_database === false &&
     role.can_create_roles === false &&
     role.can_replicate === false &&
+    role.has_any_role_membership === false &&
     role.member_of_identity_lookup_owner === false &&
     role.can_use_public_schema === true &&
     role.can_create_in_public_schema === false &&
     role.can_resolve_membership === true &&
     role.table_privileges_match === true &&
+    role.no_elevated_table_privileges === true &&
     role.owns_or_inherits_protected_tables === false;
   if (!safe) {
     throw boundaryError(

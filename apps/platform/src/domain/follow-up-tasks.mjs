@@ -71,8 +71,16 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
     async list(principalContext, filters = {}) {
       principal(principalContext, READ_ROLES);
       const enquiryId = filters.enquiryId == null ? null : text(filters.enquiryId, "enquiryId", 128);
+      const status = filters.status ?? null;
+      if (status !== null && !["pending", "completed", "cancelled"].includes(status)) {
+        throw new DomainError("INVALID_TASK_STATUS", "The requested task status is not recognised.");
+      }
+      const limit = filters.limit ?? 50;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new DomainError("VALIDATION_ERROR", "limit must be an integer from 1 to 100.");
+      }
       return repository.withTenantTransaction(principalContext, async tx =>
-        (await tx.listTasks({ enquiryId, status: filters.status ?? null, limit: filters.limit ?? 50 })).map(frozen));
+        (await tx.listTasks({ enquiryId, status, limit })).map(frozen));
     },
 
     async complete(principalContext, { taskId, expectedVersion } = {}) {

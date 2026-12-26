@@ -1,0 +1,66 @@
+name: COVERT PULSE design preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+  push:
+    branches:
+      - design/opportunity-control-experience
+  workflow_dispatch:
+    inputs:
+      preview_ref:
+        description: Branch or commit to preview
+        required: true
+        default: design/opportunity-control-experience
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  pull-requests: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.pull_request.head.ref == 'design/opportunity-control-experience'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out preview source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || inputs.preview_ref || github.ref }}
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Build preview for GitHub Pages
+        run: npm run build
+        env:
+          GITHUB_PAGES: "true"
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload preview artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+  # GitHub Pages rejects deployments originating from pull_request events.
+  # Keep PR validation, but publish only from an authorised branch push or manual dispatch.
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Publish preview
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -35,7 +35,7 @@ export function initHomepageRefinements() {
   const stageButtons = [...document.querySelectorAll(".stage-button")];
   const updateProgress = (button) => {
     const index = stageButtons.indexOf(button);
-    if (map && index >= 0) map.style.setProperty("--journey-progress", `${((index + 1) / stageButtons.length) * 100}%`);
+    if (map && index >= 0) map.style.setProperty("--journey-progress", `${Math.round(((index + 1) / stageButtons.length) * 1000) / 10}%`);
   };
   if (stageButtons.length) {
     updateProgress(stageButtons.find(button => button.getAttribute("aria-pressed") === "true") || stageButtons[0]);

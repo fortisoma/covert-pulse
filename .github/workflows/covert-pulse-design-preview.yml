@@ -5,6 +5,11 @@ on:
     branches:
       - design/opportunity-control-experience
   workflow_dispatch:
+    inputs:
+      preview_ref:
+        description: Branch or commit to preview
+        required: true
+        default: design/opportunity-control-experience
 
 permissions:
   contents: read
@@ -19,8 +24,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out preview branch
+      - name: Check out preview source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.preview_ref || github.ref }}
       - name: Set up Node
         uses: actions/setup-node@v4
         with:

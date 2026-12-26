@@ -190,8 +190,16 @@ test("accepts only a non-superuser, NOBYPASSRLS runtime role with narrow grants"
     can_login: true,
     is_superuser: false,
     bypasses_rls: false,
+    can_create_database: false,
+    can_create_roles: false,
+    can_replicate: false,
+    has_any_role_membership: false,
     member_of_identity_lookup_owner: false,
+    can_use_public_schema: true,
+    can_create_in_public_schema: false,
     can_resolve_membership: true,
+    table_privileges_match: true,
+    no_elevated_table_privileges: true,
     owns_or_inherits_protected_tables: false
   };
   const pool = { async query(sql, values) {

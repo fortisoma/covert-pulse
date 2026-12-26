@@ -3,7 +3,7 @@
 This repository contains two independently deployable experiences:
 
 - The public COVERT PULSE marketing website remains the existing Vite application at the repository root.
-- `apps/platform` contains the authenticated Opportunity Control product, developed independently from the marketing runtime.
+- `apps/platform` contains the Opportunity Control product, developed independently from the marketing runtime.
 
 ## Product journey
 
@@ -11,7 +11,7 @@ Enquiry → Response → Survey (where needed) → Quotation → Follow-up → O
 
 ## Implemented domain foundation
 
-The platform now has an independently buildable Next.js 16.4.6 application using the current PREMA engineering runtime baseline (React 19.3.1), with its own app shell and non-sensitive `/api/health` endpoint. The first business capability is a framework-independent enquiry domain service in `src/domain/enquiries.mjs`. It currently provides:
+The platform has an independently buildable Next.js 16.4.6 application using the current PREMA engineering runtime baseline (React 19.3.1), with its own app shell and non-sensitive `/api/health` endpoint. The first business capability is a framework-independent enquiry domain service in `src/domain/enquiries.mjs`. It currently provides:
 
 - Tenant-scoped create, list and read operations through a tenant-bound repository transaction.
 - Role-gated read and write operations.
@@ -25,14 +25,23 @@ The platform now has an independently buildable Next.js 16.4.6 application using
 - PostgreSQL migrations add forced RLS and tenant-consistent foreign keys for tasks and activities, then add issuer-scoped identity mapping and a read-only pre-authentication membership lookup. CI applies all three migrations and tests cross-tenant, mismatched-identity and revoked-membership access.
 - A PostgreSQL repository adapter that sets transaction-local tenant/user context, rechecks active membership and database-authoritative role, and commits or rolls back atomically.
 - A PostgreSQL membership-directory adapter that calls a narrowly scoped pre-authentication lookup function with parameterised issuer, subject and tenant values.
+- A provider-neutral tenant-principal resolver that maps verified issuer/subject claims to internal identity and active membership.
+- A server request-boundary factory that composes the verified-session adapter, membership directory and tenant-principal resolver. It reads only an opaque `__Host-cp_session` cookie, treats `x-cp-workspace-id` as an untrusted selection hint, and rejects cross-origin state-changing requests.
+- A PostgreSQL runtime-role guard that fails closed unless the connected role is login-enabled, non-superuser, `NOBYPASSRLS`, not a member of the identity lookup owner, not an owner of protected tables, and has only the required identity-lookup function execution capability.
 - A PostgreSQL schema with forced row-level security for tenant, identity, membership, enquiry and audit records.
-- Automated tests for tenant separation, permissions, invalid transitions, stale writes and transaction handling.
+- Automated tests for tenant separation, permissions, invalid transitions, stale writes, transaction handling, request-origin enforcement, cookie ambiguity, untrusted browser claims and runtime-role invariants.
 
 ## Important implementation boundary
 
-This is a domain layer, **not yet an authenticated or deployable customer application**. There is no production identity provider, database adapter, HTTP API, user interface, or live external integration in this increment.
+This is an engineering foundation, **not yet an authenticated or deployable customer application**. No production identity provider, verified-session implementation, login/session issuance flow, session store, production database, authenticated business route, customer workspace, or live external integration is configured.
 
-The service requires a principal created server-side from a verified session and active tenant membership. Never trust a tenant ID, role or user ID supplied by the browser. Task assignment is deliberately limited to the active member creating the task until a permission-aware tenant membership directory and assignee-selection flow exist. The PostgreSQL repository enforces tenant scoping in SQL and commits task, activity and audit writes atomically. The domain tests use an in-memory fixture and a mocked PostgreSQL client. The CI workflow additionally runs both SQL migrations and tenant-isolation checks against a disposable PostgreSQL 16 service. No production database is provisioned or connected, no identity provider is configured, and no authenticated HTTP API, customer workspace UI or live external integration is enabled.
+The request-boundary factory is provider-neutral and dependency-injected. The eventual session verifier must validate signature or opaque-session state, issuer, audience, expiry and revocation before returning claims. The browser cannot supply identity, user ID or role. A browser-selected tenant is only a membership lookup hint; the active membership directory supplies the internal user, tenant and role. The PostgreSQL repository independently rechecks active membership, tenant status and database-authoritative role inside every tenant transaction.
+
+State-changing requests require an exact match to the configured canonical application Origin; a present Fetch Metadata header must identify a same-origin request. The session cookie is read as an opaque server-side credential. Cookie issuance and its secure attributes must be implemented by the eventual identity/session adapter; this increment does not create or issue sessions.
+
+The runtime-role guard verifies an existing database identity and grants; it does not create roles or grant privileges. Deployment must provision a dedicated non-superuser `NOBYPASSRLS` application role, grant only the required table operations under forced RLS and EXECUTE on the restricted identity lookup function, and verify the guard using that exact role. The identity lookup function owner remains separate and must never be used as the application connection identity.
+
+Task assignment is deliberately limited to the active member creating the task until a permission-aware tenant membership directory and assignee-selection flow exist. The CI workflow runs migrations and tenant-isolation checks against a disposable PostgreSQL 16 service. No production database is provisioned or connected, and no customer data may be accepted.
 
 ## Engineering principles
 
@@ -43,37 +52,27 @@ The service requires a principal created server-side from a verified session and
 - No AI agent can bypass tenant permissions or approval policy.
 - A capability is operational only after reproducible tests and deployment verification.
 
-## Run domain tests
+## Run the application shell and checks
 
-From this directory, install dependencies and run the application shell:
+From this directory:
 
 ```bash
 npm install
 npm run dev
-```
-
-The app shell is intentionally not an authenticated workspace. It explains that customer access is disabled until identity and tenant provisioning are implemented. The health endpoint reports application availability only; it exposes no tenant or customer data.
-
-Run the domain and repository tests from this directory:
-
-```bash
 npm test
 npm run typecheck
 npm run lint
 npm run build
 ```
 
+The app shell intentionally states that customer access is disabled. The health endpoint reports application availability only; it exposes no tenant or customer data.
 
-## Provider-neutral identity boundary (implemented foundation)
+## Provider-neutral identity boundary
 
-`src/infrastructure/tenant-principal.mjs` defines the boundary between a provider-specific verified-session adapter and the platform's internal tenant principal. It does not implement login, cookies, OAuth, magic links or a session store.
+`src/infrastructure/tenant-principal.mjs` defines the trust contract between a provider-specific verified-session adapter and the internal tenant principal. It does not implement login, OAuth, magic links or a session store.
 
-The resolver:
-- Accepts an opaque session token supplied by trusted server-side request handling, never browser claims or a browser-created principal.
-- Delegates cryptographic/session verification to an injected adapter. That adapter must validate signature, issuer, audience, expiry and revocation/session state before returning issuer, subject and expiry.
-- Treats a requested tenant UUID only as a workspace-selection hint.
-- Resolves the verified external issuer/subject pair against an active-membership directory; internal user ID, tenant ID and role come only from that directory.
-- Rejects expired/incomplete claims, missing membership, mismatched tenant responses, malformed internal IDs and unknown roles.
-- Returns a frozen principal marked in-process by the resolver. The PostgreSQL repository still independently rechecks active membership, tenant status and database-authoritative role inside each transaction.
+`src/infrastructure/authenticated-request-boundary.mjs` composes that resolver with the PostgreSQL membership directory. It does not accept a browser-created principal, identity claim, user ID or role. The selected tenant header is never authority; PostgreSQL must confirm active membership for the verified issuer/subject pair. State-changing methods require the configured exact Origin and reject cross-site Fetch Metadata.
 
-The PostgreSQL membership-directory adapter and restricted SQL lookup function are implemented as foundations. The production session verifier, trusted cookie/session transport, HTTP route integration, CSRF protections, runtime database grants/configuration and provider selection remain unimplemented. The resolver's tests use deterministic fakes and prove the contract, not an end-to-end authentication flow. No customer data may be accepted on this basis alone.
+`assertPostgresRuntimeRole` is a fail-closed deployment/readiness check, not a provisioning script. It verifies that the connected runtime identity is login-enabled, non-superuser, `NOBYPASSRLS`, not a member of the identity lookup function owner, not an owner of protected tables, and can execute the restricted lookup function.
+
+These modules and their unit tests establish contracts and integration seams, not a complete end-to-end authentication implementation. Provider selection, session verification and issuance, runtime role provisioning/grants, actual protected route adoption, database provisioning and end-to-end security review remain required. No customer data may be accepted on this basis alone.

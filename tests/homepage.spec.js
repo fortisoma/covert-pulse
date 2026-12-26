@@ -82,3 +82,33 @@ test("no horizontal overflow at common mobile viewport", async ({ page, isMobile
   const dimensions=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,content:document.documentElement.scrollWidth}));
   expect(dimensions.content).toBeLessThanOrEqual(dimensions.viewport);
 });
+
+
+test("small text and primary controls maintain strong contrast", async ({ page }) => {
+  await page.goto("/");
+  const ratios = await page.evaluate(() => {
+    const luminance = (rgb) => {
+      const values = rgb.match(/[\\d.]+/g).slice(0,3).map(Number).map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * values[0] + 0.7152 * values[1] + 0.0722 * values[2];
+    };
+    const ratio = (foreground, background) => {
+      const [high, low] = [luminance(foreground), luminance(background)].sort((a,b) => b-a);
+      return (high + 0.05) / (low + 0.05);
+    };
+    const pairs = [
+      [".hero .eyebrow", ".hero"],
+      [".hero h1 em", ".hero"],
+      [".hero .button-primary", ".hero .button-primary"],
+      [".detail-toggle", ".friction-card"],
+      [".stage-detail-top", ".stage-detail"],
+      [".calculator-foot", ".calculator"],
+      [".faq-item>p", ".faq-section"]
+    ];
+    return pairs.map(([foreground, background]) => {
+      const fg = document.querySelector(foreground);
+      const bg = document.querySelector(background);
+      return { selector: foreground, value: ratio(getComputedStyle(fg).color, getComputedStyle(bg).backgroundColor) };
+    });
+  });
+  for (const item of ratios) expect(item.value, item.selector).toBeGreaterThanOrEqual(4.5);
+});

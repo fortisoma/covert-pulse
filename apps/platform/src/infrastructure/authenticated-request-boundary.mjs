@@ -2,6 +2,12 @@ import { createPostgresMembershipDirectory } from "./postgres-membership-directo
 import { createTenantPrincipalResolver } from "./tenant-principal.mjs";
 
 export const SESSION_COOKIE_NAME = "__Host-cp_session";
+export const SESSION_COOKIE_OPTIONS = Object.freeze({
+  httpOnly: true,
+  secure: true,
+  sameSite: "lax",
+  path: "/"
+});
 export const WORKSPACE_SELECTION_HEADER = "x-cp-workspace-id";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const SESSION_VALUE = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
@@ -145,12 +151,11 @@ export async function assertPostgresRuntimeRole({ pool } = {}) {
     role.can_resolve_membership === true &&
     role.owns_or_inherits_protected_tables === false;
   if (!safe) {
-    const error = boundaryError(
+    throw boundaryError(
       "The PostgreSQL runtime identity does not satisfy the least-privilege contract.",
       "DATABASE_RUNTIME_ROLE_UNSAFE",
       503
     );
-    throw error;
   }
   return Object.freeze({ roleName: role.role_name, verified: true });
 }

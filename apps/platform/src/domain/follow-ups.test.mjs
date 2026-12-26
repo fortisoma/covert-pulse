@@ -93,7 +93,7 @@ test("team members can complete only tasks assigned to themselves", async () => 
 test("enforces tenant isolation and read-only permissions", async () => {
   const f = fixture();
   const task = await f.service.createTask(owner, { enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00Z" });
-  assert.deepEqual(await f.service.listTasks(otherTenant, { enquiryId: "enquiry-a" }), []);
+  await assert.rejects(f.service.listTasks(otherTenant, { enquiryId: "enquiry-a" }), error => error.code === "NOT_FOUND");
   await assert.rejects(f.service.completeTask(otherTenant, { taskId: task.id, expectedVersion: 1 }), error => error.code === "NOT_FOUND");
   const reader = { userId: "reader", tenantId: "tenant-a", role: "read_only" };
   await assert.rejects(f.service.createTask(reader, { enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00Z" }), error => error.code === "FORBIDDEN");

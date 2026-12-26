@@ -29,6 +29,11 @@ INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', 'tenant_owner'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '22222222-2222-4222-8222-222222222222', 'tenant_owner');
 
+-- Retained but revoked membership: foreign keys alone must not make this a valid assignee.
+INSERT INTO tenant_memberships (tenant_id, user_id, role, status)
+VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        '22222222-2222-4222-8222-222222222222', 'team_member', 'revoked');
+
 INSERT INTO enquiries (id, tenant_id, contact_name, email, created_by) VALUES
   ('aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'A Contact', 'a-contact@example.test', '11111111-1111-4111-8111-111111111111'),
   ('bbbbbbbb-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'B Contact', 'b-contact@example.test', '22222222-2222-4222-8222-222222222222');
@@ -90,6 +95,22 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'tenant A can read tenant B enquiry';
   END IF;
+
+  BEGIN
+    INSERT INTO follow_up_tasks
+      (tenant_id, enquiry_id, title, assigned_to_user_id, due_at, created_by)
+    VALUES (
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'aaaaaaaa-0000-4000-8000-000000000001',
+      'Assign to revoked member',
+      '22222222-2222-4222-8222-222222222222',
+      '2026-12-27T09:00:00Z',
+      '11111111-1111-4111-8111-111111111111'
+    );
+    RAISE EXCEPTION 'task assignment to revoked member unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
 
   BEGIN
     INSERT INTO enquiries (tenant_id, contact_name, email, created_by)

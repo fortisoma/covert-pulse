@@ -82,3 +82,8 @@ The app shell intentionally states that customer access is disabled. The health 
 `assertPostgresRuntimeRole` is a fail-closed deployment/readiness check, not a provisioning script. It verifies that the connected runtime identity is login-enabled, non-superuser, `NOBYPASSRLS`, not a member of the identity lookup function owner, not an owner of protected tables, and can execute the restricted lookup function.
 
 These modules and their unit tests establish contracts and integration seams, not a complete end-to-end authentication implementation. Provider selection, session verification and issuance, runtime role provisioning/grants, actual protected route adoption, database provisioning and end-to-end security review remain required. No customer data may be accepted on this basis alone.
+
+
+## Proposed session lifecycle contract
+
+`docs/architecture/session-lifecycle-contract.md` defines the provider-neutral requirements for future opaque server-side sessions: issuance, digest-only persistence, verification, expiry, rotation, replay response, logout, revocation, failure behaviour and acceptance tests. It is a proposed specification only. It does not select an identity provider, implement a session store, issue credentials or enable authentication. Lifetime, MFA, provider-revocation and key-management policies remain open decisions.

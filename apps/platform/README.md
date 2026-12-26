@@ -11,7 +11,7 @@ Enquiry → Response → Survey (where needed) → Quotation → Follow-up → O
 
 ## Implemented domain foundation
 
-The first platform code is a framework-independent enquiry domain service in `src/domain/enquiries.mjs`. It currently provides:
+The platform now has an independently buildable Next.js 16.4.6 application using the current PREMA engineering runtime baseline (React 19.3.1), with its own app shell and non-sensitive `/api/health` endpoint. The first business capability is a framework-independent enquiry domain service in `src/domain/enquiries.mjs`. It currently provides:
 
 - Tenant-scoped create, list and read operations through a tenant-bound repository transaction.
 - Role-gated read and write operations.
@@ -40,8 +40,20 @@ The service requires a principal created server-side from a verified session and
 
 ## Run domain tests
 
-From this directory:
+From this directory, install dependencies and run the application shell:
+
+```bash
+npm install
+npm run dev
+```
+
+The app shell is intentionally not an authenticated workspace. It explains that customer access is disabled until identity and tenant provisioning are implemented. The health endpoint reports application availability only; it exposes no tenant or customer data.
+
+Run the domain and repository tests from this directory:
 
 ```bash
 npm test
+npm run typecheck
+npm run lint
+npm run build
 ```

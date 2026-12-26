@@ -18,7 +18,7 @@ The recommendations below are a conservative starting point for a multi-tenant c
 
 **Proposed default for initial launch:**
 - Idle timeout: **30 minutes** without qualifying user activity.
-- Absolute session lifetime: **12 hours** from authentication or successful step-up reauthentication.
+- Absolute session lifetime: **12 hours** from initial authentication for that session. A step-up used to authorise an action does **not** reset the absolute lifetime. Only a separately defined full reauthentication that deliberately establishes a new session may start a new absolute lifetime.
 - A session must end when either limit is reached.
 - The browser may warn users shortly before expiry, but only the server decides whether a session remains valid.
 - Background polling, open tabs, automated refreshes and non-user-initiated requests must not count as qualifying activity.
@@ -32,7 +32,7 @@ The recommendations below are a conservative starting point for a multi-tenant c
 **Proposed policy:**
 - Require MFA for privileged platform roles and any account with authority to manage users, memberships, billing, security settings or exports.
 - Require recent step-up authentication before changing authentication factors, changing recovery channels, viewing or exporting sensitive records at scale, changing tenant ownership/administrators, or performing other explicitly classified high-impact actions.
-- A successful step-up must be bound to the current user and session, have a short server-enforced freshness window, and be recorded as an authentication event.
+- A successful step-up must be bound to the current user and session, have a short server-enforced freshness window, and be recorded as an authentication event. It authorises only the scoped action(s) for which it was requested; it does not silently renew the session or reset idle/absolute expiry.
 - Do not assume that a provider's existing browser session or an access token proves the user is currently present.
 - Prefer phishing-resistant authentication where the selected provider and user environment support it; retain a reviewed recovery path that does not silently bypass the assurance requirement.
 
@@ -88,7 +88,7 @@ The recommendations below are a conservative starting point for a multi-tenant c
 - Keep operational security events distinct from customer business audit events.
 - Establish a documented retention schedule based on incident response, legal obligations, data minimisation and storage risk.
 - Proposed starting point for review: retain detailed session lifecycle audit events for **90 days**, then delete or aggregate unless a documented incident/legal hold applies. This is a proposal, not a statutory requirement or approved retention period.
-- Retention of revoked session tombstones must be long enough to prevent replay and support investigation, but bounded by the approved retention schedule.
+- Replay-prevention state (for example, revoked session-family identifiers and consumed token generations) has a distinct security purpose from detailed audit history. Its expiry must be derived from the maximum credential validity and replay threat model; it must not be deleted merely because the proposed 90-day detailed-audit period elapsed. Define a bounded, testable replay-state retention rule in the store design, and ensure deletion cannot make a still-valid or replayed credential acceptable.
 
 **Decision required:** Confirm retention periods and legal basis with the privacy/legal review before collecting production identity data.
 
@@ -125,7 +125,7 @@ The recommendations below are a conservative starting point for a multi-tenant c
 
 Before session implementation can be accepted, automated and integration tests must prove:
 
-1. Idle expiry and absolute expiry are independently enforced using server time.
+1. Idle expiry and absolute expiry are independently enforced using server time; step-up does not reset either timeout, and only the explicitly defined full reauthentication flow may establish a new session lifetime.
 2. Background polling and non-user activity do not keep a session alive.
 3. Activity cannot revive an expired, revoked or superseded session, race past logout/rotation, or extend absolute expiry.
 4. Step-up freshness is checked server-side for each protected action and cannot be replayed across users or sessions.
@@ -137,7 +137,7 @@ Before session implementation can be accepted, automated and integration tests m
 10. Raw tokens, digests, provider secrets and recovery secrets never appear in logs, traces, errors or audit records.
 11. Key rotation, unknown key IDs, retired keys and emergency key compromise follow the approved fail-closed procedure.
 12. Recovery, administrator revocation and all-session logout are authenticated, authorised, audited and tested.
-13. Retention/deletion jobs do not remove records needed to prevent replay or satisfy an active incident hold.
+13. Retention/deletion jobs keep replay-prevention state for the full approved replay-risk window, independently of detailed audit retention, and do not remove records needed to prevent replay or satisfy an active incident hold.
 14. Existing tenant membership and database-authoritative role checks remain mandatory on every protected request.
 15. Full CI, PostgreSQL isolation tests and independent security review pass before any production enablement.
 

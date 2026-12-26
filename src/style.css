@@ -78,13 +78,15 @@ body::after {
 }
 
 
-/* Replace every square-grid treatment with a restrained signal-contour field. */
+/* Restrained lime dot field; no contour rings or square grid. */
 .hero-art:before {
   opacity: 1;
   background-image:
     radial-gradient(ellipse at 78% 26%, rgba(213,235,115,.12), transparent 46%),
-    repeating-radial-gradient(ellipse at 78% 26%, transparent 0 25px, rgba(213,235,115,.13) 26px 27px, transparent 28px 52px);
-  background-size: auto, auto;
+    radial-gradient(circle, rgba(213,235,115,.43) 1.05px, transparent 1.5px);
+  background-size: auto, 12px 12px;
+  background-position: center, 0 0;
+  mask-image: radial-gradient(ellipse at 78% 28%, #000 0%, rgba(0,0,0,.82) 38%, transparent 78%);
 }
 body::after {
   display: none;

@@ -74,7 +74,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
 
     async listTasks(principal, { enquiryId, status, limit = 50 } = {}) {
       principalFor(principal, READ_ROLES);
-      const id = text(enquiryId, "enquiryId", 128);
+      const id = enquiryId == null ? null : text(enquiryId, "enquiryId", 128);
       if (status !== undefined && !["pending", "completed", "cancelled"].includes(status)) {
         throw new DomainError("VALIDATION_ERROR", "Task status is not recognised.");
       }
@@ -82,7 +82,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
         throw new DomainError("VALIDATION_ERROR", "limit must be an integer from 1 to 100.");
       }
       return repository.withTenantTransaction(principal, async tx => {
-        if (!await tx.getEnquiry(id)) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
+        if (id && !await tx.getEnquiry(id)) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
         return (await tx.listFollowUpTasks({ enquiryId: id, status, limit })).map(immutable);
       });
     },

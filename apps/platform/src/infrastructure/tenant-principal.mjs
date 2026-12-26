@@ -25,7 +25,7 @@ function requiredString(value, field) {
 function authenticationError(message, code = "AUTHENTICATION_REQUIRED") {
   const error = new Error(message);
   error.code = code;
-  error.status = code === "FORBIDDEN" ? 403 : 401;
+  error.status = code === "FORBIDDEN" ? 403 : code === "SESSION_SERVICE_UNAVAILABLE" ? 503 : 401;
   return error;
 }
 
@@ -60,7 +60,13 @@ export function createTenantPrincipalResolver({ sessionVerifier, membershipDirec
       let claims;
       try {
         claims = await sessionVerifier.verify(token);
-      } catch {
+      } catch (error) {
+        if (error?.code === "SESSION_STORE_UNAVAILABLE") {
+          throw authenticationError(
+            "The authentication service is temporarily unavailable.",
+            "SESSION_SERVICE_UNAVAILABLE"
+          );
+        }
         throw authenticationError("The session is invalid or has expired.");
       }
 

@@ -113,6 +113,37 @@ BEGIN
   END;
 
   BEGIN
+    INSERT INTO follow_up_tasks
+      (tenant_id, enquiry_id, title, assigned_to_user_id, due_at, created_by)
+    VALUES (
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'aaaaaaaa-0000-4000-8000-000000000001',
+      'Spoof creator',
+      '11111111-1111-4111-8111-111111111111',
+      '2026-12-27T09:00:00Z',
+      '22222222-2222-4222-8222-222222222222'
+    );
+    RAISE EXCEPTION 'task creation with spoofed creator unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO enquiry_activities
+      (tenant_id, enquiry_id, actor_user_id, activity_type, summary)
+    VALUES (
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'aaaaaaaa-0000-4000-8000-000000000001',
+      '22222222-2222-4222-8222-222222222222',
+      'note.added',
+      'Spoof actor'
+    );
+    RAISE EXCEPTION 'activity insert with spoofed actor unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
     INSERT INTO enquiries (tenant_id, contact_name, email, created_by)
     VALUES (
       'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',

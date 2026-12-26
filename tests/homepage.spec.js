@@ -96,11 +96,11 @@ test("small text and primary controls maintain strong contrast", async ({ page }
       return (high + 0.05) / (low + 0.05);
     };
     const pairs = [
-      [".hero .eyebrow", ".hero"],
-      [".hero h1 em", ".hero"],
+      [".hero .eyebrow", "html"],
+      [".hero h1 em", "html"],
       [".hero .button-primary", ".hero .button-primary"],
-      [".detail-toggle", ".friction-card"],
-      [".stage-detail-top", ".stage-detail"],
+      [".detail-toggle", ".gaps-section"],
+      [".stage-detail-top", ".map-interface"],
       [".calculator-foot", ".calculator"],
       [".faq-item>p", ".faq-section"]
     ];

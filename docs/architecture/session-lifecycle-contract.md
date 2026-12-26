@@ -17,7 +17,7 @@ A valid identity session is not tenant authority. Every request still requires a
 
 1. **Opaque bearer credential:** Use a cryptographically random opaque token with at least 256 bits of entropy. Do not put user IDs, tenant IDs, roles, permissions or provider claims in it.
 2. **Server-side authority:** Session validity and revocation are decided by the server-side session store, not browser state or a self-asserted client payload.
-3. **No plaintext persistence:** Persist only a keyed digest of the random token secret, never the raw token. Keep digest keys outside the database and source control. Use a non-secret key identifier in a strictly parsed token envelope (for example, `kid.secret`) so the verifier can select the correct key without trying every historical key. The secret portion must retain at least 256 bits of cryptographic entropy. Unknown or retired key identifiers fail closed and return the same generic unauthenticated outcome.
+3. **No plaintext persistence:** Persist only a keyed digest of the random token secret, never the raw token. Keep digest keys outside the database and source control. Use a non-secret key identifier in a strictly parsed, versioned token envelope so the verifier can select the correct key without trying every historical key. The envelope grammar, separator rules, key-ID character set and length, secret encoding, canonical encoding rules and total maximum length must be specified and tested before implementation. Reject duplicate separators, padding or alternate encodings unless explicitly part of the approved grammar. The secret portion must retain at least 256 bits of cryptographic entropy. Unknown or retired key identifiers fail closed and return the same generic unauthenticated outcome.
 4. **Provider-neutral identity:** Bind the session to the verified external `(issuer, subject)` pair. Never use email as the immutable identity key.
 5. **Bounded lifetime:** Enforce idle expiry and absolute expiry. Exact durations remain policy decisions pending risk and usability review.
 6. **Revocable:** Support revocation of one session, a session family, or all sessions for an external identity.
@@ -65,6 +65,14 @@ For every call it must validate token-envelope syntax and size; select the indic
 
 Return only verified issuer, subject and effective expiry. Never return tenant IDs, internal user IDs or application roles as authority. Membership remains the PostgreSQL directory's responsibility.
 
+### 5.1 Idle-time accounting
+
+The implementation must define how successful authenticated activity updates `last_activity_at`. Merely checking an old timestamp without safely recording activity can expire active users; updating it without concurrency controls can accidentally revive a revoked, superseded or expired session.
+
+The store operation that records activity must therefore be atomic and conditional on the same credential still being active, current-generation, non-revoked and within both expiry bounds at the time of the write. It must never extend absolute expiry. A concurrent logout, revocation or rotation must win over a stale activity update. Activity timestamps must be monotonic and derived from trusted server time.
+
+Whether activity is recorded on every request or under a bounded write-throttling interval is an unresolved performance/security policy decision. If throttled, the maximum interval and its effect on idle-expiry precision must be explicit and tested. The verifier's successful result must not be returned until the required activity-state operation has safely completed or the approved policy explicitly defines an equivalent atomic operation.
+
 If provider revocation relies on back-channel events, define delivery authentication, replay protection, retry and reconciliation. Do not claim immediate provider-side revocation if the provider only offers delayed events or bounded-lifetime credentials.
 
 ## 6. Renewal and rotation
@@ -94,7 +102,7 @@ Revoked sessions must remain unusable if their browser cookie is replayed. Reten
 
 ## 8. Session-store adapter boundary
 
-The eventual implementation exposes a narrow interface for: creating a session; finding and validating a session by presented token digest; atomically rotating/superseding a generation; revoking one session or family; revoking all sessions for a verified issuer/subject; and recording lifecycle events without credentials.
+The eventual implementation exposes a narrow interface for: creating a session; finding and validating a session by presented token digest; atomically validating and recording authenticated activity; atomically rotating/superseding a generation; revoking one session or family; revoking all sessions for a verified issuer/subject; and recording lifecycle events without credentials. The interface must make transaction boundaries and conflict outcomes explicit; a caller must not be able to perform a read followed by an unconditional activity update that races with revocation or rotation.
 
 Store operations must be parameterised, transactional for state transitions, timeout-bounded and protected by a dedicated least-privilege database role. Session storage is a security domain and must not receive broad access to customer business tables. Schema, owner, grants, encryption, backup and retention require a separate migration and security review.
 
@@ -115,7 +123,8 @@ Do not guess or silently fix: identity provider/protocol; idle and absolute life
 
 Automated tests must prove:
 - Invalid, malformed, unknown, expired and revoked tokens are rejected.
-- Idle and absolute expiry are independently enforced.
+- Idle and absolute expiry are independently enforced; activity updates cannot revive revoked, superseded or expired sessions, race past rotation, or extend absolute expiry.
+- Token-envelope parsing is strict, bounded, versioned and canonical, with key-ID selection that never falls back to trialling historical keys.
 - Issuer/subject binding cannot change after issuance.
 - Raw tokens never appear in persistence, logs, traces or errors.
 - Rotation is atomic under concurrent requests.

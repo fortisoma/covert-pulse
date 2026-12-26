@@ -27,13 +27,13 @@ const stages = [
 
 document.querySelector("#app").innerHTML = `
   <div class="site-shell">
-    <div class="topline"><span class="topline-mark">${pulse}</span><span>COMMERCIAL CLARITY FOR SERVICE BUSINESSES</span><span class="topline-right">UK · BUILT FOR THE WORKING DAY</span></div>
+    <div class="topline"><span class="topline-mark">${pulse}</span><span>OPPORTUNITY CONTROL FOR UK CLEANING CONTRACTORS</span><span class="topline-right">PEOPLE · PROCESS · PERFORMANCE</span></div>
     <header class="header">
       <a class="brand" href="#top" aria-label="COVERT PULSE home">
         <span class="brand-symbol">${pulse}</span><span class="brand-name">COVERT<span>PULSE</span></span>
       </a>
-      <button class="menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false"><span></span><span></span></button>
-      <nav class="nav" aria-label="Main navigation">
+      <button class="menu-toggle" type="button" aria-label="Open navigation" aria-controls="primary-navigation" aria-expanded="false"><span></span><span></span></button>
+      <nav class="nav" id="primary-navigation" aria-label="Main navigation">
         <a href="#gaps">The gaps</a><a href="#system">The system</a><a href="#map">Opportunity map</a><a href="#diagnostic">Diagnostic</a>
         <a class="nav-cta" href="#diagnostic">Find your gaps ${arrow}</a>
       </nav>
@@ -43,16 +43,16 @@ document.querySelector("#app").innerHTML = `
       <section class="hero section-wrap">
         <div class="hero-copy">
           <div class="eyebrow"><span class="eyebrow-square"></span> ENQUIRY RESPONSE / QUOTE FOLLOW-UP / CUSTOMER GROWTH</div>
-          <h1>Stop losing good work <em>between the yes and the next step.</em></h1>
-          <p class="hero-lede">The next contract might not need another lead-generation campaign. It might need a faster reply, a clearer quotation process or one more thoughtful follow-up.</p>
+          <h1>Make every enquiry <em>easier to move forward.</em></h1>
+          <p class="hero-lede">Practical systems for independent cleaning contractors who want enquiries answered, quotations followed through and good customers looked after — without adding another layer of admin.</p>
           <div class="hero-actions">
-            <a class="button button-primary" href="#map">Explore the opportunity map ${arrow}</a>
-            <a class="text-link" href="#gaps">Where work slips away <span>↓</span></a>
+            <a class="button button-primary" href="#map">Explore the six-stage journey ${arrow}</a>
+            <a class="text-link" href="#gaps">See where work gets stuck <span>↓</span></a>
           </div>
           <div class="hero-audience"><span class="audience-pip"></span><span>FIRST FOCUS</span><strong>Independent UK cleaning contractors</strong><span class="audience-divider">/</span><span>Typically growing teams</span>
           </div>
         </div>
-        <div class="hero-art" aria-label="Illustrative opportunity pipeline showing enquiry, quotation and follow-up stages">
+        <div class="hero-art" role="img" aria-label="Illustrative process diagram: capture a new enquiry, progress the response and survey, convert through quotation and follow-up, then record the outcome.">
           <div class="art-header"><span>OPPORTUNITY CONTROL / 001</span><span class="art-status"><i></i> PROCESS MODEL</span></div>
           <div class="art-title">A better way to<br><em>keep work moving.</em></div>
           <div class="pipeline">
@@ -71,14 +71,14 @@ document.querySelector("#app").innerHTML = `
         <div class="hero-index"><span>01 — THE OPPORTUNITY</span><span>MAKE EVERY ENQUIRY COUNT</span><span>SCROLL TO EXPLORE ↓</span></div>
       </section>
 
-      <section class="ticker" aria-label="COVERT PULSE operating principles"><div><b>01</b> CAPTURE THE MOMENT</div><i></i><div><b>02</b> OWN THE NEXT STEP</div><i></i><div><b>03</b> FOLLOW THROUGH</div><i></i><div><b>04</b> LEARN & IMPROVE</div><i></i><div class="ticker-end">COVERT PULSE ${pulse}</div></section>
+      <section class="ticker" aria-label="COVERT PULSE operating principles"><div><b>01</b> RESPOND WITH INTENT</div><i></i><div><b>02</b> OWN THE QUOTE</div><i></i><div><b>03</b> FOLLOW THROUGH</div><i></i><div><b>04</b> LEARN FROM OUTCOMES</div><i></i><div class="ticker-end">COVERT PULSE ${pulse}</div></section>
 
       <section class="section gaps-section" id="gaps">
         <div class="section-wrap">
-          <div class="section-topline"><span>02 / WHERE OPPORTUNITIES STALL</span><span>THE LEAK IS OFTEN IN THE HANDOVER.</span></div>
+          <div class="section-topline"><span>02 / WHERE OPPORTUNITIES STALL</span><span>FOUR COMMON POINTS OF FRICTION.</span></div>
           <div class="gaps-heading">
             <h2>More leads won't fix<br>what happens <em>after.</em></h2>
-            <p>When a cleaning team is out delivering work, sales admin can become a second job. We help make the important steps easier to see, own and repeat.</p>
+            <p>When the team is out on site, enquiries still arrive and quotations still need attention. The process should not depend on one person remembering every next step.</p>
           </div>
           <div class="friction-grid">
             ${frictionPoints.map((item,i)=>`<article class="friction-card"><div class="friction-top"><span>${item.number} / ${item.tag}</span><span class="friction-arrow">${arrow}</span></div><h3>${item.title}</h3><p>${item.copy}</p><button class="detail-toggle" type="button" aria-expanded="false" aria-controls="friction-detail-${i}">THE PRACTICAL FIX <span>+</span></button><div class="friction-detail" id="friction-detail-${i}" hidden>${item.detail}</div></article>`).join("")}
@@ -129,7 +129,7 @@ document.querySelector("#app").innerHTML = `
         <div class="section-wrap">
           <div class="section-topline"><span>05 / A FIRST LOOK AT THE NUMBERS</span><span>YOUR ASSUMPTIONS. YOUR SCENARIO.</span></div>
           <div class="diagnostic-layout">
-            <div class="diagnostic-copy"><div class="eyebrow dark"><span class="eyebrow-square"></span> REVENUE LEAK EXPLORER</div><h2>Put a value on<br>the <em>follow-up gap.</em></h2><p>Use your own figures to explore how much quoted work is sitting without a clear next conversation. This is a scenario tool, not a forecast or a promise of recoverable revenue.</p><div class="diagnostic-note"><b>IMPORTANT</b><span>Your inputs stay in this browser session. Nothing is sent, saved or stored.</span></div></div>
+            <div class="diagnostic-copy"><div class="eyebrow dark"><span class="eyebrow-square"></span> REVENUE LEAK EXPLORER</div><h2>Put a value on<br>the <em>follow-up gap.</em></h2><p>Enter your own figures to see the quoted value currently sitting without a planned follow-up, then test a scenario assumption. It is a conversation starter — not a forecast, benchmark or promise of recoverable revenue.</p><div class="diagnostic-note"><b>PRIVATE BY DESIGN</b><span>The calculation runs in this page. Your figures are not transmitted to COVERT PULSE or stored by this tool.</span></div></div>
             <div class="calculator">
               <div class="calculator-head"><span>SCENARIO BUILDER / CP—01</span><span class="calc-badge">LOCAL ONLY</span></div>
               <form id="leak-form" class="calc-form">
@@ -154,7 +154,7 @@ document.querySelector("#app").innerHTML = `
 
       <section class="section audience-section" id="who-its-for">
         <div class="section-wrap audience-layout">
-          <div><div class="section-topline"><span>06 / WHO WE START WITH</span><span>FOCUSED FIRST. BUILT TO TRAVEL.</span></div><h2>For cleaning contractors who are ready to <em>run a tighter operation.</em></h2><p>COVERT PULSE begins with independent and growing UK cleaning contractors — particularly teams where the owner is still close to enquiries, quoting and day-to-day delivery.</p><p>The method can support other service businesses too. We will expand by proving what works, not by pretending every industry is identical.</p></div>
+          <div><div class="section-topline"><span>06 / WHO WE START WITH</span><span>FOCUSED FIRST. BUILT TO TRAVEL.</span></div><h2>For cleaning contractors who are ready to <em>run a tighter operation.</em></h2><p>COVERT PULSE begins with independent UK cleaning contractors, especially owner-led teams of around 5–30 people where the owner is still close to enquiries, quoting and day-to-day delivery.</p><p>We focus on the realities of cleaning contracts first: site surveys, recurring work, mobilisation, quote decisions and customer retention. Any expansion into other sectors will be based on evidence, not assumption.</p></div>
           <div class="audience-card"><span class="audience-card-label">THIS MAY SOUND FAMILIAR</span><ul><li>${check} New enquiries arrive while everyone is out on jobs.</li><li>${check} Quotes are sent, but follow-up depends on memory.</li><li>${check} The owner is the system for too many things.</li><li>${check} You want more visibility without more admin.</li><li>${check} You are willing to test improvements and measure them.</li></ul><div class="audience-card-foot"><span>CP</span><div><strong>PEOPLE / PROCESS / PERFORMANCE</strong><small>BUILT AROUND THE REAL WORKING DAY.</small></div></div></div>
         </div>
       </section>

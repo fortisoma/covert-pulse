@@ -1,250 +1,181 @@
 import "./style.css";
+import { initOpportunityMap } from "./modules/opportunity-map.js";
+import { initLeakEstimator } from "./modules/leak-estimator.js";
 
-const icon = (name) => {
-  const paths = {
-    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
-    check: '<path d="m5 12 4 4L19 6"/>',
-    pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
-    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="m16 8 5-5"/>',
-    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-    chart: '<path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-7"/>',
-    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
-    close: '<path d="m6 6 12 12M18 6 6 18"/>',
-    plus: '<path d="M12 5v14M5 12h14"/>'
-  };
-  return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name] ?? paths.arrow}</svg>`;
-};
+const arrow = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 5l7 7-7 7"/></svg>';
+const pulse = '<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter"><path d="M2 17h7l4-11 6 21 4-10h7"/></svg>';
+const check = '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 5 5L17 5"/></svg>';
 
-const services = [
-  {
-    number: "01",
-    title: "Enquiry response",
-    copy: "Make it easier to respond quickly, consistently and professionally when a potential customer gets in touch."
-  },
-  {
-    number: "02",
-    title: "Quotation follow-through",
-    copy: "Give every quote a clear next step, a sensible follow-up rhythm and an owner responsible for moving it forward."
-  },
-  {
-    number: "03",
-    title: "Customer retention",
-    copy: "Create dependable check-ins and renewal conversations so good customers do not quietly drift away."
-  },
-  {
-    number: "04",
-    title: "Referral opportunities",
-    copy: "Build a repeatable way to ask for introductions and turn positive customer experiences into new conversations."
-  }
+const frictionPoints = [
+  { number:"01", title:"The enquiry sits too long", copy:"A prospect reaches out while the team is on a job. The message waits, the moment cools and another contractor replies first.", tag:"RESPONSE GAP", detail:"Make ownership, first response and next action visible — without expecting the owner to watch every inbox." },
+  { number:"02", title:"The quote goes quiet", copy:"A site visit happens. A careful quote is sent. Nobody owns the next conversation, so a winnable opportunity fades out.", tag:"FOLLOW-UP GAP", detail:"Give every quotation a clear owner, next step and follow-up rhythm that feels professional rather than pushy." },
+  { number:"03", title:"The customer is forgotten", copy:"A good contract finishes or a regular customer goes quiet. There is no simple prompt to check in, renew or ask what is next.", tag:"RETENTION GAP", detail:"Create practical check-ins and renewal moments that make repeat business easier to earn." },
+  { number:"04", title:"The numbers stay invisible", copy:"The team is busy, but nobody can see which stage is slowing down or which small change would make the biggest difference.", tag:"VISIBILITY GAP", detail:"Track a small number of useful measures so decisions are based on what is happening, not guesswork." }
 ];
 
-const steps = [
-  ["01", "Map the journey", "We look at how enquiries arrive, how they are handled and what happens after a quote is sent."],
-  ["02", "Find the friction", "We identify the points where delays, unclear ownership or inconsistent follow-up can cost you work."],
-  ["03", "Prioritise the fixes", "You receive a practical, ordered action plan based on impact, effort and what your team can realistically adopt."]
-];
-
-const faqs = [
-  ["Who is COVERT PULSE for?", "We are starting with owner-led cleaning contractors and other service businesses where enquiries, quotations and repeat work need a more dependable process."],
-  ["Do you replace our existing software?", "Not by default. The first step is to understand the tools and habits you already use. We look for practical improvements before recommending new software or subscriptions."],
-  ["Do you guarantee more sales?", "No responsible provider can promise a result without understanding your starting point, market and execution. We focus on identifying measurable process improvements and agreeing how progress will be checked."],
-  ["What happens after the diagnostic?", "You receive prioritised findings and recommended next steps. If implementation support is useful, we can discuss a separate, clearly scoped piece of work. There is no obligation to proceed."],
-  ["Do you only work with cleaning companies?", "No. Cleaning contractors are our initial focus, not our permanent limit. Our broader approach is designed for service businesses with similar sales and customer-management challenges."]
+const stages = [
+  { id:"enquiry", n:"01", label:"Enquiry", title:"A new opportunity arrives.", text:"A call, email, website form or referral creates a new opportunity. The first question is simple: who owns it, and what happens next?", risk:"No clear owner. No reliable record. A message buried in a busy inbox.", move:"Capture the enquiry and assign a next action." },
+  { id:"response", n:"02", label:"Response", title:"The first reply sets the pace.", text:"A prompt, helpful response reassures the prospect that their request has been understood and gives the conversation somewhere to go.", risk:"Slow replies, missed calls and inconsistent handovers.", move:"Set a realistic response standard and a simple handoff." },
+  { id:"survey", n:"03", label:"Site visit", title:"Understand the work before pricing it.", text:"For work that needs a survey, the visit should capture the information needed to prepare a clear, accurate quotation.", risk:"Missing details, unclear scope and quotes delayed by avoidable rework.", move:"Use a repeatable survey checklist and define who prepares the quote." },
+  { id:"quote", n:"04", label:"Quotation", title:"A quote should never disappear into silence.", text:"The quotation is recorded with its value, date, owner and agreed next step. The team knows what is awaiting a decision.", risk:"Quotes sent without a follow-up date or a visible decision status.", move:"Record the quote and schedule the next conversation." },
+  { id:"followup", n:"05", label:"Follow-up", title:"Make the next conversation easy.", text:"A thoughtful follow-up checks that the proposal arrived, answers questions and clarifies whether the prospect wants to proceed.", risk:"Nobody follows up, or the prospect receives a generic message at the wrong time.", move:"Use a considerate sequence with a clear stop point." },
+  { id:"outcome", n:"06", label:"Outcome", title:"Learn from every decision.", text:"Record whether the opportunity was won, lost, deferred or is still open. Use the reason to improve the process.", risk:"No feedback loop. The same avoidable gaps repeat next month.", move:"Close the loop and review patterns regularly." }
 ];
 
 document.querySelector("#app").innerHTML = `
   <div class="site-shell">
-    <div class="announcement"><span class="pulse-dot"></span><span>Practical commercial improvement for service businesses</span><span class="announcement-tag">UK · Initial focus: cleaning contractors</span></div>
+    <div class="topline"><span class="topline-mark">${pulse}</span><span>COMMERCIAL CLARITY FOR SERVICE BUSINESSES</span><span class="topline-right">UK · BUILT FOR THE WORKING DAY</span></div>
     <header class="header">
       <a class="brand" href="#top" aria-label="COVERT PULSE home">
-        <span class="brand-mark">${icon("pulse")}</span>
-        <span class="brand-wordmark">COVERT<span>PULSE</span></span>
+        <span class="brand-symbol">${pulse}</span><span class="brand-name">COVERT<span>PULSE</span></span>
       </a>
-      <button class="menu-toggle" aria-label="Open navigation" aria-expanded="false">${icon("menu")}</button>
+      <button class="menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false"><span></span><span></span></button>
       <nav class="nav" aria-label="Main navigation">
-        <a href="#approach">Our approach</a>
-        <a href="#what-we-fix">What we improve</a>
-        <a href="#who-its-for">Who it's for</a>
-        <a class="nav-cta" href="#diagnostic">Explore the diagnostic ${icon("arrow")}</a>
+        <a href="#gaps">The gaps</a><a href="#system">The system</a><a href="#map">Opportunity map</a><a href="#diagnostic">Diagnostic</a>
+        <a class="nav-cta" href="#diagnostic">Find your gaps ${arrow}</a>
       </nav>
     </header>
 
     <main id="top">
       <section class="hero section-wrap">
         <div class="hero-copy">
-          <div class="eyebrow"><span class="eyebrow-line"></span> REVENUE RECOVERY · SALES SYSTEMS · CUSTOMER GROWTH</div>
-          <h1>Good work shouldn't get lost <em>between the enquiry and the yes.</em></h1>
-          <p class="hero-lede">COVERT PULSE helps service businesses find the gaps in their enquiry, quotation and customer follow-up processes — then gives them a practical plan to close them.</p>
+          <div class="eyebrow"><span class="eyebrow-square"></span> ENQUIRY RESPONSE / QUOTE FOLLOW-UP / CUSTOMER GROWTH</div>
+          <h1>Stop losing good work <em>between the yes and the next step.</em></h1>
+          <p class="hero-lede">The next contract might not need another lead-generation campaign. It might need a faster reply, a clearer quotation process or one more thoughtful follow-up.</p>
           <div class="hero-actions">
-            <a class="button button-primary" href="#diagnostic">Explore the revenue diagnostic ${icon("arrow")}</a>
-            <a class="text-link" href="#approach">See how it works <span>↓</span></a>
+            <a class="button button-primary" href="#map">Explore the opportunity map ${arrow}</a>
+            <a class="text-link" href="#gaps">Where work slips away <span>↓</span></a>
           </div>
-          <div class="hero-proof">
-            <div class="proof-icon">${icon("check")}</div>
-            <p><strong>Built around your actual operation.</strong><br><span>No generic growth hacks. No unnecessary software for its own sake.</span></p>
+          <div class="hero-audience"><span class="audience-pip"></span><span>FIRST FOCUS</span><strong>Independent UK cleaning contractors</strong><span class="audience-divider">/</span><span>Typically growing teams</span>
           </div>
         </div>
-        <div class="hero-visual" aria-label="Illustration of a business enquiry moving through a clear follow-up process">
-          <div class="visual-grid"></div>
-          <div class="visual-topline"><span>THE OPPORTUNITY FLOW</span><span class="live-indicator">PROCESS VIEW</span></div>
-          <div class="flow-card flow-card-one">
-            <span class="flow-icon">${icon("target")}</span><div><small>NEW OPPORTUNITY</small><strong>Enquiry received</strong></div><span class="flow-index">01</span>
+        <div class="hero-art" aria-label="Illustrative opportunity pipeline showing enquiry, quotation and follow-up stages">
+          <div class="art-header"><span>OPPORTUNITY CONTROL / 001</span><span class="art-status"><i></i> PROCESS MODEL</span></div>
+          <div class="art-title">A better way to<br><em>keep work moving.</em></div>
+          <div class="pipeline">
+            <div class="pipe-row"><span class="pipe-no">01</span><span class="pipe-dot"></span><div><small>CAPTURE</small><strong>New enquiry</strong></div><span class="pipe-state">RECEIVED</span></div>
+            <div class="pipe-line"><span></span></div>
+            <div class="pipe-row pipe-highlight"><span class="pipe-no">02</span><span class="pipe-dot"></span><div><small>PROGRESS</small><strong>Response & survey</strong></div><span class="pipe-state">OWNED</span></div>
+            <div class="pipe-line"><span></span></div>
+            <div class="pipe-row"><span class="pipe-no">03</span><span class="pipe-dot"></span><div><small>CONVERT</small><strong>Quote & follow-up</strong></div><span class="pipe-state">VISIBLE</span></div>
+            <div class="pipe-line"><span></span></div>
+            <div class="pipe-row pipe-outcome"><span class="pipe-no">04</span><span class="pipe-dot"></span><div><small>LEARN</small><strong>Won / lost / next</strong></div><span class="pipe-state">CLOSED LOOP</span></div>
           </div>
-          <div class="flow-connector"><span></span></div>
-          <div class="flow-card flow-card-two">
-            <span class="flow-icon">${icon("clock")}</span><div><small>CONSISTENT ACTION</small><strong>Response & follow-up</strong></div><span class="flow-index">02</span>
-          </div>
-          <div class="flow-connector"><span></span></div>
-          <div class="flow-card flow-card-three">
-            <span class="flow-icon">${icon("chart")}</span><div><small>VISIBLE OUTCOME</small><strong>Decision & next step</strong></div><span class="flow-index">03</span>
-          </div>
-          <div class="visual-foot"><span class="visual-foot-mark">${icon("pulse")}</span><span>MAKE EVERY OPPORTUNITY VISIBLE.</span><span class="visual-foot-line"></span></div>
-          <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+          <div class="art-footer"><span>LESS GUESSWORK.</span><span>MORE CONTROL.</span><span class="art-pulse">${pulse}</span></div>
+          <div class="art-stamp">CP<br><small>FIELD NOTE<br>001</small></div>
+          <p class="art-disclaimer">Illustrative process model · not live client data</p>
         </div>
-        <div class="hero-bottomline"><span>01 / THE OPPORTUNITY</span><span>TURN GOOD INTENTIONS INTO A REPEATABLE PROCESS</span><span>SCROLL TO EXPLORE ↓</span></div>
+        <div class="hero-index"><span>01 — THE OPPORTUNITY</span><span>MAKE EVERY ENQUIRY COUNT</span><span>SCROLL TO EXPLORE ↓</span></div>
       </section>
 
-      <section class="signal-strip" aria-label="COVERT PULSE principles">
-        <div><span>01</span> FIND THE LEAKS</div><i></i><div><span>02</span> FIX THE PROCESS</div><i></i><div><span>03</span> VERIFY THE CHANGE</div><i></i><div><span>04</span> IMPROVE CONTINUOUSLY</div>
-      </section>
+      <section class="ticker" aria-label="COVERT PULSE operating principles"><div><b>01</b> CAPTURE THE MOMENT</div><i></i><div><b>02</b> OWN THE NEXT STEP</div><i></i><div><b>03</b> FOLLOW THROUGH</div><i></i><div><b>04</b> LEARN & IMPROVE</div><i></i><div class="ticker-end">COVERT PULSE ${pulse}</div></section>
 
-      <section class="section section-light" id="approach">
-        <div class="section-wrap split-section">
-          <div class="section-intro">
-            <div class="eyebrow dark"><span class="eyebrow-line"></span> THE REAL PROBLEM</div>
-            <h2>It isn't always a shortage of leads. Sometimes it's what happens <em>next.</em></h2>
-          </div>
-          <div class="section-body">
-            <p class="body-lede">A new enquiry comes in. The team is busy. A quote goes out. The customer says they'll think about it. Then the day moves on.</p>
-            <p>Small gaps in everyday processes can add up: a slow response here, an untracked quote there, a customer nobody remembered to call. COVERT PULSE helps make those gaps visible and gives your team a workable way to address them.</p>
-            <div class="insight-note"><span class="note-symbol">${icon("pulse")}</span><p><strong>Clarity before complexity.</strong><br>We start by understanding the process you have — not selling you a pile of tools you may not need.</p></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="section section-dark" id="what-we-fix">
+      <section class="section gaps-section" id="gaps">
         <div class="section-wrap">
-          <div class="section-heading">
-            <div><div class="eyebrow"><span class="eyebrow-line"></span> WHERE WE LOOK</div><h2>Four places to make<br><em>good work go further.</em></h2></div>
-            <p>We focus on the moments that connect a first conversation to a lasting customer relationship.</p>
+          <div class="section-topline"><span>02 / WHERE OPPORTUNITIES STALL</span><span>THE LEAK IS OFTEN IN THE HANDOVER.</span></div>
+          <div class="gaps-heading">
+            <h2>More leads won't fix<br>what happens <em>after.</em></h2>
+            <p>When a cleaning team is out delivering work, sales admin can become a second job. We help make the important steps easier to see, own and repeat.</p>
           </div>
-          <div class="service-grid">
-            ${services.map(item => `<article class="service-card"><div class="service-card-top"><span>${item.number}</span><span class="service-icon">${icon("arrow")}</span></div><h3>${item.title}</h3><p>${item.copy}</p><div class="card-rule"></div><span class="card-caption">PRACTICAL PROCESS IMPROVEMENT</span></article>`).join("")}
-          </div>
-        </div>
-      </section>
-
-      <section class="section section-paper" id="who-its-for">
-        <div class="section-wrap audience-layout">
-          <div class="audience-main">
-            <div class="eyebrow dark"><span class="eyebrow-line"></span> OUR STARTING POINT</div>
-            <h2>Built for service businesses where <em>the details matter.</em></h2>
-            <p>Our first specialist focus is independent and growing cleaning contractors — especially teams that are winning enquiries but need a more reliable way to respond, quote, follow up and retain customers.</p>
-            <p>The underlying method can also support other service sectors. We will expand by proving the process, not by pretending every industry is identical.</p>
-            <a class="button button-dark" href="#diagnostic">See the diagnostic ${icon("arrow")}</a>
-          </div>
-          <div class="audience-side">
-            <div class="audience-label">A GOOD FIT IF…</div>
-            <ul class="fit-list">
-              <li>${icon("check")} New enquiries are handled inconsistently.</li>
-              <li>${icon("check")} Quotes go out but follow-up is irregular.</li>
-              <li>${icon("check")} Too much depends on one busy person remembering.</li>
-              <li>${icon("check")} You want clearer visibility without adding needless admin.</li>
-              <li>${icon("check")} You are willing to test changes and measure what happens.</li>
-            </ul>
-            <div class="audience-stamp"><span>CP</span><div><strong>FOCUSED ON THE FUNDAMENTALS</strong><small>PEOPLE · PROCESS · PERFORMANCE</small></div></div>
+          <div class="friction-grid">
+            ${frictionPoints.map((item,i)=>`<article class="friction-card"><div class="friction-top"><span>${item.number} / ${item.tag}</span><span class="friction-arrow">${arrow}</span></div><h3>${item.title}</h3><p>${item.copy}</p><button class="detail-toggle" type="button" aria-expanded="false" aria-controls="friction-detail-${i}">THE PRACTICAL FIX <span>+</span></button><div class="friction-detail" id="friction-detail-${i}" hidden>${item.detail}</div></article>`).join("")}
           </div>
         </div>
       </section>
 
-      <section class="section section-light" id="method">
+      <section class="manifesto">
+        <div class="section-wrap manifesto-inner"><span class="manifesto-mark">${pulse}</span><p>Before buying more attention,<br><em>make better use of the attention you already earn.</em></p><span class="manifesto-note">A SIMPLE PRINCIPLE<br>WITH COMMERCIAL CONSEQUENCES.</span></div>
+      </section>
+
+      <section class="section system-section" id="system">
         <div class="section-wrap">
-          <div class="section-heading method-heading">
-            <div><div class="eyebrow dark"><span class="eyebrow-line"></span> A CLEAR WAY FORWARD</div><h2>Understand it.<br><em>Improve it.</em></h2></div>
-            <p>No sprawling transformation project. Just a structured look at what is happening and what is worth fixing first.</p>
-          </div>
-          <div class="steps-grid">
-            ${steps.map(([number, title, copy]) => `<article class="step-card"><span class="step-number">${number}</span><div class="step-line"></div><h3>${title}</h3><p>${copy}</p></article>`).join("")}
+          <div class="section-topline"><span>03 / THE COVERT PULSE METHOD</span><span>SMALLER GAPS. STRONGER SYSTEMS.</span></div>
+          <div class="system-heading"><h2>Four moves.<br><em>One more dependable operation.</em></h2><p>No sprawling transformation programme. We start with the process you already have, identify what is getting in the way and prioritise changes your team can actually use.</p></div>
+          <div class="system-grid">
+            <article class="system-step"><span class="step-number">01</span><div class="step-icon">${pulse}</div><h3>See the whole journey</h3><p>Map where enquiries come from, who responds, how quotes move and what happens after the customer decides.</p><span class="step-caption">OBSERVE</span></article>
+            <article class="system-step"><span class="step-number">02</span><div class="step-icon">${arrow}</div><h3>Find the friction</h3><p>Identify delays, unclear ownership, missing follow-up and unnecessary admin that slow the process down.</p><span class="step-caption">DIAGNOSE</span></article>
+            <article class="system-step"><span class="step-number">03</span><div class="step-icon">${check}</div><h3>Make focused changes</h3><p>Prioritise practical fixes, simple automations and clear responsibilities. Keep what works; improve what does not.</p><span class="step-caption">IMPROVE</span></article>
+            <article class="system-step"><span class="step-number">04</span><div class="step-icon">↗</div><h3>Check what changed</h3><p>Agree what to measure, review the result and keep refining the process based on real operating evidence.</p><span class="step-caption">VERIFY</span></article>
           </div>
         </div>
       </section>
 
-      <section class="diagnostic-section" id="diagnostic">
-        <div class="section-wrap diagnostic-layout">
-          <div>
-            <div class="eyebrow"><span class="eyebrow-line"></span> START WITH CLARITY</div>
-            <h2>Find out where<br>your process is<br><em>letting you down.</em></h2>
-            <p class="diagnostic-copy">The COVERT PULSE Revenue Leak Diagnostic is designed to give you an outside-in view of how your business handles enquiries, quotations and customer follow-up.</p>
-            <a class="button button-primary" href="#contact">Discuss a diagnostic ${icon("arrow")}</a>
-            <span class="micro-copy">Clear scope. Practical findings. No obligation to buy implementation support.</span>
-          </div>
-          <div class="diagnostic-panel">
-            <div class="panel-head"><span>DIAGNOSTIC / OVERVIEW</span><span class="panel-status"><i></i> STRUCTURED REVIEW</span></div>
-            <div class="panel-body">
-              <div class="panel-question">What we aim to make clear</div>
-              <div class="diagnostic-row"><span>01</span><div><strong>Where enquiries enter</strong><small>Channels, ownership and first response</small></div>${icon("check")}</div>
-              <div class="diagnostic-row"><span>02</span><div><strong>What happens to quotations</strong><small>Visibility, follow-up and decision points</small></div>${icon("check")}</div>
-              <div class="diagnostic-row"><span>03</span><div><strong>How customers are retained</strong><small>Check-ins, renewals and referrals</small></div>${icon("check")}</div>
-              <div class="diagnostic-row"><span>04</span><div><strong>What to improve first</strong><small>Priorities ranked by impact and effort</small></div>${icon("check")}</div>
-              <div class="panel-foot"><span class="panel-foot-mark">${icon("pulse")}</span><p><strong>THE OUTPUT</strong><br>A practical picture of the process, its weak points and the next actions to consider.</p></div>
+      <section class="section map-section" id="map">
+        <div class="section-wrap">
+          <div class="section-topline"><span>04 / INTERACTIVE OPPORTUNITY MAP</span><span>SELECT A STAGE TO EXPLORE IT.</span></div>
+          <div class="map-layout">
+            <div class="map-intro"><div class="eyebrow"><span class="eyebrow-square"></span> FROM FIRST CONTACT TO CLEAR OUTCOME</div><h2>Every opportunity<br>has a <em>next step.</em></h2><p>Explore the journey a prospective cleaning customer takes. Each stage needs an owner, a useful action and a visible outcome.</p><div class="map-footnote">A WORKING MODEL FOR DISCUSSION<br>NOT A CLAIM ABOUT YOUR CURRENT PROCESS.</div></div>
+            <div class="map-interface">
+              <div class="map-interface-head"><span>THE OPPORTUNITY JOURNEY</span><span>SELECT 01—06</span></div>
+              <div class="stage-list" role="group" aria-label="Opportunity journey stages">
+                ${stages.map((s,i)=>`<button type="button" class="stage-button ${i===0?"is-active":""}" data-stage="${s.id}" aria-pressed="${i===0?"true":"false"}"><span class="stage-number">${s.n}</span><span class="stage-label">${s.label}</span><span class="stage-marker"></span></button>`).join("")}
+              </div>
+              <div class="stage-detail" aria-live="polite" aria-atomic="true">
+                <div class="stage-detail-top"><span id="stage-kicker">STAGE 01 / ENQUIRY</span><span class="stage-detail-mark">${pulse}</span></div>
+                <h3 id="stage-title">${stages[0].title}</h3>
+                <p id="stage-text">${stages[0].text}</p>
+                <div class="stage-insight"><div><small>WHERE IT CAN BREAK</small><p id="stage-risk">${stages[0].risk}</p></div><div><small>THE NEXT MOVE</small><p id="stage-move">${stages[0].move}</p></div></div>
+              </div>
+              <div class="map-interface-foot"><span>01 / 06</span><span>ONE CONTINUOUS CUSTOMER JOURNEY</span><span>CP—MAP</span></div>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="section section-paper faq-section">
-        <div class="section-wrap faq-layout">
-          <div><div class="eyebrow dark"><span class="eyebrow-line"></span> GOOD QUESTIONS</div><h2>Before we<br><em>get to work.</em></h2><p>Clear expectations make better working relationships.</p></div>
-          <div class="faq-list">
-            ${faqs.map(([q, a], i) => `<details class="faq-item" ${i === 0 ? "open" : ""}><summary><span>${q}</span><span class="faq-plus">${icon("plus")}</span></summary><p>${a}</p></details>`).join("")}
+      <section class="section diagnostic-section" id="diagnostic">
+        <div class="section-wrap">
+          <div class="section-topline"><span>05 / A FIRST LOOK AT THE NUMBERS</span><span>YOUR ASSUMPTIONS. YOUR SCENARIO.</span></div>
+          <div class="diagnostic-layout">
+            <div class="diagnostic-copy"><div class="eyebrow dark"><span class="eyebrow-square"></span> REVENUE LEAK EXPLORER</div><h2>Put a value on<br>the <em>follow-up gap.</em></h2><p>Use your own figures to explore how much quoted work is sitting without a clear next conversation. This is a scenario tool, not a forecast or a promise of recoverable revenue.</p><div class="diagnostic-note"><b>IMPORTANT</b><span>Your inputs stay in this browser session. Nothing is sent, saved or stored.</span></div></div>
+            <div class="calculator">
+              <div class="calculator-head"><span>SCENARIO BUILDER / CP—01</span><span class="calc-badge">LOCAL ONLY</span></div>
+              <form id="leak-form" class="calc-form">
+                <label for="quotes">Quotes sent in a typical month <span>01</span></label><div class="input-wrap"><input id="quotes" name="quotes" type="number" min="0" max="1000" step="1" value="12" required><span>QUOTES / MONTH</span></div>
+                <label for="average">Average quote value <span>02</span></label><div class="input-wrap"><span class="currency">£</span><input id="average" name="average" type="number" min="0" max="1000000" step="50" value="850" required><span>GBP</span></div>
+                <label for="unfollowed">Quotes without a planned follow-up <span>03</span></label><div class="input-wrap"><input id="unfollowed" name="unfollowed" type="number" min="0" max="1000" step="1" value="4" required><span>QUOTES</span></div>
+                <label for="assumption">Illustrative share that might progress <span>04</span></label><div class="range-wrap"><input id="assumption" name="assumption" type="range" min="0" max="100" step="5" value="20"><output id="assumption-value" for="assumption">20%</output></div>
+                <button class="button button-primary calc-submit" type="submit">Calculate my scenario ${arrow}</button>
+              </form>
+              <div class="calc-result" id="calc-result" aria-live="polite" hidden>
+                <div class="result-kicker">ILLUSTRATIVE QUOTED VALUE WITHOUT A PLANNED FOLLOW-UP</div><div class="result-value" id="exposure-value">£3,400</div>
+                <div class="result-divider"></div>
+                <div class="result-potential"><span>Illustrative value at your selected assumption</span><strong id="potential-value">£680</strong></div>
+                <p id="calc-explanation">This is a scenario based entirely on your inputs, not a prediction of what you will win.</p>
+                <button type="button" class="result-reset" id="reset-calculator">EDIT MY FIGURES ↗</button>
+              </div>
+              <div class="calculator-foot"><span>NO BENCHMARKS OR INDUSTRY AVERAGES USED.</span><span>CP / TOOL 001</span></div>
+            </div>
           </div>
         </div>
       </section>
 
-      <section class="contact-section" id="contact">
-        <div class="section-wrap contact-inner">
-          <div class="eyebrow"><span class="eyebrow-line"></span> TAKE THE FIRST STEP</div>
-          <h2>Make the next opportunity<br><em>count.</em></h2>
-          <p>Tell us a little about the process you want to improve. We'll use that context to shape a sensible first conversation.</p>
-          <div class="contact-notice"><span class="notice-icon">i</span><span>Our direct enquiry channel is being configured. We are not collecting or transmitting personal information through this page yet.</span></div>
-          <a class="button button-outline" href="#top">Back to the top ${icon("arrow")}</a>
+      <section class="section audience-section" id="who-its-for">
+        <div class="section-wrap audience-layout">
+          <div><div class="section-topline"><span>06 / WHO WE START WITH</span><span>FOCUSED FIRST. BUILT TO TRAVEL.</span></div><h2>For cleaning contractors who are ready to <em>run a tighter operation.</em></h2><p>COVERT PULSE begins with independent and growing UK cleaning contractors — particularly teams where the owner is still close to enquiries, quoting and day-to-day delivery.</p><p>The method can support other service businesses too. We will expand by proving what works, not by pretending every industry is identical.</p></div>
+          <div class="audience-card"><span class="audience-card-label">THIS MAY SOUND FAMILIAR</span><ul><li>${check} New enquiries arrive while everyone is out on jobs.</li><li>${check} Quotes are sent, but follow-up depends on memory.</li><li>${check} The owner is the system for too many things.</li><li>${check} You want more visibility without more admin.</li><li>${check} You are willing to test improvements and measure them.</li></ul><div class="audience-card-foot"><span>CP</span><div><strong>PEOPLE / PROCESS / PERFORMANCE</strong><small>BUILT AROUND THE REAL WORKING DAY.</small></div></div></div>
         </div>
       </section>
+
+      <section class="faq-section section" id="faq"><div class="section-wrap faq-layout"><div><div class="eyebrow dark"><span class="eyebrow-square"></span> STRAIGHT ANSWERS</div><h2>Good questions.<br><em>Clear answers.</em></h2><p>No inflated promises. No mystery about what happens next.</p></div><div class="faq-list">
+        <details class="faq-item" open><summary>Who is COVERT PULSE for?<span>+</span></summary><p>Our initial focus is independent and growing UK cleaning contractors. The underlying method is relevant to other service businesses with enquiry, quotation and retention processes.</p></details>
+        <details class="faq-item"><summary>Do you replace our existing software?<span>+</span></summary><p>Not by default. We start with the tools and habits you already use, then look for practical improvements before recommending new software or subscriptions.</p></details>
+        <details class="faq-item"><summary>Do you guarantee more sales?<span>+</span></summary><p>No. Results depend on your market, starting point and execution. We focus on identifying process improvements and agreeing how progress should be checked.</p></details>
+        <details class="faq-item"><summary>What does the diagnostic include?<span>+</span></summary><p>The intended diagnostic examines enquiry handling, quotation follow-through, customer retention and referral processes, then prioritises practical next steps. Final scope, timing and price will be confirmed before the service is offered for purchase.</p></details>
+        <details class="faq-item"><summary>Will you implement the changes too?<span>+</span></summary><p>Implementation support is a separate possible engagement. We will agree its scope and deliverables before any work begins.</p></details>
+      </div></div></section>
+
+      <section class="closing-section" id="contact"><div class="section-wrap closing-inner"><div class="closing-mark">${pulse}</div><div class="eyebrow"><span class="eyebrow-square"></span> THE NEXT MOVE</div><h2>Keep good work<br><em>moving forward.</em></h2><p>Start by understanding where your current process loses momentum. The best first improvement is usually the one your team can put into practice.</p><a class="button button-primary" href="#diagnostic">Explore your opportunity gaps ${arrow}</a><div class="contact-status"><span class="status-square"></span> Direct enquiry channel is being configured. This website does not currently collect personal information.</div></div></section>
     </main>
 
-    <footer class="footer">
-      <div class="section-wrap footer-top">
-        <a class="brand footer-brand" href="#top"><span class="brand-mark">${icon("pulse")}</span><span class="brand-wordmark">COVERT<span>PULSE</span></span></a>
-        <p>Make every opportunity visible.</p>
-        <a href="#top" class="back-top">BACK TO TOP ↑</a>
-      </div>
-      <div class="section-wrap footer-bottom"><span>© ${new Date().getFullYear()} COVERT PULSE. ALL RIGHTS RESERVED.</span><span>BUILT ON CLARITY. IMPROVED BY EVIDENCE.</span><span>UK</span></div>
-    </footer>
+    <footer class="footer"><div class="section-wrap footer-main"><a class="brand footer-brand" href="#top"><span class="brand-symbol">${pulse}</span><span class="brand-name">COVERT<span>PULSE</span></span></a><p>Find the gap. Fix the process. Keep the work moving.</p><a href="#top">BACK TO TOP ↑</a></div><div class="section-wrap footer-bottom"><span>© ${new Date().getFullYear()} COVERT PULSE</span><span>BUILT ON CLARITY. IMPROVED BY EVIDENCE.</span><span>UK</span></div></footer>
   </div>
 `;
 
-const menuButton = document.querySelector(".menu-toggle");
-const nav = document.querySelector(".nav");
-menuButton.addEventListener("click", () => {
-  const isOpen = menuButton.getAttribute("aria-expanded") === "true";
-  menuButton.setAttribute("aria-expanded", String(!isOpen));
-  menuButton.setAttribute("aria-label", isOpen ? "Open navigation" : "Close navigation");
-  menuButton.innerHTML = icon(isOpen ? "menu" : "close");
-  nav.classList.toggle("nav-open", !isOpen);
-});
-nav.querySelectorAll("a").forEach(link => link.addEventListener("click", () => {
-  nav.classList.remove("nav-open");
-  menuButton.setAttribute("aria-expanded", "false");
-  menuButton.setAttribute("aria-label", "Open navigation");
-  menuButton.innerHTML = icon("menu");
-}));
-
-document.querySelectorAll(".faq-item").forEach(item => {
-  item.addEventListener("toggle", () => {
-    if (item.open) {
-      document.querySelectorAll(".faq-item").forEach(other => {
-        if (other !== item) other.open = false;
-      });
-    }
-  });
-});
+const menuButton=document.querySelector(".menu-toggle");
+const nav=document.querySelector(".nav");
+menuButton.addEventListener("click",()=>{const open=menuButton.getAttribute("aria-expanded")==="true";menuButton.setAttribute("aria-expanded",String(!open));menuButton.setAttribute("aria-label",open?"Open navigation":"Close navigation");nav.classList.toggle("nav-open",!open);});
+nav.querySelectorAll("a").forEach(link=>link.addEventListener("click",()=>{nav.classList.remove("nav-open");menuButton.setAttribute("aria-expanded","false");menuButton.setAttribute("aria-label","Open navigation");}));
+document.querySelectorAll(".friction-card").forEach(card=>{const button=card.querySelector(".detail-toggle");const detail=card.querySelector(".friction-detail");button.addEventListener("click",()=>{const expanded=button.getAttribute("aria-expanded")==="true";button.setAttribute("aria-expanded",String(!expanded));detail.hidden=expanded;button.querySelector("span").textContent=expanded?"+":"−";});});
+document.querySelectorAll(".faq-item").forEach(item=>item.addEventListener("toggle",()=>{if(item.open)document.querySelectorAll(".faq-item").forEach(other=>{if(other!==item)other.open=false;});}));
+initOpportunityMap();
+initLeakEstimator();

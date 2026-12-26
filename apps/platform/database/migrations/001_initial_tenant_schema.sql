@@ -106,9 +106,11 @@ CREATE POLICY tenant_memberships_isolation ON tenant_memberships
   USING (
     tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
     AND user_id = nullif(current_setting('app.user_id', true), '')::uuid
+    AND status = 'active'
   )
   WITH CHECK (
     tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+    AND status = 'active'
   );
 
 ALTER TABLE enquiries ENABLE ROW LEVEL SECURITY;

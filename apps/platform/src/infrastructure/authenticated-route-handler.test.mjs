@@ -112,6 +112,21 @@ test("rejects unverified principal objects and invalid route responses", async (
   assert.deepEqual(await failed.json(), { error: "ROUTE_RESPONSE_INVALID" });
 });
 
+test("route failures cannot be mistaken for authentication failures", async () => {
+  const route = createAuthenticatedRouteHandler({
+    boundary: trustedBoundary(),
+    async handler() {
+      const error = new Error("business operation failed");
+      error.code = "FORBIDDEN";
+      throw error;
+    }
+  });
+
+  const response = await route(new Request("https://app.example.test/api/private"));
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: "INTERNAL_SERVER_ERROR" });
+});
+
 test("requires explicit boundary and handler dependencies", () => {
   assert.throws(() => createAuthenticatedRouteHandler({ handler() {} }), /boundary is required/);
   assert.throws(() => createAuthenticatedRouteHandler({ boundary: trustedBoundary() }), /handler is required/);

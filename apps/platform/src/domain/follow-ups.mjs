@@ -6,7 +6,6 @@ import { DomainError } from "./enquiries.mjs";
 
 const READ_ROLES = new Set(["tenant_owner", "administrator", "manager", "team_member", "read_only"]);
 const WRITE_ROLES = new Set(["tenant_owner", "administrator", "manager", "team_member"]);
-const MANAGER_ROLES = new Set(["tenant_owner", "administrator", "manager"]);
 
 function principalFor(principal, roles) {
   if (!principal || typeof principal.userId !== "string" ||
@@ -98,8 +97,8 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
         if (!current) throw new DomainError("NOT_FOUND", "Follow-up task not found.", 404);
         if (current.status !== "pending") throw new DomainError("TASK_NOT_OPEN", "Only open tasks can be completed.");
         if (current.version !== expectedVersion) throw new DomainError("VERSION_CONFLICT", "This task changed elsewhere. Refresh before retrying.", 409);
-        if (!MANAGER_ROLES.has(principal.role) && current.assignedToUserId !== principal.userId) {
-          throw new DomainError("FORBIDDEN", "Team members can complete only tasks assigned to them.", 403);
+        if (current.assignedToUserId !== principal.userId) {
+          throw new DomainError("FORBIDDEN", "Tasks can only be completed by their assigned member in this release.", 403);
         }
         const now = clock().toISOString();
         const updated = await tx.completeFollowUpTask(id, expectedVersion, {

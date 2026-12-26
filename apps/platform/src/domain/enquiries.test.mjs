@@ -5,6 +5,7 @@ import { createEnquiryService, DomainError } from "./enquiries.mjs";
 function fixture() {
   const records = new Map();
   const audit = [];
+  const activity = [];
   const repository = {
     async withTenantTransaction(principal, work) {
       const tenantId = principal.tenantId;
@@ -29,6 +30,10 @@ function fixture() {
           records.set(id, updated);
           return { ...updated };
         },
+        async appendActivity(event) {
+          assert.equal(event.tenantId, tenantId);
+          activity.push({ ...event });
+        },
         async appendAudit(event) {
           assert.equal(event.tenantId, tenantId);
           audit.push({ ...event });
@@ -43,20 +48,22 @@ function fixture() {
     clock: () => new Date("2026-12-26T12:00:00.000Z"),
     idFactory: () => "id-" + (++id)
   });
-  return { service, records, audit };
+  return { service, records, audit, activity };
 }
 
 const ownerA = { userId: "user-a", tenantId: "tenant-a", role: "tenant_owner" };
 const ownerB = { userId: "user-b", tenantId: "tenant-b", role: "tenant_owner" };
 
 test("creates an enquiry in the principal tenant and writes an audit event", async () => {
-  const { service, audit } = fixture();
+  const { service, audit, activity } = fixture();
   const created = await service.create(ownerA, {
     contactName: "Alex Morgan", email: "alex@example.test", source: "website"
   });
   assert.equal(created.tenantId, "tenant-a");
   assert.equal(created.status, "new");
   assert.equal(created.version, 1);
+  assert.equal(activity[0].eventType, "enquiry.created");
+  assert.equal(activity[0].actorUserId, ownerA.userId);
   assert.equal(audit[0].action, "enquiry.created");
   assert.equal(audit[0].tenantId, "tenant-a");
 });
@@ -100,7 +107,7 @@ test("read-only members can read but cannot create or transition", async () => {
 });
 
 test("status transitions are constrained, versioned and audited", async () => {
-  const { service, audit } = fixture();
+  const { service, audit, activity } = fixture();
   const created = await service.create(ownerA, { contactName: "Alex", email: "a@example.test" });
   const updated = await service.transition(ownerA, {
     enquiryId: created.id, toStatus: "contacted", expectedVersion: 1, nextAction: "Arrange a survey"
@@ -110,6 +117,7 @@ test("status transitions are constrained, versioned and audited", async () => {
   assert.equal(updated.nextAction, "Arrange a survey");
   assert.equal(audit.at(-1).metadata.from, "new");
   assert.equal(audit.at(-1).metadata.to, "contacted");
+  assert.equal(activity.at(-1).eventType, "enquiry.status_changed");
   await assert.rejects(
     service.transition(ownerA, { enquiryId: created.id, toStatus: "new", expectedVersion: 2 }),
     error => error.code === "INVALID_TRANSITION"

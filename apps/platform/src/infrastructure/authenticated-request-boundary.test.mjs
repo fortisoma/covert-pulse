@@ -4,6 +4,7 @@ import {
   assertPostgresRuntimeRole,
   createPostgresAuthenticatedRequestBoundary,
   SESSION_COOKIE_NAME,
+  SESSION_COOKIE_OPTIONS,
   WORKSPACE_SELECTION_HEADER
 } from "./authenticated-request-boundary.mjs";
 
@@ -57,6 +58,13 @@ const sessionHeaders = {
   cookie: SESSION_COOKIE_NAME + "=opaque-session",
   [WORKSPACE_SELECTION_HEADER]: tenantId
 };
+
+test("session cookie policy satisfies the __Host- prefix requirements", () => {
+  assert.deepEqual(SESSION_COOKIE_OPTIONS, {
+    httpOnly: true, secure: true, sameSite: "lax", path: "/"
+  });
+  assert.equal(Object.hasOwn(SESSION_COOKIE_OPTIONS, "domain"), false);
+});
 
 test("authenticates from the opaque server cookie and database membership", async () => {
   const { boundary, calls } = fixture();

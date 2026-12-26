@@ -1,0 +1,50 @@
+name: COVERT PULSE preview publisher
+
+on:
+  workflow_run:
+    workflows: ["COVERT PULSE design preview"]
+    types: [completed]
+    branches:
+      - design/opportunity-control-experience
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'design/opportunity-control-experience' && github.event.workflow_run.head_repository.full_name == github.repository }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the validated preview source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Build preview for GitHub Pages
+        run: npm run build
+        env:
+          GITHUB_PAGES: "true"
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload preview artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+      - name: Publish preview
+        id: deployment
+        uses: actions/deploy-pages@v4

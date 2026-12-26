@@ -7,8 +7,14 @@ const SAFE_ROLE = {
   can_login: true,
   is_superuser: false,
   bypasses_rls: false,
+  can_create_database: false,
+  can_create_roles: false,
+  can_replicate: false,
   member_of_identity_lookup_owner: false,
+  can_use_public_schema: true,
+  can_create_in_public_schema: false,
   can_resolve_membership: true,
+  table_privileges_match: true,
   owns_or_inherits_protected_tables: false
 };
 
@@ -97,4 +103,33 @@ test("requires a PostgreSQL pool constructor", async () => {
     createVerifiedPostgresRuntime({ databaseUrl, PoolClass: {} }),
     /Pool constructor/
   );
+});
+
+
+test("fails closed when the runtime role has broader table privileges than the allowlist", async () => {
+  const { FakePool, state } = fakePoolClass({
+    role: { ...SAFE_ROLE, table_privileges_match: false }
+  });
+
+  await assert.rejects(
+    createVerifiedPostgresRuntime({ databaseUrl, PoolClass: FakePool }),
+    error => error.code === "DATABASE_RUNTIME_ROLE_UNSAFE" && error.status === 503
+  );
+  assert.equal(state.ended, true);
+});
+
+test("fails closed when the runtime role can create schema objects or privileged roles", async () => {
+  for (const unsafe of [
+    { can_create_in_public_schema: true },
+    { can_create_roles: true },
+    { can_create_database: true },
+    { can_replicate: true }
+  ]) {
+    const { FakePool, state } = fakePoolClass({ role: { ...SAFE_ROLE, ...unsafe } });
+    await assert.rejects(
+      createVerifiedPostgresRuntime({ databaseUrl, PoolClass: FakePool }),
+      error => error.code === "DATABASE_RUNTIME_ROLE_UNSAFE"
+    );
+    assert.equal(state.ended, true);
+  }
 });

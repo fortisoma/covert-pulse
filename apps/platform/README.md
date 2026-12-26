@@ -22,8 +22,9 @@ The platform now has an independently buildable Next.js 16.4.6 application using
 - Tenant-scoped follow-up tasks with an assignee, due date, pending/completed state and optimistic completion.
 - An enquiry-linked activity timeline with actor identity, event timestamp and structured metadata.
 - Atomic task, activity and audit writes inside the same tenant transaction; activity history is append-only.
-- A second PostgreSQL migration adds forced RLS and tenant-consistent foreign keys for tasks and activities. CI applies both migrations and tests cross-tenant, mismatched-identity and revoked-membership access.
+- PostgreSQL migrations add forced RLS and tenant-consistent foreign keys for tasks and activities, then add issuer-scoped identity mapping and a read-only pre-authentication membership lookup. CI applies all three migrations and tests cross-tenant, mismatched-identity and revoked-membership access.
 - A PostgreSQL repository adapter that sets transaction-local tenant/user context, rechecks active membership and database-authoritative role, and commits or rolls back atomically.
+- A PostgreSQL membership-directory adapter that calls a narrowly scoped pre-authentication lookup function with parameterised issuer, subject and tenant values.
 - A PostgreSQL schema with forced row-level security for tenant, identity, membership, enquiry and audit records.
 - Automated tests for tenant separation, permissions, invalid transitions, stale writes and transaction handling.
 
@@ -75,4 +76,4 @@ The resolver:
 - Rejects expired/incomplete claims, missing membership, mismatched tenant responses, malformed internal IDs and unknown roles.
 - Returns a frozen principal marked in-process by the resolver. The PostgreSQL repository still independently rechecks active membership, tenant status and database-authoritative role inside each transaction.
 
-The production session verifier, membership-directory adapter, trusted cookie/session transport, HTTP route integration, CSRF protections and provider selection remain unimplemented. The resolver's tests use deterministic fakes and prove the contract, not an end-to-end authentication flow. No customer data may be accepted on this basis alone.
+The PostgreSQL membership-directory adapter and restricted SQL lookup function are implemented as foundations. The production session verifier, trusted cookie/session transport, HTTP route integration, CSRF protections, runtime database grants/configuration and provider selection remain unimplemented. The resolver's tests use deterministic fakes and prove the contract, not an end-to-end authentication flow. No customer data may be accepted on this basis alone.

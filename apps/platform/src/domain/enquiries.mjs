@@ -87,7 +87,7 @@ function assertRepository(repository) {
  * Repository transaction contract:
  * withTenantTransaction({ tenantId, userId, role }, async tx => {
  *   tx.getEnquiry(id), tx.listEnquiries(filters), tx.insertEnquiry(record),
- *   tx.updateEnquiry(id, expectedVersion, patch), tx.appendAudit(event)
+ *   tx.updateEnquiry(id, expectedVersion, patch), tx.appendActivity(event), tx.appendAudit(event)
  * })
  * Every tx method must be tenant-bound and reject records outside tenantId.
  */

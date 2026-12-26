@@ -152,3 +152,16 @@ test("homepage speaks directly to owner-led cleaning contractors without inventi
   await expect(page.getByText(/not a forecast, benchmark or promise/i)).toBeVisible();
   await expect(page.getByText(/Direct enquiry channel is being configured/i)).toBeVisible();
 });
+
+test("diagnostic journey explains intended outputs and requires agreed scope before paid work", async ({ page }) => {
+  await page.goto("/");
+  const outputs = page.locator(".diagnostic-outputs");
+  await expect(outputs).toContainText("Your opportunity journey");
+  await expect(outputs).toContainText("The friction points");
+  await expect(outputs).toContainText("A practical action sequence");
+  await expect(outputs).toContainText("A measurement plan");
+  await expect(outputs).toContainText("scope, deliverables, timing, price and terms must be confirmed");
+  await expect(outputs).toContainText("Implementation support is separate and optional");
+  await outputs.getByRole("link", { name: /Read the diagnostic answers/ }).click();
+  await expect(page).toHaveURL(/#faq$/);
+});

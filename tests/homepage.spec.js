@@ -3,8 +3,8 @@ import { test, expect } from "@playwright/test";
 test("homepage communicates COVERT PULSE's contractor growth proposition", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle(/COVERT PULSE/);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Stop losing good work");
-  await expect(page.getByRole("link", { name: /Explore the opportunity map/i })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Make every enquiry easier to move forward");
+  await expect(page.getByRole("link", { name: /Explore the six-stage journey/i })).toBeVisible();
   await expect(page.getByRole("heading", { name: /More leads won't fix/i })).toBeVisible();
 });
 
@@ -132,4 +132,14 @@ test("small text and primary controls maintain strong contrast", async ({ page }
     });
   });
   for (const item of ratios) expect(item.value, item.selector).toBeGreaterThanOrEqual(4.5);
+});
+
+
+test("homepage metadata and primary navigation describe the focused contractor proposition", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /independent UK cleaning contractors/i);
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", /Opportunity Control/i);
+  await expect(page.locator(".menu-toggle")).toHaveAttribute("aria-controls", "primary-navigation");
+  await expect(page.locator("#primary-navigation")).toBeVisible();
+  await expect(page.getByRole("img", { name: /Illustrative process diagram/i })).toBeVisible();
 });

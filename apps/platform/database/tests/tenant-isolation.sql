@@ -93,9 +93,10 @@ BEGIN
     'https://identity.example.test', 'test-user-a',
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
   );
-  IF resolved.user_id <> '11111111-1111-4111-8111-111111111111'::uuid
-     OR resolved.tenant_id <> 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid
-     OR resolved.role <> 'tenant_owner' THEN
+  IF NOT FOUND
+     OR resolved.user_id IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid
+     OR resolved.tenant_id IS DISTINCT FROM 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid
+     OR resolved.role IS DISTINCT FROM 'tenant_owner' THEN
     RAISE EXCEPTION 'identity lookup did not return the expected active membership';
   END IF;
 
@@ -111,6 +112,13 @@ BEGIN
     'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
   )) THEN
     RAISE EXCEPTION 'identity lookup exposed a different tenant membership';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.resolve_active_tenant_membership(
+    'https://wrong-issuer.example.test', 'test-user-a',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  )) THEN
+    RAISE EXCEPTION 'identity lookup ignored the issuer';
   END IF;
 END
 $identity_check$;

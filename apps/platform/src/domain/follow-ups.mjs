@@ -1,0 +1,134 @@
+/**
+ * Tenant-scoped follow-up task and enquiry activity domain service.
+ * The principal must come from a verified server-side session and membership.
+ */
+import { DomainError } from "./enquiries.mjs";
+
+const READ_ROLES = new Set(["tenant_owner", "administrator", "manager", "team_member", "read_only"]);
+const WRITE_ROLES = new Set(["tenant_owner", "administrator", "manager", "team_member"]);
+const MANAGER_ROLES = new Set(["tenant_owner", "administrator", "manager"]);
+
+function principalFor(principal, roles) {
+  if (!principal || typeof principal.userId !== "string" ||
+      typeof principal.tenantId !== "string" || typeof principal.role !== "string") {
+    throw new DomainError("AUTHENTICATION_REQUIRED", "A verified tenant principal is required.", 401);
+  }
+  if (!roles.has(principal.role)) throw new DomainError("FORBIDDEN", "Your role cannot perform this action.", 403);
+}
+
+function text(value, field, max = 240) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+    throw new DomainError("VALIDATION_ERROR", field + " must contain 1 to " + max + " characters.");
+  }
+  return value.trim();
+}
+
+function timestamp(value, field) {
+  const parsed = new Date(value);
+  if (value === undefined || value === null || Number.isNaN(parsed.valueOf())) {
+    throw new DomainError("VALIDATION_ERROR", field + " must be a valid date and time.");
+  }
+  return parsed.toISOString();
+}
+
+function immutable(value) { return Object.freeze({ ...value }); }
+
+export function createFollowUpService({ repository, clock = () => new Date(), idFactory }) {
+  if (typeof repository?.withTenantTransaction !== "function") throw new TypeError("A tenant transaction repository is required.");
+  if (typeof idFactory !== "function") throw new TypeError("idFactory is required.");
+
+  return Object.freeze({
+    async createTask(principal, input = {}) {
+      principalFor(principal, WRITE_ROLES);
+      const enquiryId = text(input.enquiryId, "enquiryId", 128);
+      const title = text(input.title, "title");
+      const dueAt = timestamp(input.dueAt, "dueAt");
+      const description = input.description == null ? null : text(input.description, "description", 2000);
+      const assignedToUserId = input.assignedToUserId == null ? principal.userId : text(input.assignedToUserId, "assignedToUserId", 128);
+      const now = clock().toISOString();
+      const task = {
+        id: idFactory(), tenantId: principal.tenantId, enquiryId, title, description,
+        assignedToUserId, dueAt, status: "open", createdBy: principal.userId,
+        createdAt: now, updatedAt: now, completedAt: null, completedBy: null, version: 1
+      };
+      return repository.withTenantTransaction(principal, async tx => {
+        const enquiry = await tx.getEnquiry(enquiryId);
+        if (!enquiry) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
+        await tx.insertFollowUpTask(task);
+        await tx.appendActivity({
+          id: idFactory(), tenantId: principal.tenantId, enquiryId, actorUserId: principal.userId,
+          eventType: "follow_up_task.created", summary: "Follow-up task created: " + title,
+          occurredAt: now, metadata: { taskId: task.id, assignedToUserId, dueAt }
+        });
+        await tx.appendAudit({
+          id: idFactory(), tenantId: principal.tenantId, actorUserId: principal.userId,
+          entityType: "follow_up_task", entityId: task.id, action: "follow_up_task.created",
+          occurredAt: now, metadata: { enquiryId, assignedToUserId, dueAt }
+        });
+        return immutable(task);
+      });
+    },
+
+    async listTasks(principal, { enquiryId, status, limit = 50 } = {}) {
+      principalFor(principal, READ_ROLES);
+      const id = text(enquiryId, "enquiryId", 128);
+      if (status !== undefined && !["open", "completed", "cancelled"].includes(status)) {
+        throw new DomainError("VALIDATION_ERROR", "Task status is not recognised.");
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new DomainError("VALIDATION_ERROR", "limit must be an integer from 1 to 100.");
+      }
+      return repository.withTenantTransaction(principal, async tx => {
+        if (!await tx.getEnquiry(id)) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
+        return (await tx.listFollowUpTasks({ enquiryId: id, status, limit })).map(immutable);
+      });
+    },
+
+    async completeTask(principal, { taskId, expectedVersion } = {}) {
+      principalFor(principal, WRITE_ROLES);
+      const id = text(taskId, "taskId", 128);
+      if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+        throw new DomainError("VERSION_REQUIRED", "expectedVersion is required for safe updates.");
+      }
+      return repository.withTenantTransaction(principal, async tx => {
+        const current = await tx.getFollowUpTask(id);
+        if (!current) throw new DomainError("NOT_FOUND", "Follow-up task not found.", 404);
+        if (current.status !== "open") throw new DomainError("TASK_NOT_OPEN", "Only open tasks can be completed.");
+        if (current.version !== expectedVersion) throw new DomainError("VERSION_CONFLICT", "This task changed elsewhere. Refresh before retrying.", 409);
+        if (!MANAGER_ROLES.has(principal.role) && current.assignedToUserId !== principal.userId) {
+          throw new DomainError("FORBIDDEN", "Team members can complete only tasks assigned to them.", 403);
+        }
+        const now = clock().toISOString();
+        const updated = await tx.completeFollowUpTask(id, expectedVersion, {
+          status: "completed", completedAt: now, completedBy: principal.userId,
+          updatedAt: now, version: expectedVersion + 1
+        });
+        if (!updated) throw new DomainError("VERSION_CONFLICT", "This task changed elsewhere. Refresh before retrying.", 409);
+        await tx.appendActivity({
+          id: idFactory(), tenantId: principal.tenantId, enquiryId: current.enquiryId,
+          actorUserId: principal.userId, eventType: "follow_up_task.completed",
+          summary: "Follow-up task completed: " + current.title, occurredAt: now,
+          metadata: { taskId: id, version: updated.version }
+        });
+        await tx.appendAudit({
+          id: idFactory(), tenantId: principal.tenantId, actorUserId: principal.userId,
+          entityType: "follow_up_task", entityId: id, action: "follow_up_task.completed",
+          occurredAt: now, metadata: { enquiryId: current.enquiryId, version: updated.version }
+        });
+        return immutable(updated);
+      });
+    },
+
+    async listActivity(principal, { enquiryId, limit = 100 } = {}) {
+      principalFor(principal, READ_ROLES);
+      const id = text(enquiryId, "enquiryId", 128);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+        throw new DomainError("VALIDATION_ERROR", "limit must be an integer from 1 to 200.");
+      }
+      return repository.withTenantTransaction(principal, async tx => {
+        if (!await tx.getEnquiry(id)) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
+        return (await tx.listActivity({ enquiryId: id, limit })).map(immutable);
+      });
+    }
+  });
+}

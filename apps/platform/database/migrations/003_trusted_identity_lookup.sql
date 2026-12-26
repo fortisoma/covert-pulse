@@ -30,7 +30,7 @@ BEGIN
 END
 $$;
 
-GRANT USAGE ON SCHEMA public TO covert_pulse_identity_lookup_owner;
+GRANT USAGE, CREATE ON SCHEMA public TO covert_pulse_identity_lookup_owner;
 GRANT SELECT (id, auth_issuer, auth_subject) ON app_users TO covert_pulse_identity_lookup_owner;
 GRANT SELECT (tenant_id, user_id, role, status) ON tenant_memberships TO covert_pulse_identity_lookup_owner;
 GRANT SELECT (id, status) ON tenants TO covert_pulse_identity_lookup_owner;
@@ -63,6 +63,7 @@ $function$;
 
 ALTER FUNCTION public.resolve_active_tenant_membership(text, text, uuid)
   OWNER TO covert_pulse_identity_lookup_owner;
+REVOKE CREATE ON SCHEMA public FROM covert_pulse_identity_lookup_owner;
 
 REVOKE ALL ON FUNCTION public.resolve_active_tenant_membership(text, text, uuid) FROM PUBLIC;
 

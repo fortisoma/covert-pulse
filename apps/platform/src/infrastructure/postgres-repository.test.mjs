@@ -8,7 +8,7 @@ const principal = {
   role: "tenant_owner"
 };
 
-function fakePool({ failOn } = {}) {
+function fakePool({ failOn, membershipRole = 'tenant_owner' } = {}) {
   const calls = [];
   let released = false;
   const client = {
@@ -16,6 +16,9 @@ function fakePool({ failOn } = {}) {
       calls.push({ sql: sql.replace(/\s+/g, " ").trim(), values });
       if (sql === failOn) throw new Error("simulated database failure");
       if (sql.startsWith("SELECT set_config")) return { rows: [] };
+      if (sql.startsWith("SELECT role FROM tenant_memberships")) {
+        return { rows: membershipRole ? [{ role: membershipRole }] : [] };
+      }
       return { rows: [], rowCount: 0 };
     },
     release() { released = true; }
@@ -73,4 +76,19 @@ test("rolls back database errors and preserves the original error", async () => 
   );
   assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
   assert.equal(fake.released, true);
+});
+
+test("rejects a tenant without an active membership and rolls back", async () => {
+  const fake = fakePool({ membershipRole: null });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(repository.withTenantTransaction(principal, async () => {}), error => error.code === "TENANT_MEMBERSHIP_REQUIRED");
+  assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
+  assert.equal(fake.released, true);
+});
+
+test("rejects a stale role that differs from the database membership", async () => {
+  const fake = fakePool({ membershipRole: "read_only" });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(repository.withTenantTransaction(principal, async () => {}), error => error.code === "AUTHORITY_CONTEXT_STALE");
+  assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
 });

@@ -53,7 +53,9 @@ test("calculator module does not transmit or persist visitor inputs", async ({ p
 
 test("diagnostic and contact boundaries are transparent", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText(/Final scope, timing and price will be confirmed/i)).toBeVisible();
+  const diagnosticFaq = page.locator(".faq-item").filter({ hasText: "What does the diagnostic include?" });
+  await diagnosticFaq.locator("summary").click();
+  await expect(diagnosticFaq.locator("p")).toContainText(/Final scope, timing and price will be confirmed/i);
   await expect(page.getByText(/Direct enquiry channel is being configured/i)).toBeVisible();
   await expect(page.getByText(/does not currently collect personal information/i)).toBeVisible();
 });

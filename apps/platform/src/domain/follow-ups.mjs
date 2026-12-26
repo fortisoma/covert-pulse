@@ -23,9 +23,25 @@ function text(value, field, max = 240) {
 }
 
 function timestamp(value, field) {
+  const isoDateTime = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$/;
+  if (typeof value !== "string") {
+    throw new DomainError("VALIDATION_ERROR", field + " must be an ISO 8601 date-time with an explicit timezone.");
+  }
+  const match = isoDateTime.exec(value);
+  if (!match) {
+    throw new DomainError("VALIDATION_ERROR", field + " must be an ISO 8601 date-time with an explicit timezone.");
+  }
+  const [, year, month, day, hour, minute, second, zone] = match;
+  const calendarDate = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  const validCalendarDate = calendarDate.getUTCFullYear() === Number(year) &&
+    calendarDate.getUTCMonth() === Number(month) - 1 &&
+    calendarDate.getUTCDate() === Number(day);
+  const validClockTime = Number(hour) <= 23 && Number(minute) <= 59 && Number(second) <= 59;
+  const validOffset = zone === "Z" ||
+    (Number(zone.slice(1, 3)) <= 23 && Number(zone.slice(4, 6)) <= 59);
   const parsed = new Date(value);
-  if (value === undefined || value === null || Number.isNaN(parsed.valueOf())) {
-    throw new DomainError("VALIDATION_ERROR", field + " must be a valid date and time.");
+  if (!validCalendarDate || !validClockTime || !validOffset || Number.isNaN(parsed.valueOf())) {
+    throw new DomainError("VALIDATION_ERROR", field + " must be a valid ISO 8601 date-time.");
   }
   return parsed.toISOString();
 }

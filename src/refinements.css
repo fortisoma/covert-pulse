@@ -62,9 +62,9 @@
   inset: 22px -38px 34px -38px;
   pointer-events: none;
   background:
-    radial-gradient(ellipse at 79% 43%, rgba(213, 235, 115, .27), transparent 38%),
+    radial-gradient(ellipse at 79% 43%, rgba(213, 235, 115, .16), transparent 38%),
     radial-gradient(ellipse at 15% 12%, rgba(240, 90, 59, .10), transparent 35%),
-    repeating-radial-gradient(ellipse at 79% 43%, transparent 0 34px, rgba(27, 32, 28, .045) 35px 36px, transparent 37px 70px);
+    radial-gradient(circle, rgba(27, 32, 28, .10) .8px, transparent 1.2px);
   background-size: auto, auto, auto;
   mask-image: linear-gradient(90deg, transparent 0%, #000 13%, #000 88%, transparent 100%);
 }

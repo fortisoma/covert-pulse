@@ -1,10 +1,15 @@
-name: Website quality
+name: Website and platform quality
 
 on:
   push:
-    branches: [main, design/opportunity-control-experience]
+    branches:
+      - main
+      - design/opportunity-control-experience
+      - feat/contractor-growth-platform-v1
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - design/opportunity-control-experience
 
 permissions:
   contents: read
@@ -20,13 +25,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
+      - name: Install website dependencies
         run: npm install
-      - name: Audit dependency tree
+      - name: Audit website dependency tree
         run: npm audit --audit-level=high
-      - name: Build production site
+      - name: Build production website
         run: npm run build
+      - name: Test platform domain
+        run: node --test apps/platform/src/domain/*.test.mjs
       - name: Install Chromium, Firefox and WebKit
         run: npx playwright install --with-deps chromium firefox webkit
-      - name: Run browser checks
+      - name: Run website browser checks
         run: npm test

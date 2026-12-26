@@ -59,3 +59,11 @@ test("timeline is enquiry-scoped and tenant-isolated",async()=>{
  await assert.rejects(service.timeline(other,"enq-a"),e=>e.code==="NOT_FOUND");
  assert.equal((await service.list(owner,{enquiryId:"enq-a"}))[0].id,task.id);
 });
+
+test("does not allow assignment outside the verified member until team assignment is enabled",async()=>{
+ const {service}=fixture();
+ await assert.rejects(
+   service.create(owner,{enquiryId:"enq-a",title:"Delegate call",dueAt:"2026-12-27T09:00:00Z",assignedToUserId:"another-member"}),
+   e=>e.code==="ASSIGNMENT_NOT_AVAILABLE"
+ );
+});

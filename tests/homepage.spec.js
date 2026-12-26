@@ -8,6 +8,25 @@ test("homepage communicates COVERT PULSE's contractor growth proposition", async
   await expect(page.getByRole("heading", { name: /More leads won't fix/i })).toBeVisible();
 });
 
+
+test("homepage explains three practical operating improvements without making performance claims", async ({ page }) => {
+  await page.goto("/");
+  const section = page.locator("#operating-difference");
+  await expect(section).toBeVisible();
+  await expect(section.getByRole("heading", { name: /Make the next step visible to everyone/i })).toBeVisible();
+  await expect(section.getByText("A visible next action")).toBeVisible();
+  await expect(section.getByText("A managed decision")).toBeVisible();
+  await expect(section.getByText("A clearer operating picture")).toBeVisible();
+});
+
+test("opportunity map progress indicator follows the selected stage", async ({ page }) => {
+  await page.goto("/");
+  const map = page.locator(".map-interface");
+  await expect(map).toHaveCSS("--journey-progress", "16.666%");
+  await page.getByRole("button", { name: /Outcome/ }).click();
+  await expect(map).toHaveCSS("--journey-progress", "100%");
+});
+
 test("the brand has its own visual language and remains focused on cleaning contractors", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText(/Independent UK cleaning contractors/i)).toBeVisible();

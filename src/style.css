@@ -76,3 +76,16 @@ body::after {
   body::before,
   body::after { display: none; }
 }
+
+
+/* Replace every square-grid treatment with a restrained signal-contour field. */
+.hero-art:before {
+  opacity: 1;
+  background-image:
+    radial-gradient(ellipse at 78% 26%, rgba(213,235,115,.12), transparent 46%),
+    repeating-radial-gradient(ellipse at 78% 26%, transparent 0 25px, rgba(213,235,115,.13) 26px 27px, transparent 28px 52px);
+  background-size: auto, auto;
+}
+body::after {
+  display: none;
+}

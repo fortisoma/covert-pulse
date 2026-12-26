@@ -61,3 +61,18 @@ npm run typecheck
 npm run lint
 npm run build
 ```
+
+
+## Provider-neutral identity boundary (implemented foundation)
+
+`src/infrastructure/tenant-principal.mjs` defines the boundary between a provider-specific verified-session adapter and the platform's internal tenant principal. It does not implement login, cookies, OAuth, magic links or a session store.
+
+The resolver:
+- Accepts an opaque session token supplied by trusted server-side request handling, never browser claims or a browser-created principal.
+- Delegates cryptographic/session verification to an injected adapter. That adapter must validate signature, issuer, audience, expiry and revocation/session state before returning issuer, subject and expiry.
+- Treats a requested tenant UUID only as a workspace-selection hint.
+- Resolves the verified external issuer/subject pair against an active-membership directory; internal user ID, tenant ID and role come only from that directory.
+- Rejects expired/incomplete claims, missing membership, mismatched tenant responses, malformed internal IDs and unknown roles.
+- Returns a frozen principal marked in-process by the resolver. The PostgreSQL repository still independently rechecks active membership, tenant status and database-authoritative role inside each transaction.
+
+The production session verifier, membership-directory adapter, trusted cookie/session transport, HTTP route integration, CSRF protections and provider selection remain unimplemented. The resolver's tests use deterministic fakes and prove the contract, not an end-to-end authentication flow. No customer data may be accepted on this basis alone.

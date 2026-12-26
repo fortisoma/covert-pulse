@@ -35,8 +35,7 @@ COVERT PULSE helps service businesses identify and improve gaps in enquiry respo
 
 ## Deployment
 
-The site is static. GitHub Pages deployment is prepared as a manual workflow (`Deploy COVERT PULSE to GitHub Pages`) and will not publish automatically. Before the first release, enable GitHub Pages in Settings → Pages with the source set to GitHub Actions, complete the launch checklist above, merge the approved website changes into `main`, then run the deployment workflow from Actions. Do not deploy publicly until the launch checklist is complete.
-
+A non-production GitHub Pages preview is configured for the `design/opportunity-control-experience` branch. Updates to that branch trigger a preview build and deployment. The preview is for design review only; it does not approve a production launch. The production release gates above remain outstanding.
 
 ## Website experience direction
 

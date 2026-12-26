@@ -23,15 +23,21 @@ html{scroll-padding-top:104px}body{background:var(--paper)}::selection{backgroun
 @media(max-width:520px){.section-wrap{width:calc(100% - 36px)}.topline{padding-inline:18px;min-height:31px}.header{padding-inline:18px}.hero{padding-top:54px;padding-bottom:75px;gap:36px}.hero .eyebrow{max-width:330px;font-size:8px}.hero h1{font-size:clamp(46px,11.4vw,58px);line-height:.99}.hero-lede{font-size:13px;line-height:1.85}.hero-actions{gap:17px}.hero-actions .button{width:100%;justify-content:space-between}.hero-art{min-height:426px;padding:18px 15px;box-shadow:6px 6px 0 var(--lime),0 18px 42px rgba(27,32,28,.12)}.art-header{font-size:8px}.art-title{margin-top:34px;font-size:26px}.art-stamp{top:106px}.hero-index{bottom:23px;gap:10px}.hero-index span:last-child{text-align:right}.ticker{min-height:58px;padding-inline:18px}.section{padding-block:74px}.section-topline{gap:14px;font-size:7px}.gaps-heading h2,.system-heading h2,.map-intro h2,.diagnostic-copy h2,.audience-layout h2,.faq-layout h2{font-size:clamp(42px,10.5vw,49px)}.gaps-heading{margin:31px 0 34px}.friction-card,.friction-card:first-child,.friction-card:last-child{min-height:0;padding-block:21px}.friction-card h3{max-width:300px}.manifesto{padding-block:43px}.manifesto-inner{gap:13px}.manifesto-inner>p{font-size:26px}.operating-difference{padding-block:74px}.difference-heading{margin:31px 0 34px}.difference-heading h2{font-size:44px}.difference-card,.difference-card:first-child,.difference-card:nth-child(2),.difference-card:last-child{min-height:0;padding-block:21px}.difference-card h3{margin:24px 0 10px;font-size:22px}.difference-result{margin-top:19px}.system-heading{margin:32px 0 36px}.system-step,.system-step:first-child,.system-step:last-child{min-height:0;padding:22px 0 49px}.step-icon{margin:20px 0 15px}.map-layout,.diagnostic-layout{margin-top:34px}.map-interface{box-shadow:6px 6px 0 #c4c9ad}.map-interface-head,.map-interface-foot{padding:14px 11px;font-size:6.5px}.stage-list{padding:11px 9px 0;gap:4px}.stage-button{min-height:62px;padding:8px 5px}.stage-label{font-size:8px}.stage-detail{padding:21px 16px}.stage-detail h3{font-size:23px}.stage-detail>p{font-size:12px}.stage-insight{gap:14px}.calc-form{padding:21px 16px}.calculator-head{padding:15px 13px;font-size:7px}.calculator{box-shadow:6px 6px 0 #e0e3d2}.calc-result{margin-inline:16px;padding:20px}.audience-card{padding:22px;box-shadow:6px 6px 0 var(--lime)}.faq-item{padding-block:18px}.faq-item summary{font-size:12px}.closing-section{padding-block:76px}.closing-inner h2{font-size:clamp(50px,12vw,62px)}.closing-inner .button{width:100%;justify-content:space-between}.contact-status{font-size:7px}}
 @media(prefers-reduced-motion:reduce){.nav>a:not(.nav-cta)::after,.detail-toggle span{transition:none}}
 
-/* COVERT PULSE hero signal field — replace contour rings with a precise dot matrix. */
+/* COVERT PULSE page atmosphere — quiet contour lines behind the content.
+   The lime hero panel keeps its own, separate dot-matrix identity. */
 .hero::before {
   background:
-    radial-gradient(ellipse at 78% 43%, rgba(213, 235, 115, .16), transparent 42%),
-    radial-gradient(circle, rgba(213, 235, 115, .34) 1.15px, transparent 1.55px);
-  background-size: auto, 13px 13px;
-  background-position: center, 0 0;
-  mask-image:
-    radial-gradient(ellipse at 78% 43%, #000 0%, rgba(0,0,0,.78) 34%, transparent 76%);
+    radial-gradient(ellipse at 79% 43%, rgba(213, 235, 115, .12), transparent 38%),
+    radial-gradient(ellipse at 15% 12%, rgba(240, 90, 59, .055), transparent 35%),
+    repeating-radial-gradient(
+      ellipse at 79% 43%,
+      transparent 0 34px,
+      rgba(27, 32, 28, .038) 35px 36px,
+      transparent 37px 70px
+    );
+  background-size: auto, auto, auto;
+  background-position: center;
+  mask-image: linear-gradient(90deg, transparent 0%, #000 13%, #000 88%, transparent 100%);
 }
 .hero-art::before {
   background-image:

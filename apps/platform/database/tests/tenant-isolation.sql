@@ -11,8 +11,9 @@ END
 $$;
 
 GRANT USAGE ON SCHEMA public TO covert_pulse_test_runtime;
-GRANT SELECT, INSERT, UPDATE ON tenants, app_users, tenant_memberships, enquiries TO covert_pulse_test_runtime;
-GRANT SELECT, INSERT ON audit_events TO covert_pulse_test_runtime;
+GRANT SELECT ON tenants, app_users, tenant_memberships TO covert_pulse_test_runtime;
+GRANT SELECT, INSERT, UPDATE ON enquiries TO covert_pulse_test_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO covert_pulse_test_runtime;
 
 INSERT INTO tenants (id, name) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Tenant A'),
@@ -41,6 +42,14 @@ BEGIN
   SELECT count(*) INTO visible_count FROM enquiries;
   IF visible_count <> 1 THEN
     RAISE EXCEPTION 'tenant A expected 1 enquiry, saw %', visible_count;
+  END IF;
+
+  IF (SELECT count(*) FROM tenants) <> 1 THEN
+    RAISE EXCEPTION 'tenant A must see only its own tenant metadata';
+  END IF;
+
+  IF (SELECT count(*) FROM app_users) <> 1 THEN
+    RAISE EXCEPTION 'a user must see only their own identity record';
   END IF;
 
   IF EXISTS (

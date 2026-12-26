@@ -1,0 +1,130 @@
+# COVERT PULSE provider-neutral session lifecycle contract
+
+**Status:** Proposed contract; not an implementation or approval to enable authentication.
+**Scope:** Server-side browser sessions for the Contractor Growth Platform.
+**Identity provider:** Deliberately undecided.
+**Related code:** `apps/platform/src/infrastructure/tenant-principal.mjs`, `authenticated-request-boundary.mjs`, `authenticated-route-handler.mjs`.
+
+## 1. Purpose and boundary
+
+Define the security behaviour required of a future session adapter without selecting an identity provider, adding provider dependencies, issuing sessions, provisioning a session database, or enabling customer access.
+
+The existing request boundary accepts an opaque session cookie and delegates verification to an injected `sessionVerifier.verify(token)`. The verifier must return a verified identity (`issuer`, `subject`) and an expiry in Unix epoch milliseconds only after it has established that the server-side session is valid, active and not revoked. The tenant-principal resolver then obtains the internal user, tenant and role from the active PostgreSQL membership directory.
+
+A valid identity session is not tenant authority. Every request still requires active membership for the selected tenant, and the database repository independently rechecks membership and role inside tenant transactions.
+
+## 2. Security invariants
+
+1. **Opaque bearer credential:** Use a cryptographically random opaque token with at least 256 bits of entropy. Do not put user IDs, tenant IDs, roles, permissions or provider claims in it.
+2. **Server-side authority:** Session validity and revocation are decided by the server-side session store, not browser state or a self-asserted client payload.
+3. **No plaintext persistence:** Persist only a keyed digest of the token, never the raw token. Keep the digest key outside the database and source control; include a key identifier for controlled rotation.
+4. **Provider-neutral identity:** Bind the session to the verified external `(issuer, subject)` pair. Never use email as the immutable identity key.
+5. **Bounded lifetime:** Enforce idle expiry and absolute expiry. Exact durations remain policy decisions pending risk and usability review.
+6. **Revocable:** Support revocation of one session, a session family, or all sessions for an external identity.
+7. **Rotation and replay resistance:** Rotate at defined security boundaries. Reuse of a superseded credential must not silently create a fresh session.
+8. **Fail closed:** Store outage, malformed records, unknown key IDs, failed integrity checks or ambiguous rotation state deny authentication.
+9. **No credential leakage:** Never log, trace, return, email or expose raw tokens, token digests or provider credentials.
+10. **No tenant authority in session:** Do not store an authoritative active tenant or application role in the session. Resolve these from current membership on every request.
+
+## 3. Issuance
+
+Issuance is permitted only after a future provider adapter completes the selected protocol's security checks. If OIDC is selected, validate the documented flow including state, nonce, PKCE, issuer, audience/client ID, signature and relevant time claims. Provider and protocol remain an ADR decision.
+
+After successful identity verification:
+1. Resolve the stable issuer and subject from validated provider data.
+2. Apply account eligibility and any required MFA/step-up policy.
+3. Generate a new opaque token with a cryptographically secure random source and at least 256 bits of entropy.
+4. Compute a keyed digest using the active server-held digest key; persist the digest, key version and metadata transactionally.
+5. Set issued-at, last-activity, idle-expiry and absolute-expiry from server time.
+6. Associate the session with a unique family ID and generation.
+7. Return the raw token exactly once in the secure cookie.
+
+Do not persist provider authorization codes or access/refresh tokens in the browser session record. Any future provider tokens require a separate encrypted credential store with independent scopes, ownership, rotation and revocation controls.
+
+## 4. Cookie and request transport
+
+The existing cookie baseline is `__Host-cp_session`, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, with no `Domain`. Preserve the `__Host-` requirements and use HTTPS in production. Never expose the raw token to browser JavaScript or place it in local storage, session storage, URLs or rendered page state.
+
+Cookie issuance, renewal and clearing must share one tested policy. On logout or failed renewal, clear the cookie using matching name, path and security attributes.
+
+The current request boundary requires an exact canonical Origin match for state-changing methods and rejects present Fetch Metadata values other than `same-origin`. Preserve these checks. SameSite is not the only CSRF defence. Any cross-origin workflow requires separate design and review, not a weakened boundary.
+
+## 5. Verification contract
+
+The future adapter implements the existing asynchronous shape:
+
+```js
+sessionVerifier.verify(token) -> Promise<{
+  issuer: string,
+  subject: string,
+  expiresAt: number // Unix epoch milliseconds; effective session expiry
+}>
+```
+
+For every call it must validate token syntax and size; derive the digest; retrieve the matching record; confirm active, non-revoked, non-superseded status; enforce idle and absolute expiry using trusted server time; verify immutable issuer/subject binding and record integrity; and apply the approved provider-revocation policy. Unknown, expired, revoked and malformed tokens must produce the same generic unauthenticated outcome.
+
+Return only verified issuer, subject and effective expiry. Never return tenant IDs, internal user IDs or application roles as authority. Membership remains the PostgreSQL directory's responsibility.
+
+If provider revocation relies on back-channel events, define delivery authentication, replay protection, retry and reconciliation. Do not claim immediate provider-side revocation if the provider only offers delayed events or bounded-lifetime credentials.
+
+## 6. Renewal and rotation
+
+Renewal must not extend the absolute session lifetime. It should occur only under an approved policy, such as when idle expiry approaches and the user remains eligible.
+
+Rotation is an atomic state transition:
+1. Validate the current token and lock or compare-and-swap the session-family generation.
+2. Create a new random token and digest.
+3. Mark the old credential superseded and bind the replacement generation.
+4. Commit before returning the replacement cookie.
+5. Ensure only one concurrent rotation wins.
+
+A superseded token presented again is a replay signal. The default response is to revoke the affected session family and require fresh authentication. Any bounded concurrency accommodation must be explicitly designed, tested and justified; it must never reactivate an old credential.
+
+Rotate after authentication and policy-defined security events. Password/MFA changes, account recovery, suspected compromise and provider security events should trigger the relevant revocation or reauthentication policy. The event matrix remains to be approved.
+
+## 7. Logout and revocation
+
+- **Current-session logout:** Revoke server-side state before reporting success; clear the browser cookie even if the store reports an error. Never claim revocation succeeded when the store is unavailable.
+- **All-sessions logout:** Revoke all active sessions for the verified external identity, subject to authentication and any step-up requirement.
+- **Security revocation:** Support revocation by session/family and by issuer/subject for recovery, compromise, membership/security events and incident response.
+- **Provider logout:** Treat provider logout and local revocation as separate operations. Local revocation must not depend on a third-party redirect completing.
+- **Audit:** Record actor, target reference, reason category and timestamp. Never include raw tokens or token digests.
+
+Revoked sessions must remain unusable if their browser cookie is replayed. Retention and deletion periods for revoked metadata belong in the data-retention policy.
+
+## 8. Session-store adapter boundary
+
+The eventual implementation exposes a narrow interface for: creating a session; finding and validating a session by presented token digest; atomically rotating/superseding a generation; revoking one session or family; revoking all sessions for a verified issuer/subject; and recording lifecycle events without credentials.
+
+Store operations must be parameterised, transactional for state transitions, timeout-bounded and protected by a dedicated least-privilege database role. Session storage is a security domain and must not receive broad access to customer business tables. Schema, owner, grants, encryption, backup and retention require a separate migration and security review.
+
+## 9. Failure behaviour and observability
+
+- Invalid, expired, revoked, superseded or unknown tokens return the same generic unauthenticated outcome.
+- Store outage returns a controlled unavailable response; never fall back to cached or unverified identity.
+- Rotation conflict or uncertain commit outcome must not issue a token until the new state is safely established.
+- Rate-limit login, verification, recovery and session-management endpoints without revealing account existence.
+- Metrics may count issuance, verification, renewal, replay, revocation and store failures. Logs use non-secret correlation IDs and redacted identity references.
+- Audit issuance, rotation, logout, revocation, replay and administrative intervention without credentials.
+
+## 10. Decisions still required
+
+Do not guess or silently fix: identity provider/protocol; idle and absolute lifetimes; renewal threshold and rotation cadence; MFA/step-up requirements; provider revocation guarantees; session-store schema, encryption and key management; concurrent-rotation recovery; retention periods; rate limits and incident thresholds. Each requires an ADR or explicit security-policy approval before implementation.
+
+## 11. Future implementation acceptance criteria
+
+Automated tests must prove:
+- Invalid, malformed, unknown, expired and revoked tokens are rejected.
+- Idle and absolute expiry are independently enforced.
+- Issuer/subject binding cannot change after issuance.
+- Raw tokens never appear in persistence, logs, traces or errors.
+- Rotation is atomic under concurrent requests.
+- Superseded-token replay revokes the required family and cannot restore access.
+- Logout revokes server-side state and clears the cookie.
+- All-session revocation covers every active session for the issuer/subject.
+- Store outage and uncertain transaction outcomes fail closed.
+- Cookie attributes and exact-Origin/Fetch-Metadata protections are enforced.
+- Session identity still requires current active tenant membership and database-authoritative role on every request.
+- Full platform and PostgreSQL tenant-isolation CI pass, followed by independent security review.
+
+**Status rule:** Proposed contract only. It does not implement authentication, select a provider, create a session store, enable routes, authorise production access or permit customer data. Proposed ≠ Approved ≠ Implemented ≠ Verified ≠ Operational.

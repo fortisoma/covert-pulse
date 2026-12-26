@@ -51,14 +51,17 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
       return repository.withTenantTransaction(principalContext, async tx => {
         const enquiry = await tx.getEnquiry(enquiryId);
         if (!enquiry) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
-        await tx.insertTask(task);
+        await tx.insertFollowUpTask(task);
         const activity = {
           id: idFactory(), tenantId: principalContext.tenantId, enquiryId,
           actorUserId: principalContext.userId, activityType: "follow_up_task.created",
           summary: "Follow-up task created: " + title, metadata: { taskId: task.id, dueAt, assignedToUserId },
           occurredAt: now
         };
-        await tx.insertActivity(activity);
+        await tx.appendActivity({
+          id: activity.id, enquiryId: activity.enquiryId, eventType: activity.activityType,
+          summary: activity.summary, metadata: activity.metadata, occurredAt: activity.occurredAt
+        });
         await tx.appendAudit({
           id: idFactory(), tenantId: principalContext.tenantId, actorUserId: principalContext.userId,
           entityType: "follow_up_task", entityId: task.id, action: "follow_up_task.created",
@@ -80,7 +83,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
         throw new DomainError("VALIDATION_ERROR", "limit must be an integer from 1 to 100.");
       }
       return repository.withTenantTransaction(principalContext, async tx =>
-        (await tx.listTasks({ enquiryId, status, limit })).map(frozen));
+        (await tx.listFollowUpTasks({ enquiryId, status, limit })).map(frozen));
     },
 
     async complete(principalContext, { taskId, expectedVersion } = {}) {
@@ -90,18 +93,18 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
         throw new DomainError("VERSION_REQUIRED", "expectedVersion is required for safe updates.");
       }
       return repository.withTenantTransaction(principalContext, async tx => {
-        const current = await tx.getTask(id);
+        const current = await tx.getFollowUpTask(id);
         if (!current) throw new DomainError("NOT_FOUND", "Follow-up task not found.", 404);
         if (current.status !== "pending") throw new DomainError("INVALID_TASK_STATE", "Only pending tasks can be completed.");
         if (current.version !== expectedVersion) throw new DomainError("VERSION_CONFLICT", "This task changed elsewhere. Refresh before retrying.", 409);
         const now = clock().toISOString();
-        const updated = await tx.completeTask(id, expectedVersion, {
+        const updated = await tx.completeFollowUpTask(id, expectedVersion, {
           status: "completed", completedAt: now, updatedAt: now, version: expectedVersion + 1
         });
         if (!updated) throw new DomainError("VERSION_CONFLICT", "This task changed elsewhere. Refresh before retrying.", 409);
-        await tx.insertActivity({
+        await tx.appendActivity({
           id: idFactory(), tenantId: principalContext.tenantId, enquiryId: current.enquiryId,
-          actorUserId: principalContext.userId, activityType: "follow_up_task.completed",
+          actorUserId: principalContext.userId, eventType: "follow_up_task.completed",
           summary: "Follow-up task completed: " + current.title,
           metadata: { taskId: id, version: updated.version }, occurredAt: now
         });
@@ -122,7 +125,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
       }
       return repository.withTenantTransaction(principalContext, async tx => {
         if (!(await tx.getEnquiry(id))) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
-        return (await tx.listActivities({ enquiryId: id, limit })).map(frozen);
+        return (await tx.listActivity({ enquiryId: id, limit })).map(frozen);
       });
     }
   });

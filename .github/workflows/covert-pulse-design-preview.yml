@@ -7,7 +7,7 @@ on:
       - main
   push:
     branches:
-      - main
+      - design/opportunity-control-experience
   workflow_dispatch:
     inputs:
       preview_ref:
@@ -33,7 +33,7 @@ jobs:
       - name: Check out preview source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || inputs.preview_ref || 'design/opportunity-control-experience' }}
+          ref: ${{ github.event.pull_request.head.sha || inputs.preview_ref || github.ref }}
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -52,7 +52,7 @@ jobs:
           path: ./dist
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'design/opportunity-control-experience')
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

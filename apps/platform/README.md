@@ -19,13 +19,15 @@ The first platform code is a framework-independent enquiry domain service in `sr
 - A constrained enquiry status lifecycle.
 - Optimistic concurrency through record versions.
 - Audit events for creation and status transitions.
-- Automated tests for tenant separation, permissions, invalid transitions and stale writes.
+- A PostgreSQL repository adapter that sets transaction-local tenant/user context, rechecks active membership and database-authoritative role, and commits or rolls back atomically.
+- A PostgreSQL schema with forced row-level security for tenant, identity, membership, enquiry and audit records.
+- Automated tests for tenant separation, permissions, invalid transitions, stale writes and transaction handling.
 
 ## Important implementation boundary
 
 This is a domain layer, **not yet an authenticated or deployable customer application**. There is no production identity provider, database adapter, HTTP API, user interface, or live external integration in this increment.
 
-The service requires a principal created server-side from a verified session and active tenant membership. Never trust a tenant ID, role or user ID supplied by the browser. A production repository must enforce tenant scoping at the database layer and implement atomic transactions for record and audit writes. The included tests use an in-memory fixture only; it is not suitable for real customer data.
+The service requires a principal created server-side from a verified session and active tenant membership. Never trust a tenant ID, role or user ID supplied by the browser. A production repository must enforce tenant scoping at the database layer and implement atomic transactions for record and audit writes. The domain tests use an in-memory fixture and a mocked PostgreSQL client. The CI workflow additionally runs the SQL migration and tenant-isolation checks against a disposable PostgreSQL 16 service. No production database, identity provider or customer data is connected.
 
 ## Engineering principles
 

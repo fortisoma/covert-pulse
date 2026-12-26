@@ -3,7 +3,8 @@ import { isVerifiedTenantPrincipal } from "./tenant-principal.mjs";
 const SAFE_AUTH_ERRORS = new Map([
   ["AUTHENTICATION_REQUIRED", { status: 401, message: "Authentication is required." }],
   ["FORBIDDEN", { status: 403, message: "This workspace is not accessible." }],
-  ["CSRF_REJECTED", { status: 403, message: "The request could not be validated." }]
+  ["CSRF_REJECTED", { status: 403, message: "The request could not be validated." }],
+  ["SESSION_SERVICE_UNAVAILABLE", { status: 503, message: "Authentication is temporarily unavailable. Please try again." }]
 ]);
 
 function jsonResponse(body, status) {

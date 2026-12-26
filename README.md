@@ -35,7 +35,7 @@ COVERT PULSE helps service businesses identify and improve gaps in enquiry respo
 
 ## Deployment
 
-A non-production GitHub Pages preview is configured for the `design/opportunity-control-experience` branch. Updates to the open website PR trigger a preview build and deployment. The preview is for design review only; it does not approve a production launch. The preview workflow has been configured to build without an npm lockfile cache dependency. The production release gates above remain outstanding.
+A non-production GitHub Pages preview is configured for the `design/opportunity-control-experience` branch. Pull-request updates and pushes to this branch automatically build and deploy the preview. The preview is for design review only; it does not approve a production launch. The workflow also supports manual dispatch from the repository's default branch. The production release gates above remain outstanding.
 
 ## Website experience direction
 

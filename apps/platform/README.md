@@ -27,9 +27,10 @@ The platform has an independently buildable Next.js 16.4.6 application using the
 - A PostgreSQL membership-directory adapter that calls a narrowly scoped pre-authentication lookup function with parameterised issuer, subject and tenant values.
 - A provider-neutral tenant-principal resolver that maps verified issuer/subject claims to internal identity and active membership.
 - A server request-boundary factory that composes the verified-session adapter, membership directory and tenant-principal resolver. It reads only an opaque `__Host-cp_session` cookie, treats `x-cp-workspace-id` as an untrusted selection hint, and rejects cross-origin state-changing requests.
+- A framework-compatible authenticated route-handler composer. It requires a principal created by the trusted resolver, does not invoke route logic after failed authentication, sanitises authentication and internal errors, and marks responses non-cacheable. It is an integration seam; no customer route has adopted it yet.
 - A PostgreSQL runtime-role guard that fails closed unless the connected role is login-enabled, non-superuser, `NOBYPASSRLS`, not a member of the identity lookup owner, not an owner of protected tables, and has only the required identity-lookup function execution capability.
 - A PostgreSQL schema with forced row-level security for tenant, identity, membership, enquiry and audit records.
-- Automated tests for tenant separation, permissions, invalid transitions, stale writes, transaction handling, request-origin enforcement, cookie ambiguity, untrusted browser claims and runtime-role invariants.
+- Automated tests for tenant separation, permissions, invalid transitions, stale writes, transaction handling, request-origin enforcement, cookie ambiguity, untrusted browser claims, runtime-role invariants and authenticated route composition.
 
 ## Important implementation boundary
 
@@ -72,6 +73,8 @@ The app shell intentionally states that customer access is disabled. The health 
 `src/infrastructure/tenant-principal.mjs` defines the trust contract between a provider-specific verified-session adapter and the internal tenant principal. It does not implement login, OAuth, magic links or a session store.
 
 `src/infrastructure/authenticated-request-boundary.mjs` composes that resolver with the PostgreSQL membership directory. It does not accept a browser-created principal, identity claim, user ID or role. The selected tenant header is never authority; PostgreSQL must confirm active membership for the verified issuer/subject pair. State-changing methods require the configured exact Origin and reject cross-site Fetch Metadata.
+
+`src/infrastructure/authenticated-route-handler.mjs` composes that boundary with an individual Next.js/Web Request route handler. A future route must explicitly wrap its handler with this composer; adding the module does not automatically protect routes. It accepts only a principal carrying the resolver's in-process verification marker and returns no-store responses with generic internal errors.
 
 `assertPostgresRuntimeRole` is a fail-closed deployment/readiness check, not a provisioning script. It verifies that the connected runtime identity is login-enabled, non-superuser, `NOBYPASSRLS`, not a member of the identity lookup function owner, not an owner of protected tables, and can execute the restricted lookup function.
 

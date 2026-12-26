@@ -7,6 +7,6 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test src/domain/*.test.mjs"
+    "test": "node --test src/domain/*.test.mjs src/infrastructure/*.test.mjs"
   }
 }

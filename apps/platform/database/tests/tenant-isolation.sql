@@ -102,3 +102,53 @@ END
 $$;
 ROLLBACK;
 RESET ROLE;
+
+
+-- A mismatched tenant/user pair must not reveal tenant or membership metadata.
+SET ROLE covert_pulse_test_runtime;
+BEGIN;
+SELECT set_config('app.tenant_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
+SELECT set_config('app.user_id', '22222222-2222-4222-8222-222222222222', true);
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM tenants) <> 0 THEN
+    RAISE EXCEPTION 'mismatched tenant/user context exposed tenant metadata';
+  END IF;
+  IF (SELECT count(*) FROM tenant_memberships) <> 0 THEN
+    RAISE EXCEPTION 'mismatched tenant/user context exposed membership metadata';
+  END IF;
+  IF (SELECT count(*) FROM app_users) <> 1 THEN
+    RAISE EXCEPTION 'identity RLS must expose only the current user identity';
+  END IF;
+  IF EXISTS (SELECT 1 FROM enquiries) THEN
+    RAISE EXCEPTION 'mismatched tenant/user context exposed enquiry records';
+  END IF;
+END
+$$;
+ROLLBACK;
+RESET ROLE;
+
+-- Missing transaction-local context must fail closed for every protected table.
+SET ROLE covert_pulse_test_runtime;
+BEGIN;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM tenants) THEN
+    RAISE EXCEPTION 'tenant metadata visible without tenant context';
+  END IF;
+  IF EXISTS (SELECT 1 FROM app_users) THEN
+    RAISE EXCEPTION 'identity visible without user context';
+  END IF;
+  IF EXISTS (SELECT 1 FROM tenant_memberships) THEN
+    RAISE EXCEPTION 'membership visible without tenant/user context';
+  END IF;
+  IF EXISTS (SELECT 1 FROM enquiries) THEN
+    RAISE EXCEPTION 'enquiries visible without tenant context';
+  END IF;
+  IF EXISTS (SELECT 1 FROM audit_events) THEN
+    RAISE EXCEPTION 'audit events visible without tenant context';
+  END IF;
+END
+$$;
+ROLLBACK;
+RESET ROLE;

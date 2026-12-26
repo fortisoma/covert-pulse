@@ -48,8 +48,8 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
       const now = clock().toISOString();
       const task = {
         id: idFactory(), tenantId: principal.tenantId, enquiryId, title, description,
-        assignedToUserId, dueAt, status: "open", createdBy: principal.userId,
-        createdAt: now, updatedAt: now, completedAt: null, completedBy: null, version: 1
+        assignedToUserId, dueAt, status: "pending", createdBy: principal.userId,
+        createdAt: now, updatedAt: now, completedAt: null, version: 1
       };
       return repository.withTenantTransaction(principal, async tx => {
         const enquiry = await tx.getEnquiry(enquiryId);
@@ -72,7 +72,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
     async listTasks(principal, { enquiryId, status, limit = 50 } = {}) {
       principalFor(principal, READ_ROLES);
       const id = text(enquiryId, "enquiryId", 128);
-      if (status !== undefined && !["open", "completed", "cancelled"].includes(status)) {
+      if (status !== undefined && !["pending", "completed", "cancelled"].includes(status)) {
         throw new DomainError("VALIDATION_ERROR", "Task status is not recognised.");
       }
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
@@ -93,14 +93,14 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
       return repository.withTenantTransaction(principal, async tx => {
         const current = await tx.getFollowUpTask(id);
         if (!current) throw new DomainError("NOT_FOUND", "Follow-up task not found.", 404);
-        if (current.status !== "open") throw new DomainError("TASK_NOT_OPEN", "Only open tasks can be completed.");
+        if (current.status !== "pending") throw new DomainError("TASK_NOT_OPEN", "Only open tasks can be completed.");
         if (current.version !== expectedVersion) throw new DomainError("VERSION_CONFLICT", "This task changed elsewhere. Refresh before retrying.", 409);
         if (!MANAGER_ROLES.has(principal.role) && current.assignedToUserId !== principal.userId) {
           throw new DomainError("FORBIDDEN", "Team members can complete only tasks assigned to them.", 403);
         }
         const now = clock().toISOString();
         const updated = await tx.completeFollowUpTask(id, expectedVersion, {
-          status: "completed", completedAt: now, completedBy: principal.userId,
+          status: "completed", completedAt: now,
           updatedAt: now, version: expectedVersion + 1
         });
         if (!updated) throw new DomainError("VERSION_CONFLICT", "This task changed elsewhere. Refresh before retrying.", 409);

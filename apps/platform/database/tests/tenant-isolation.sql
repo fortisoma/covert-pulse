@@ -64,7 +64,7 @@ VALUES
 
 -- The application role can resolve only the requested active identity membership
 -- through the fixed, read-only SECURITY DEFINER function; it cannot bypass RLS.
-DO $
+DO $identity_check$
 BEGIN
   IF (SELECT rolcanlogin OR rolsuper OR NOT rolbypassrls
       FROM pg_roles WHERE rolname = 'covert_pulse_identity_lookup_owner') THEN
@@ -83,10 +83,10 @@ BEGIN
     RAISE EXCEPTION 'identity lookup owner must not retain schema CREATE';
   END IF;
 END
-$;
+$identity_check$;
 
 SET ROLE covert_pulse_test_runtime;
-DO $
+DO $identity_check$
 DECLARE resolved record;
 BEGIN
   SELECT * INTO resolved FROM public.resolve_active_tenant_membership(
@@ -113,7 +113,7 @@ BEGIN
     RAISE EXCEPTION 'identity lookup exposed a different tenant membership';
   END IF;
 END
-$;
+$identity_check$;
 RESET ROLE;
 
 SET ROLE covert_pulse_test_runtime;

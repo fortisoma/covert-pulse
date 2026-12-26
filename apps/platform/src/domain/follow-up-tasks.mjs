@@ -59,7 +59,8 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
           occurredAt: now
         };
         await tx.appendActivity({
-          id: activity.id, enquiryId: activity.enquiryId, eventType: activity.activityType,
+          id: activity.id, tenantId: activity.tenantId, enquiryId: activity.enquiryId,
+          actorUserId: activity.actorUserId, eventType: activity.activityType,
           summary: activity.summary, metadata: activity.metadata, occurredAt: activity.occurredAt
         });
         await tx.appendAudit({

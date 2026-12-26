@@ -32,7 +32,7 @@ jobs:
       - name: Build production website
         run: npm run build
       - name: Test platform domain
-        run: node --test apps/platform/src/domain/*.test.mjs
+        run: node --test apps/platform/src/domain/*.test.mjs apps/platform/src/infrastructure/*.test.mjs
       - name: Install Chromium, Firefox and WebKit
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Run website browser checks

@@ -6,7 +6,8 @@ function fixture() {
   const records = new Map();
   const audit = [];
   const repository = {
-    async withTenantTransaction(tenantId, work) {
+    async withTenantTransaction(principal, work) {
+      const tenantId = principal.tenantId;
       const tx = {
         async insertEnquiry(record) {
           assert.equal(record.tenantId, tenantId);

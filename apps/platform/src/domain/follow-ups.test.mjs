@@ -61,6 +61,17 @@ test("creates tenant-scoped follow-up task with owner, due date, activity and au
   assert.deepEqual(f.calls, ["task.insert", "activity.append", "audit.append"]);
 });
 
+test("does not allow assignment to an unverified different member", async () => {
+  const { service } = fixture();
+  await assert.rejects(
+    service.createTask(owner, {
+      enquiryId: "enquiry-a", title: "Assign task", dueAt: "2026-12-27T09:00:00Z",
+      assignedToUserId: teamMember.userId
+    }),
+    error => error.code === "FORBIDDEN"
+  );
+});
+
 test("rejects invalid due dates and missing enquiries", async () => {
   const { service } = fixture();
   await assert.rejects(service.createTask(owner, { enquiryId: "enquiry-a", title: "Call", dueAt: "tomorrow" }), error => error.code === "VALIDATION_ERROR");

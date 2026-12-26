@@ -8,12 +8,12 @@ function fixture() {
     async withTenantTransaction(principal, work) {
       const tx = {
         async getEnquiry(id) { const row=enquiries.get(id); return row?.tenantId===principal.tenantId ? {...row}:null; },
-        async insertTask(row) { if (row.tenantId!==principal.tenantId) throw Error("tenant mismatch"); tasks.set(row.id,{...row}); },
-        async getTask(id) { const row=tasks.get(id); return row?.tenantId===principal.tenantId ? {...row}:null; },
-        async listTasks({enquiryId,status,limit}) { return [...tasks.values()].filter(x=>x.tenantId===principal.tenantId&&(!enquiryId||x.enquiryId===enquiryId)&&(!status||x.status===status)).slice(0,limit).map(x=>({...x})); },
-        async completeTask(id,version,patch) { const row=tasks.get(id); if(!row||row.tenantId!==principal.tenantId||row.version!==version)return null; const next={...row,...patch};tasks.set(id,next);return {...next}; },
-        async insertActivity(row) { if(row.tenantId!==principal.tenantId)throw Error("tenant mismatch");activities.push({...row}); },
-        async listActivities({enquiryId,limit}) { return activities.filter(x=>x.tenantId===principal.tenantId&&x.enquiryId===enquiryId).slice(-limit).reverse().map(x=>({...x})); },
+        async insertFollowUpTask(row) { if (row.tenantId!==principal.tenantId) throw Error("tenant mismatch"); tasks.set(row.id,{...row}); },
+        async getFollowUpTask(id) { const row=tasks.get(id); return row?.tenantId===principal.tenantId ? {...row}:null; },
+        async listFollowUpTasks({enquiryId,status,limit}) { return [...tasks.values()].filter(x=>x.tenantId===principal.tenantId&&(!enquiryId||x.enquiryId===enquiryId)&&(!status||x.status===status)).slice(0,limit).map(x=>({...x})); },
+        async completeFollowUpTask(id,version,patch) { const row=tasks.get(id); if(!row||row.tenantId!==principal.tenantId||row.version!==version)return null; const next={...row,...patch};tasks.set(id,next);return {...next}; },
+        async appendActivity(row) { if(row.tenantId!==principal.tenantId)throw Error("tenant mismatch");activities.push({...row, activityType: row.eventType}); },
+        async listActivity({enquiryId,limit}) { return activities.filter(x=>x.tenantId===principal.tenantId&&x.enquiryId===enquiryId).slice(-limit).reverse().map(x=>({...x})); },
         async appendAudit(row) { if(row.tenantId!==principal.tenantId)throw Error("tenant mismatch");audit.push({...row}); }
       };
       return work(tx);

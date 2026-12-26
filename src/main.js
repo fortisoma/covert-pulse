@@ -1,4 +1,6 @@
 import "./style.css";
+import "./refinements.css";
+import { initHomepageRefinements } from "./modules/homepage-refinements.js";
 import { initOpportunityMap } from "./modules/opportunity-map.js";
 import { initLeakEstimator } from "./modules/leak-estimator.js";
 
@@ -178,4 +180,5 @@ nav.querySelectorAll("a").forEach(link=>link.addEventListener("click",()=>{nav.c
 document.querySelectorAll(".friction-card").forEach(card=>{const button=card.querySelector(".detail-toggle");const detail=card.querySelector(".friction-detail");button.addEventListener("click",()=>{const expanded=button.getAttribute("aria-expanded")==="true";button.setAttribute("aria-expanded",String(!expanded));detail.hidden=expanded;button.querySelector("span").textContent=expanded?"+":"−";});});
 document.querySelectorAll(".faq-item").forEach(item=>item.addEventListener("toggle",()=>{if(item.open)document.querySelectorAll(".faq-item").forEach(other=>{if(other!==item)other.open=false;});}));
 initOpportunityMap();
+initHomepageRefinements();
 initLeakEstimator();

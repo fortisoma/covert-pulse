@@ -83,6 +83,8 @@ jobs:
             -f apps/platform/database/migrations/001_initial_tenant_schema.sql
           psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
             -f apps/platform/database/migrations/002_follow_up_tasks_and_activity.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/migrations/003_trusted_identity_lookup.sql
       - name: Verify tenant isolation and append-only audit
         env:
           PGPASSWORD: postgres

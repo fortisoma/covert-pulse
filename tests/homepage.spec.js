@@ -22,7 +22,7 @@ test("homepage explains three practical operating improvements without making pe
 test("opportunity map progress indicator follows the selected stage", async ({ page }) => {
   await page.goto("/");
   const map = page.locator(".map-interface");
-  await expect(map).toHaveCSS("--journey-progress", "16.666%");
+  await expect(map).toHaveCSS("--journey-progress", "16.7%");
   await page.getByRole("button", { name: /Outcome/ }).click();
   await expect(map).toHaveCSS("--journey-progress", "100%");
 });

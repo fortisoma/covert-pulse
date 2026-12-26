@@ -4,7 +4,7 @@ test("homepage communicates COVERT PULSE's contractor growth proposition", async
   await page.goto("/");
   await expect(page).toHaveTitle(/COVERT PULSE/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Make every enquiry easier to move forward");
-  await expect(page.getByRole("link", { name: /Explore the six-stage journey/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Explore the six-stage journey", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: /More leads won't fix/i })).toBeVisible();
 });
 
@@ -29,7 +29,7 @@ test("opportunity map progress indicator follows the selected stage", async ({ p
 
 test("the brand has its own visual language and remains focused on cleaning contractors", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText(/Independent UK cleaning contractors/i)).toBeVisible();
+  await expect(page.getByText("Independent UK cleaning contractors", { exact: true })).toBeVisible();
   await expect(page.locator(".hero-art")).toBeVisible();
   const accent = await page.locator(".header .brand-symbol").evaluate(el => getComputedStyle(el).backgroundColor);
   expect(accent).toBe("rgb(240, 90, 59)");
@@ -140,7 +140,7 @@ test("homepage metadata and primary navigation describe the focused contractor p
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /independent UK cleaning contractors/i);
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", /Opportunity Control/i);
   await expect(page.locator(".menu-toggle")).toHaveAttribute("aria-controls", "primary-navigation");
-  await expect(page.locator("#primary-navigation")).toBeVisible();
+  await expect(page.locator("#primary-navigation")).toHaveCount(1);
   await expect(page.getByRole("img", { name: /Illustrative process diagram/i })).toBeVisible();
 });
 

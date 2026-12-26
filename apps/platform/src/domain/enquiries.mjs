@@ -128,6 +128,12 @@ export function createEnquiryService({ repository, clock = () => new Date(), idF
       };
       return repository.withTenantTransaction(principal, async tx => {
         await tx.insertEnquiry(record);
+        await tx.appendActivity({
+          id: idFactory(), tenantId: principal.tenantId, enquiryId: record.id,
+          actorUserId: principal.userId, eventType: "enquiry.created",
+          summary: "Enquiry created for " + contactName, occurredAt: now,
+          metadata: { status: "new", source }
+        });
         await tx.appendAudit({
           id: idFactory(), tenantId: principal.tenantId, actorUserId: principal.userId,
           entityType: "enquiry", entityId: record.id, action: "enquiry.created",
@@ -197,6 +203,12 @@ export function createEnquiryService({ repository, clock = () => new Date(), idF
         };
         const updated = await tx.updateEnquiry(id, expectedVersion, patch);
         if (!updated) throw new DomainError("VERSION_CONFLICT", "This enquiry changed elsewhere. Refresh before retrying.", 409);
+        await tx.appendActivity({
+          id: idFactory(), tenantId: principal.tenantId, enquiryId: id,
+          actorUserId: principal.userId, eventType: "enquiry.status_changed",
+          summary: "Enquiry status changed from " + current.status + " to " + toStatus,
+          occurredAt: now, metadata: { from: current.status, to: toStatus, version: updated.version }
+        });
         await tx.appendAudit({
           id: idFactory(), tenantId: principal.tenantId, actorUserId: principal.userId,
           entityType: "enquiry", entityId: id, action: "enquiry.status_changed",

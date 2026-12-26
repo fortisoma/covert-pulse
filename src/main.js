@@ -1,5 +1,6 @@
 import "./style.css";
 import "./refinements.css";
+import "./finishing.css";
 import { initHomepageRefinements } from "./modules/homepage-refinements.js";
 import { initOpportunityMap } from "./modules/opportunity-map.js";
 import { initLeakEstimator } from "./modules/leak-estimator.js";

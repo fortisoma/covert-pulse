@@ -88,6 +88,28 @@ test("does not expose unexpected verifier or database errors", async () => {
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
+test("returns a generic 503 when the session store is unavailable", async () => {
+  const route = createAuthenticatedRouteHandler({
+    boundary: { async authenticate() {
+      const error = new Error("private database connection details");
+      error.code = "SESSION_SERVICE_UNAVAILABLE";
+      error.status = 503;
+      throw error;
+    } },
+    async handler() {
+      assert.fail("route handler must not run during authentication outage");
+    }
+  });
+
+  const response = await route(new Request("https://app.example.test/api/private"));
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    error: "SESSION_SERVICE_UNAVAILABLE",
+    message: "Authentication is temporarily unavailable. Please try again."
+  });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
 test("rejects unverified principal objects and invalid route responses", async () => {
   const unverified = createAuthenticatedRouteHandler({
     boundary: { async authenticate() {

@@ -5,6 +5,9 @@ on:
     types: [opened, synchronize, reopened]
     branches:
       - main
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       preview_ref:
@@ -24,13 +27,13 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.ref == 'design/opportunity-control-experience'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.pull_request.head.ref == 'design/opportunity-control-experience'
     runs-on: ubuntu-latest
     steps:
       - name: Check out preview source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || inputs.preview_ref || github.ref }}
+          ref: ${{ github.event.pull_request.head.sha || inputs.preview_ref || 'design/opportunity-control-experience' }}
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -49,7 +52,7 @@ jobs:
           path: ./dist
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.ref == 'design/opportunity-control-experience'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

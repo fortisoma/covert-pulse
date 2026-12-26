@@ -60,6 +60,21 @@ export function createPostgresRepository({ pool }) {
           [tenantId, userId]
         );
 
+        const membership = await client.query(
+          "SELECT role FROM tenant_memberships WHERE tenant_id = $1 AND user_id = $2 AND status = 'active' LIMIT 1",
+          [tenantId, userId]
+        );
+        if (!membership.rows[0]) {
+          const error = new Error("An active membership is required for this tenant.");
+          error.code = "TENANT_MEMBERSHIP_REQUIRED";
+          throw error;
+        }
+        if (membership.rows[0].role !== principal.role) {
+          const error = new Error("The tenant role changed; refresh the authenticated session.");
+          error.code = "AUTHORITY_CONTEXT_STALE";
+          throw error;
+        }
+
         const tx = Object.freeze({
           async insertEnquiry(record) {
             const result = await client.query(

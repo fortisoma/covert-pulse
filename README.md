@@ -1,6 +1,6 @@
 # COVERT PULSE website
 
-A lightweight, static-first commercial website built with Vite. The repository is private and this project has no production deployment configured.
+A lightweight, static-first commercial website built with Vite. The repository is public and this project has no production deployment configured.
 
 ## Run locally
 

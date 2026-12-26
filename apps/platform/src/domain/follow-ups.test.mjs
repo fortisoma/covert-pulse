@@ -78,6 +78,28 @@ test("rejects invalid due dates and missing enquiries", async () => {
   await assert.rejects(service.createTask(owner, { enquiryId: "missing", title: "Call", dueAt: "2026-12-27T09:00:00Z" }), error => error.code === "NOT_FOUND");
 });
 
+test("requires an explicit ISO 8601 timezone and rejects coerced or normalised dates", async () => {
+  const { service } = fixture();
+  for (const dueAt of [
+    1798362000000,
+    "2026-12-27",
+    "12/27/2026 09:00",
+    "2026-12-27T09:00:00",
+    "2026-02-30T09:00:00Z",
+    "2026-12-27T25:00:00Z",
+    "2026-12-27T09:00:00+25:00"
+  ]) {
+    await assert.rejects(
+      service.createTask(owner, { enquiryId: "enquiry-a", title: "Call", dueAt }),
+      error => error.code === "VALIDATION_ERROR"
+    );
+  }
+  const task = await service.createTask(owner, {
+    enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00+01:00"
+  });
+  assert.equal(task.dueAt, "2026-12-27T08:00:00.000Z");
+});
+
 test("team members can complete only tasks assigned to themselves", async () => {
   const f = fixture();
   const task = await f.service.createTask(owner, { enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00Z" });

@@ -35,7 +35,7 @@ COVERT PULSE helps service businesses identify and improve gaps in enquiry respo
 
 ## Deployment
 
-A non-production GitHub Pages preview is built and validated on pull-request updates to `design/opportunity-control-experience`. A separate trusted publisher workflow deploys the preview after successful validation; the deploy runs outside the pull-request event so GitHub Pages can authorise it. The preview is for design review only and does not approve a production launch. The production release gates above remain outstanding.
+A non-production GitHub Pages preview is built and validated on pull-request updates to `design/opportunity-control-experience`. A separate trusted publisher workflow deploys the preview after successful validation; the deploy runs outside the pull-request event so GitHub Pages can authorise it. The preview is for design review only and does not approve a production launch. Each successful validated revision is published by a separate trusted workflow. The production release gates above remain outstanding.
 
 ## Website experience direction
 

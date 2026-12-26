@@ -85,7 +85,7 @@ function assertRepository(repository) {
 
 /**
  * Repository transaction contract:
- * withTenantTransaction(tenantId, async tx => {
+ * withTenantTransaction({ tenantId, userId, role }, async tx => {
  *   tx.getEnquiry(id), tx.listEnquiries(filters), tx.insertEnquiry(record),
  *   tx.updateEnquiry(id, expectedVersion, patch), tx.appendAudit(event)
  * })
@@ -126,7 +126,7 @@ export function createEnquiryService({ repository, clock = () => new Date(), idF
         createdBy: principal.userId,
         version: 1
       };
-      return repository.withTenantTransaction(principal.tenantId, async tx => {
+      return repository.withTenantTransaction(principal, async tx => {
         await tx.insertEnquiry(record);
         await tx.appendAudit({
           id: idFactory(), tenantId: principal.tenantId, actorUserId: principal.userId,
@@ -143,7 +143,10 @@ export function createEnquiryService({ repository, clock = () => new Date(), idF
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
         throw new DomainError("VALIDATION_ERROR", "limit must be an integer from 1 to 100.");
       }
-      return repository.withTenantTransaction(principal.tenantId, async tx => {
+      if (filters.status !== undefined && !ENQUIRY_STATUSES.includes(filters.status)) {
+        throw new DomainError("INVALID_STATUS", "The requested enquiry status is not recognised.");
+      }
+      return repository.withTenantTransaction(principal, async tx => {
         const rows = await tx.listEnquiries({ status: filters.status, limit });
         return rows.map(snapshot);
       });
@@ -152,7 +155,7 @@ export function createEnquiryService({ repository, clock = () => new Date(), idF
     async get(principal, enquiryId) {
       requirePrincipal(principal, READ_ROLES);
       const id = requiredText(enquiryId, "enquiryId", 128);
-      return repository.withTenantTransaction(principal.tenantId, async tx => {
+      return repository.withTenantTransaction(principal, async tx => {
         const record = await tx.getEnquiry(id);
         if (!record) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
         return snapshot(record);
@@ -175,7 +178,7 @@ export function createEnquiryService({ repository, clock = () => new Date(), idF
         if (Number.isNaN(parsed.valueOf())) throw new DomainError("VALIDATION_ERROR", "nextActionAt must be a valid date.");
         cleanNextActionAt = parsed.toISOString();
       }
-      return repository.withTenantTransaction(principal.tenantId, async tx => {
+      return repository.withTenantTransaction(principal, async tx => {
         const current = await tx.getEnquiry(id);
         if (!current) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
         if (current.version !== expectedVersion) {

@@ -131,3 +131,43 @@ test("follow-up task and activity writes share one transaction and roll back tog
   assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
   assert.equal(fake.released, true);
 });
+
+
+test("task, activity and audit writes share one transaction and roll back together", async () => {
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql: sql.replace(/\\s+/g, " ").trim(), values });
+      if (sql.startsWith("SELECT set_config")) return { rows: [] };
+      if (sql.startsWith("SELECT role FROM tenant_memberships")) return { rows: [{ role: "tenant_owner" }] };
+      if (sql.startsWith("SELECT status FROM tenants")) return { rows: [{ status: "active" }] };
+      if (sql.startsWith("INSERT INTO audit_events")) throw new Error("simulated audit insert failure");
+      return { rows: [], rowCount: 1 };
+    },
+    release() { calls.push({ sql: "RELEASE" }); }
+  };
+  const repository = createPostgresRepository({ pool: { async connect() { return client; } } });
+  const taskId = "aaaaaaaa-0000-4000-8000-000000000002";
+  const enquiryId = "aaaaaaaa-0000-4000-8000-000000000001";
+  await assert.rejects(repository.withTenantTransaction(principal, async tx => {
+    await tx.insertFollowUpTask({
+      id: taskId, enquiryId, title: "Call customer", description: null,
+      assignedToUserId: principal.userId, dueAt: "2026-12-27T09:00:00.000Z",
+      createdAt: "2026-12-26T12:00:00.000Z", updatedAt: "2026-12-26T12:00:00.000Z"
+    });
+    await tx.appendActivity({
+      id: "aaaaaaaa-0000-4000-8000-000000000003", enquiryId,
+      eventType: "follow_up_task.created", summary: "Follow-up task created: Call customer",
+      occurredAt: "2026-12-26T12:00:00.000Z", metadata: { taskId }
+    });
+    await tx.appendAudit({
+      id: "aaaaaaaa-0000-4000-8000-000000000004", entityType: "follow_up_task",
+      entityId: taskId, action: "follow_up_task.created",
+      occurredAt: "2026-12-26T12:00:00.000Z", metadata: { enquiryId }
+    });
+  }), /simulated audit insert failure/);
+  assert.ok(calls.some(call => call.sql.startsWith("INSERT INTO follow_up_tasks")));
+  assert.ok(calls.some(call => call.sql.startsWith("INSERT INTO enquiry_activities")));
+  assert.equal(calls.at(-2).sql, "ROLLBACK");
+  assert.equal(calls.at(-1).sql, "RELEASE");
+});

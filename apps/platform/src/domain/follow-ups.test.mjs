@@ -95,9 +95,9 @@ test("requires an explicit ISO 8601 timezone and rejects coerced or normalised d
     );
   }
   const task = await service.createTask(owner, {
-    enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00+01:00"
+    enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00.125+01:00"
   });
-  assert.equal(task.dueAt, "2026-12-27T08:00:00.000Z");
+  assert.equal(task.dueAt, "2026-12-27T08:00:00.125Z");
 });
 
 test("team members can complete only tasks assigned to themselves", async () => {

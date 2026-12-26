@@ -12,7 +12,7 @@ test("the brand has its own visual language and remains focused on cleaning cont
   await page.goto("/");
   await expect(page.getByText(/Independent UK cleaning contractors/i)).toBeVisible();
   await expect(page.locator(".hero-art")).toBeVisible();
-  const accent = await page.locator(".brand-symbol").evaluate(el => getComputedStyle(el).backgroundColor);
+  const accent = await page.locator(".header .brand-symbol").evaluate(el => getComputedStyle(el).backgroundColor);
   expect(accent).toBe("rgb(240, 90, 59)");
 });
 

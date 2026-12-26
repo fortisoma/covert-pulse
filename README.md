@@ -46,3 +46,9 @@ The experience includes an interactive six-stage opportunity journey and a local
 Design research and the adaptation principles are recorded in [docs/design-research-and-direction.md](docs/design-research-and-direction.md).
 
 The design branch is not production-ready. Pricing, diagnostic scope, enquiry handling, privacy/legal details, metadata imagery and final browser/accessibility review remain release gates.
+
+## Diagnostic experience
+
+The diagnostic section now separates the visitor's local-only scenario calculation from the proposed human-led diagnostic. The intended review outputs are an opportunity-journey map, a friction register, a prioritised action sequence, and a measurement plan. These are proposed outputs only: the exact deliverables, timing, price and terms must be agreed in writing before any paid work is offered. Implementation support is separate and optional.
+
+The quality workflow audits dependencies and runs the Playwright suite in Chromium, Firefox and WebKit, alongside mobile and tablet Chromium projects.

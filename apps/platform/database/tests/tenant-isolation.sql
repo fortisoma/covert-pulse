@@ -13,6 +13,8 @@ $$;
 GRANT USAGE ON SCHEMA public TO covert_pulse_test_runtime;
 GRANT SELECT ON tenants, app_users, tenant_memberships TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE ON enquiries TO covert_pulse_test_runtime;
+GRANT SELECT, INSERT, UPDATE ON follow_up_tasks TO covert_pulse_test_runtime;
+GRANT SELECT, INSERT ON enquiry_activities TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO covert_pulse_test_runtime;
 
 INSERT INTO tenants (id, name) VALUES
@@ -30,6 +32,29 @@ INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES
 INSERT INTO enquiries (id, tenant_id, contact_name, email, created_by) VALUES
   ('aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'A Contact', 'a-contact@example.test', '11111111-1111-4111-8111-111111111111'),
   ('bbbbbbbb-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'B Contact', 'b-contact@example.test', '22222222-2222-4222-8222-222222222222');
+ 
+INSERT INTO follow_up_tasks
+  (id, tenant_id, enquiry_id, title, assigned_to_user_id, due_at, created_by)
+VALUES
+  ('aaaaaaaa-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+   'aaaaaaaa-0000-4000-8000-000000000001', 'Call customer',
+   '11111111-1111-4111-8111-111111111111', '2026-12-27T09:00:00Z',
+   '11111111-1111-4111-8111-111111111111'),
+  ('bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+   'bbbbbbbb-0000-4000-8000-000000000001', 'Call customer',
+   '22222222-2222-4222-8222-222222222222', '2026-12-27T09:00:00Z',
+   '22222222-2222-4222-8222-222222222222');
+
+INSERT INTO enquiry_activities
+  (id, tenant_id, enquiry_id, actor_user_id, activity_type, summary)
+VALUES
+  ('aaaaaaaa-0000-4000-8000-000000000003', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+   'aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111',
+   'note.added', 'Initial contact recorded'),
+  ('bbbbbbbb-0000-4000-8000-000000000003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+   'bbbbbbbb-0000-4000-8000-000000000001', '22222222-2222-4222-8222-222222222222',
+   'note.added', 'Initial contact recorded');
+
 
 SET ROLE covert_pulse_test_runtime;
 BEGIN;
@@ -42,6 +67,13 @@ BEGIN
   SELECT count(*) INTO visible_count FROM enquiries;
   IF visible_count <> 1 THEN
     RAISE EXCEPTION 'tenant A expected 1 enquiry, saw %', visible_count;
+  END IF;
+
+  IF (SELECT count(*) FROM follow_up_tasks) <> 1 THEN
+    RAISE EXCEPTION 'tenant A expected 1 follow-up task';
+  END IF;
+  IF (SELECT count(*) FROM enquiry_activities) <> 1 THEN
+    RAISE EXCEPTION 'tenant A expected 1 enquiry activity';
   END IF;
 
   IF (SELECT count(*) FROM tenants) <> 1 THEN
@@ -126,6 +158,12 @@ BEGIN
   IF EXISTS (SELECT 1 FROM audit_events) THEN
     RAISE EXCEPTION 'mismatched tenant/user context exposed audit records';
   END IF;
+  IF EXISTS (SELECT 1 FROM follow_up_tasks) THEN
+    RAISE EXCEPTION 'mismatched tenant/user context exposed follow-up tasks';
+  END IF;
+  IF EXISTS (SELECT 1 FROM enquiry_activities) THEN
+    RAISE EXCEPTION 'mismatched tenant/user context exposed enquiry activities';
+  END IF;
 END
 $$;
 ROLLBACK;
@@ -150,6 +188,12 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM audit_events) THEN
     RAISE EXCEPTION 'audit events visible without tenant context';
+  END IF;
+  IF EXISTS (SELECT 1 FROM follow_up_tasks) THEN
+    RAISE EXCEPTION 'follow-up tasks visible without tenant context';
+  END IF;
+  IF EXISTS (SELECT 1 FROM enquiry_activities) THEN
+    RAISE EXCEPTION 'enquiry activities visible without tenant context';
   END IF;
 END
 $$;
@@ -178,6 +222,34 @@ BEGIN
   IF EXISTS (SELECT 1 FROM tenants) THEN
     RAISE EXCEPTION 'revoked member can still read tenant metadata';
   END IF;
+  IF EXISTS (SELECT 1 FROM follow_up_tasks) THEN
+    RAISE EXCEPTION 'revoked member can still read follow-up tasks';
+  END IF;
+  IF EXISTS (SELECT 1 FROM enquiry_activities) THEN
+    RAISE EXCEPTION 'revoked member can still read enquiry activities';
+  END IF;
+END
+$$;
+ROLLBACK;
+RESET ROLE;
+
+-- Enquiry activity is immutable even for a tenant-scoped active member.
+UPDATE tenant_memberships SET status = 'active'
+WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  AND user_id = '11111111-1111-4111-8111-111111111111';
+SET ROLE covert_pulse_test_runtime;
+BEGIN;
+SELECT set_config('app.tenant_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
+SELECT set_config('app.user_id', '11111111-1111-4111-8111-111111111111', true);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE enquiry_activities SET summary = 'tampered'
+    WHERE id = 'aaaaaaaa-0000-4000-8000-000000000003';
+    RAISE EXCEPTION 'activity update unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
 END
 $$;
 ROLLBACK;

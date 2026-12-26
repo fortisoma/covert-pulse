@@ -42,6 +42,9 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
       const dueAt = timestamp(input.dueAt, "dueAt");
       const assignedToUserId = input.assignedToUserId == null || input.assignedToUserId === ""
         ? principalContext.userId : text(input.assignedToUserId, "assignedToUserId", 128);
+      if (assignedToUserId !== principalContext.userId) {
+        throw new DomainError("ASSIGNMENT_NOT_AVAILABLE", "Tasks can currently be assigned only to the signed-in member.");
+      }
       const now = clock().toISOString();
       const task = {
         id: idFactory(), tenantId: principalContext.tenantId, enquiryId, title, description,

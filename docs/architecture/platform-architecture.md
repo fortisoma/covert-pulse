@@ -149,7 +149,7 @@ Proposed logical components:
 - `packages/config`: shared safe configuration.
 - `docs/`: architecture decisions, threat model, operations and product specifications.
 
-The implementation stack is not approved by this document. Select it after checking PREMA/FORTISOMA standards, hosting constraints, database/auth options, integration requirements and operational cost. Avoid adding dependencies before a concrete need is established.
+The platform shell now uses Next.js 16.4.6 and React 19.3.1, matching the current PREMA engineering branch. PostgreSQL 16 is the initial database target, with a tenant-scoped schema and repository adapter implemented. These are the current application implementation choices, not a blanket FORTISOMA technology mandate. Production identity/session provider, hosting configuration, database provisioning/operations, secrets and integration gateway remain subject to explicit ADRs and verification. Avoid adding provider-specific dependencies before a concrete need is established.
 
 ## 9. Delivery sequence and release gates
 

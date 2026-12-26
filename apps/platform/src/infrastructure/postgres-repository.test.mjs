@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createPostgresRepository } from "./postgres-repository.mjs";
+
+const principal = {
+  tenantId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  userId: "11111111-1111-4111-8111-111111111111",
+  role: "tenant_owner"
+};
+
+function fakePool({ failOn } = {}) {
+  const calls = [];
+  let released = false;
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql: sql.replace(/\s+/g, " ").trim(), values });
+      if (sql === failOn) throw new Error("simulated database failure");
+      if (sql.startsWith("SELECT set_config")) return { rows: [] };
+      return { rows: [], rowCount: 0 };
+    },
+    release() { released = true; }
+  };
+  return {
+    calls,
+    get released() { return released; },
+    pool: { async connect() { return client; } }
+  };
+}
+
+test("starts a transaction and binds verified tenant and user context as parameters", async () => {
+  const fake = fakePool();
+  const repository = createPostgresRepository({ pool: fake.pool });
+  const result = await repository.withTenantTransaction(principal, async tx => {
+    assert.equal(typeof tx.getEnquiry, "function");
+    return "committed";
+  });
+  assert.equal(result, "committed");
+  assert.equal(fake.calls[0].sql, "BEGIN");
+  assert.match(fake.calls[1].sql, /set_config\('app.tenant_id', \$1, true\)/);
+  assert.deepEqual(fake.calls[1].values, [principal.tenantId, principal.userId]);
+  assert.equal(fake.calls.at(-1).sql, "COMMIT");
+  assert.equal(fake.released, true);
+});
+
+test("rolls back and releases the connection when work fails", async () => {
+  const fake = fakePool();
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(
+    repository.withTenantTransaction(principal, async () => { throw new Error("domain failure"); }),
+    /domain failure/
+  );
+  assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
+  assert.equal(fake.released, true);
+});
+
+test("rejects malformed principal identifiers before opening a connection", async () => {
+  const fake = fakePool();
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(
+    repository.withTenantTransaction({ ...principal, tenantId: "tenant-from-browser" }, async () => {}),
+    /valid UUID/
+  );
+  assert.equal(fake.calls.length, 0);
+  assert.equal(fake.released, false);
+});
+
+test("rolls back database errors and preserves the original error", async () => {
+  const fake = fakePool({ failOn: "SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)" });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(
+    repository.withTenantTransaction(principal, async () => {}),
+    /simulated database failure/
+  );
+  assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
+  assert.equal(fake.released, true);
+});

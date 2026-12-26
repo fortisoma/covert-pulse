@@ -57,18 +57,15 @@ CREATE POLICY follow_up_tasks_active_membership_isolation ON follow_up_tasks
   )
   WITH CHECK (
     tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+    AND actor_user_id = nullif(current_setting('app.user_id', true), '')::uuid
     AND EXISTS (
       SELECT 1 FROM tenant_memberships membership
       WHERE membership.tenant_id = follow_up_tasks.tenant_id
         AND membership.user_id = nullif(current_setting('app.user_id', true), '')::uuid
         AND membership.status = 'active'
     )
-    AND EXISTS (
-      SELECT 1 FROM tenant_memberships assignee
-      WHERE assignee.tenant_id = follow_up_tasks.tenant_id
-        AND assignee.user_id = follow_up_tasks.assigned_to_user_id
-        AND assignee.status = 'active'
-    )
+    AND assigned_to_user_id = nullif(current_setting('app.user_id', true), '')::uuid
+    AND created_by = nullif(current_setting('app.user_id', true), '')::uuid
   );
 
 ALTER TABLE enquiry_activities ENABLE ROW LEVEL SECURITY;

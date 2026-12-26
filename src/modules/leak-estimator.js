@@ -7,6 +7,7 @@ export function initLeakEstimator(){
   assumption.addEventListener("input",updateRange);updateRange();
   form.addEventListener("submit",event=>{
     event.preventDefault();
+    result.hidden=true;
     const q=Number(quotes.value),avg=Number(average.value),u=Number(unfollowed.value),share=Number(assumption.value);
     if(!form.reportValidity())return;
     if(u>q){unfollowed.setCustomValidity("This cannot exceed the number of quotes sent in a month.");unfollowed.reportValidity();unfollowed.setCustomValidity("");return;}

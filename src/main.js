@@ -149,6 +149,16 @@ document.querySelector("#app").innerHTML = `
               <div class="calculator-foot"><span>NO BENCHMARKS OR INDUSTRY AVERAGES USED.</span><span>CP / TOOL 001</span></div>
             </div>
           </div>
+          <div class="diagnostic-outputs">
+            <div class="diagnostic-outputs-head"><span>PROPOSED DIAGNOSTIC OUTPUT / CP—02</span><h3>What the review is designed to make clear.</h3><p>The final scope and deliverables will be agreed in writing before the diagnostic is offered for purchase.</p></div>
+            <div class="diagnostic-output-grid">
+              <article><span>01 / MAP</span><h4>Your opportunity journey</h4><p>How enquiries enter, who owns each stage and where hand-offs or next actions become unclear.</p></article>
+              <article><span>02 / IDENTIFY</span><h4>The friction points</h4><p>Specific process gaps across response, site survey, quotation, follow-up and customer retention.</p></article>
+              <article><span>03 / PRIORITISE</span><h4>A practical action sequence</h4><p>Potential improvements ordered by relevance, effort and what the team can realistically adopt.</p></article>
+              <article><span>04 / VERIFY</span><h4>A measurement plan</h4><p>Useful baseline measures, clear ownership and review points to understand whether changes help.</p></article>
+            </div>
+            <div class="diagnostic-commitment"><b>NO SURPRISE COMMITMENT</b><span>Before any paid work begins, scope, deliverables, timing, price and terms must be confirmed. Implementation support is separate and optional.</span><a href="#faq">Read the diagnostic answers ↗</a></div>
+          </div>
         </div>
       </section>
 

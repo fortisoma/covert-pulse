@@ -11,6 +11,7 @@ END
 $$;
 
 GRANT USAGE ON SCHEMA public TO covert_pulse_test_runtime;
+GRANT EXECUTE ON FUNCTION public.resolve_active_tenant_membership(text, text, uuid) TO covert_pulse_test_runtime;
 GRANT SELECT ON tenants, app_users, tenant_memberships TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE ON enquiries TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE ON follow_up_tasks TO covert_pulse_test_runtime;
@@ -21,9 +22,9 @@ INSERT INTO tenants (id, name) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Tenant A'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Tenant B');
 
-INSERT INTO app_users (id, auth_subject, email) VALUES
-  ('11111111-1111-4111-8111-111111111111', 'test-user-a', 'a@example.test'),
-  ('22222222-2222-4222-8222-222222222222', 'test-user-b', 'b@example.test');
+INSERT INTO app_users (id, auth_issuer, auth_subject, email) VALUES
+  ('11111111-1111-4111-8111-111111111111', 'https://identity.example.test', 'test-user-a', 'a@example.test'),
+  ('22222222-2222-4222-8222-222222222222', 'https://identity.example.test', 'test-user-b', 'b@example.test');
 
 INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', 'tenant_owner'),
@@ -60,6 +61,60 @@ VALUES
    'bbbbbbbb-0000-4000-8000-000000000001', '22222222-2222-4222-8222-222222222222',
    'note.added', 'Initial contact recorded');
 
+
+-- The application role can resolve only the requested active identity membership
+-- through the fixed, read-only SECURITY DEFINER function; it cannot bypass RLS.
+DO $
+BEGIN
+  IF (SELECT rolcanlogin OR rolsuper OR NOT rolbypassrls
+      FROM pg_roles WHERE rolname = 'covert_pulse_identity_lookup_owner') THEN
+    RAISE EXCEPTION 'identity lookup owner must be NOLOGIN, non-superuser and BYPASSRLS';
+  END IF;
+  IF (SELECT rolcanlogin OR rolsuper OR rolbypassrls
+      FROM pg_roles WHERE rolname = 'covert_pulse_test_runtime') THEN
+    RAISE EXCEPTION 'application runtime role must be NOLOGIN, non-superuser and NOBYPASSRLS';
+  END IF;
+  IF has_table_privilege('covert_pulse_identity_lookup_owner', 'public.app_users', 'INSERT')
+     OR has_table_privilege('covert_pulse_identity_lookup_owner', 'public.tenant_memberships', 'UPDATE')
+     OR has_table_privilege('covert_pulse_identity_lookup_owner', 'public.tenants', 'DELETE') THEN
+    RAISE EXCEPTION 'identity lookup owner has unexpected write privileges';
+  END IF;
+  IF has_schema_privilege('covert_pulse_identity_lookup_owner', 'public', 'CREATE') THEN
+    RAISE EXCEPTION 'identity lookup owner must not retain schema CREATE';
+  END IF;
+END
+$;
+
+SET ROLE covert_pulse_test_runtime;
+DO $
+DECLARE resolved record;
+BEGIN
+  SELECT * INTO resolved FROM public.resolve_active_tenant_membership(
+    'https://identity.example.test', 'test-user-a',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  );
+  IF resolved.user_id <> '11111111-1111-4111-8111-111111111111'::uuid
+     OR resolved.tenant_id <> 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid
+     OR resolved.role <> 'tenant_owner' THEN
+    RAISE EXCEPTION 'identity lookup did not return the expected active membership';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.resolve_active_tenant_membership(
+    'https://identity.example.test', 'test-user-b',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  )) THEN
+    RAISE EXCEPTION 'identity lookup exposed a revoked membership';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.resolve_active_tenant_membership(
+    'https://identity.example.test', 'test-user-b',
+    'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  )) THEN
+    RAISE EXCEPTION 'identity lookup exposed a different tenant membership';
+  END IF;
+END
+$;
+RESET ROLE;
 
 SET ROLE covert_pulse_test_runtime;
 BEGIN;

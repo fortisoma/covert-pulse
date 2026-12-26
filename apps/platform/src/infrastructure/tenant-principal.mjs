@@ -17,9 +17,7 @@ const verifiedPrincipals = new WeakSet();
 
 function requiredString(value, field) {
   if (typeof value !== "string" || !value.trim()) {
-    const error = new Error(field + " is required.");
-    error.code = "AUTHENTICATION_REQUIRED";
-    throw error;
+    throw authenticationError(field + " is required.");
   }
   return value.trim();
 }
@@ -37,7 +35,7 @@ export function isVerifiedTenantPrincipal(value) {
 
 /**
  * @param {{
- *   sessionVerifier: { verify(token: string): Promise<{issuer: string, subject: string, expiresAt: number}> },
+ *   sessionVerifier: { verify(token: string): Promise<{issuer: string, subject: string, expiresAt: number}> }, // expiresAt is Unix epoch milliseconds
  *   membershipDirectory: { resolveActiveMembership(input: {issuer: string, subject: string, tenantId: string}): Promise<{userId: string, tenantId: string, role: string} | null> },
  *   clock?: () => number
  * }} options

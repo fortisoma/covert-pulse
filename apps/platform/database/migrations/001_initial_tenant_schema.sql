@@ -78,6 +78,26 @@ CREATE TABLE audit_events (
 CREATE INDEX audit_events_tenant_entity_time_idx
   ON audit_events (tenant_id, entity_type, entity_id, occurred_at DESC);
 
+-- Identity and tenant metadata are also restricted to the verified context.
+ALTER TABLE app_users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_users FORCE ROW LEVEL SECURITY;
+CREATE POLICY app_users_self_access ON app_users
+  USING (id = nullif(current_setting('app.user_id', true), '')::uuid)
+  WITH CHECK (id = nullif(current_setting('app.user_id', true), '')::uuid);
+
+ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenants_active_membership_access ON tenants
+  USING (
+    id = nullif(current_setting('app.tenant_id', true), '')::uuid
+    AND EXISTS (
+      SELECT 1 FROM tenant_memberships membership
+      WHERE membership.tenant_id = tenants.id
+        AND membership.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+        AND membership.status = 'active'
+    )
+  );
+
 -- The tenant context is supplied by trusted server code using SET LOCAL /
 -- set_config(..., true). Missing context evaluates to NULL and denies access.
 ALTER TABLE tenant_memberships ENABLE ROW LEVEL SECURITY;

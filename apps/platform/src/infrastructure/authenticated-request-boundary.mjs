@@ -123,13 +123,59 @@ export async function assertPostgresRuntimeRole({ pool } = {}) {
        role.rolcanlogin AS can_login,
        role.rolsuper AS is_superuser,
        role.rolbypassrls AS bypasses_rls,
+       role.rolcreatedb AS can_create_database,
+       role.rolcreaterole AS can_create_roles,
+       role.rolreplication AS can_replicate,
        pg_has_role(role.oid, 'covert_pulse_identity_lookup_owner', 'MEMBER')
          AS member_of_identity_lookup_owner,
+       has_schema_privilege(role.oid, 'public', 'USAGE') AS can_use_public_schema,
+       has_schema_privilege(role.oid, 'public', 'CREATE') AS can_create_in_public_schema,
        has_function_privilege(
          role.oid,
          'public.resolve_active_tenant_membership(text,text,uuid)',
          'EXECUTE'
        ) AS can_resolve_membership,
+       (
+         WITH expected_privileges(table_name, privilege_name, expected) AS (
+           VALUES
+             ('app_users', 'SELECT', false),
+             ('app_users', 'INSERT', false),
+             ('app_users', 'UPDATE', false),
+             ('app_users', 'DELETE', false),
+             ('tenant_memberships', 'SELECT', true),
+             ('tenant_memberships', 'INSERT', false),
+             ('tenant_memberships', 'UPDATE', false),
+             ('tenant_memberships', 'DELETE', false),
+             ('tenants', 'SELECT', true),
+             ('tenants', 'INSERT', false),
+             ('tenants', 'UPDATE', false),
+             ('tenants', 'DELETE', false),
+             ('enquiries', 'SELECT', true),
+             ('enquiries', 'INSERT', true),
+             ('enquiries', 'UPDATE', true),
+             ('enquiries', 'DELETE', false),
+             ('follow_up_tasks', 'SELECT', true),
+             ('follow_up_tasks', 'INSERT', true),
+             ('follow_up_tasks', 'UPDATE', true),
+             ('follow_up_tasks', 'DELETE', false),
+             ('enquiry_activities', 'SELECT', true),
+             ('enquiry_activities', 'INSERT', true),
+             ('enquiry_activities', 'UPDATE', false),
+             ('enquiry_activities', 'DELETE', false),
+             ('audit_events', 'SELECT', false),
+             ('audit_events', 'INSERT', true),
+             ('audit_events', 'UPDATE', false),
+             ('audit_events', 'DELETE', false)
+         )
+         SELECT bool_and(
+           has_table_privilege(
+             role.oid,
+             format('public.%I', table_name),
+             privilege_name
+           ) = expected
+         )
+         FROM expected_privileges
+       ) AS table_privileges_match,
        EXISTS (
          SELECT 1
          FROM pg_class AS relation
@@ -147,8 +193,14 @@ export async function assertPostgresRuntimeRole({ pool } = {}) {
     role.can_login === true &&
     role.is_superuser === false &&
     role.bypasses_rls === false &&
+    role.can_create_database === false &&
+    role.can_create_roles === false &&
+    role.can_replicate === false &&
     role.member_of_identity_lookup_owner === false &&
+    role.can_use_public_schema === true &&
+    role.can_create_in_public_schema === false &&
     role.can_resolve_membership === true &&
+    role.table_privileges_match === true &&
     role.owns_or_inherits_protected_tables === false;
   if (!safe) {
     throw boundaryError(

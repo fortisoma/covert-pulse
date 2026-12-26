@@ -35,7 +35,7 @@ COVERT PULSE helps service businesses identify and improve gaps in enquiry respo
 
 ## Deployment
 
-The site is static and can be deployed to a static host such as Cloudflare Pages. Do not deploy publicly until the launch checklist above is complete.
+The site is static. GitHub Pages deployment is prepared as a manual workflow (`Deploy COVERT PULSE to GitHub Pages`) and will not publish automatically. Before the first release, enable GitHub Pages in Settings → Pages with the source set to GitHub Actions, complete the launch checklist above, merge the approved website changes into `main`, then run the deployment workflow from Actions. Do not deploy publicly until the launch checklist is complete.
 
 
 ## Website experience direction

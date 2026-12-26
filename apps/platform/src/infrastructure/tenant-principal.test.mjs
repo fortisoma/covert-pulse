@@ -45,6 +45,25 @@ test("does not treat requested tenant selection as authority", async () => {
   assert.equal(calls.length, 2);
 });
 
+test("returns a controlled service-unavailable error when the session store is unavailable", async () => {
+  const resolver = createTenantPrincipalResolver({
+    sessionVerifier: { async verify() {
+      const error = new Error("private store connection detail");
+      error.code = "SESSION_STORE_UNAVAILABLE";
+      throw error;
+    } },
+    membershipDirectory: { async resolveActiveMembership() {
+      assert.fail("membership lookup must not run when session verification is unavailable");
+    } }
+  });
+
+  await assert.rejects(
+    resolver.resolve({ sessionToken: "opaque-session", requestedTenantId: tenantId }),
+    error => error.code === "SESSION_SERVICE_UNAVAILABLE" && error.status === 503 &&
+      !error.message.includes("private store connection detail")
+  );
+});
+
 test("rejects expired, incomplete or malformed verified claims", async () => {
   for (const badClaims of [
     { ...claims, expiresAt: 1_000 },

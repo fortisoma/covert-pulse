@@ -64,9 +64,8 @@
   background:
     radial-gradient(ellipse at 79% 43%, rgba(213, 235, 115, .27), transparent 38%),
     radial-gradient(ellipse at 15% 12%, rgba(240, 90, 59, .10), transparent 35%),
-    linear-gradient(rgba(27, 32, 28, .055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(27, 32, 28, .035) 1px, transparent 1px);
-  background-size: auto, auto, 34px 34px, 34px 34px;
+    repeating-radial-gradient(ellipse at 79% 43%, transparent 0 34px, rgba(27, 32, 28, .045) 35px 36px, transparent 37px 70px);
+  background-size: auto, auto, auto;
   mask-image: linear-gradient(90deg, transparent 0%, #000 13%, #000 88%, transparent 100%);
 }
 .hero::after {
@@ -91,7 +90,7 @@
 @media (max-width: 800px) {
   .hero::before {
     inset: 12px -16px 24px;
-    background-size: auto, auto, 30px 30px, 30px 30px;
+    background-size: auto, auto, auto;
   }
   .hero::after {
     display: none;

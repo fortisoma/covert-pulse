@@ -51,8 +51,10 @@ jobs:
         with:
           path: ./dist
 
+  # GitHub Pages rejects deployments originating from pull_request events.
+  # Keep PR validation, but publish only from an authorised branch push or manual dispatch.
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'design/opportunity-control-experience')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

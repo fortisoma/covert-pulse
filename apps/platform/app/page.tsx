@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 const stages = [
   { number: "01", name: "Enquiry", detail: "Capture and assign every opportunity." },
   { number: "02", name: "Response", detail: "Record contact and the next action." },
@@ -11,10 +13,10 @@ export default function PlatformHome() {
   return (
     <main className="shell">
       <header className="topbar">
-        <a className="wordmark" href="/" aria-label="COVERT PULSE home">
+        <Link className="wordmark" href="/" aria-label="COVERT PULSE home">
           <span className="wordmark-mark">CP</span>
           <span>COVERT PULSE</span>
-        </a>
+        </Link>
         <span className="topbar-label">CONTRACTOR GROWTH PLATFORM</span>
       </header>
 

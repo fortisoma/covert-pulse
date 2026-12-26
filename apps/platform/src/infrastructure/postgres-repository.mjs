@@ -45,7 +45,7 @@ function mapTask(row) {
     assignedToUserId: row.assigned_to_user_id, dueAt: iso(row.due_at),
     status: row.status, createdBy: row.created_by,
     createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
-    completedAt: iso(row.completed_at), completedBy: row.completed_by,
+    completedAt: iso(row.completed_at),
     version: row.version
   };
 }
@@ -59,8 +59,7 @@ function mapActivity(row) {
 }
 
 const TASK_COLUMNS = `id, tenant_id, enquiry_id, title, description,
-  assigned_to_user_id, due_at, status, created_by, created_at, updated_at,
-  completed_at, completed_by, version`;
+  assigned_to_user_id, due_at, status, completed_at, created_by, created_at, updated_at, version`;
 function mapTask(row) {
   if (!row) return null;
   return {
@@ -257,7 +256,7 @@ export function createPostgresRepository({ pool }) {
               `INSERT INTO follow_up_tasks
                 (id, tenant_id, enquiry_id, title, description, assigned_to_user_id,
                  due_at, status, created_by, created_at, updated_at, version)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,'open',$8,$9,$10,1)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10,1)
                RETURNING ${TASK_COLUMNS}`,
               [requireUuid(task.id, "task.id"), tenantId,
                 requireUuid(task.enquiryId, "task.enquiryId"), task.title, task.description,
@@ -290,20 +289,20 @@ export function createPostgresRepository({ pool }) {
           async completeFollowUpTask(id, expectedVersion, patch) {
             const result = await client.query(
               `UPDATE follow_up_tasks
-               SET status = 'completed', completed_at = $4, completed_by = $5,
-                   updated_at = $6, version = $7
-               WHERE tenant_id = $1 AND id = $2 AND version = $3 AND status = 'open'
+               SET status = 'completed', completed_at = $4,
+                   updated_at = $5, version = $6
+               WHERE tenant_id = $1 AND id = $2 AND version = $3 AND status = 'pending'
                RETURNING ${TASK_COLUMNS}`,
               [tenantId, requireUuid(id, "taskId"), expectedVersion,
-                patch.completedAt, userId, patch.updatedAt, patch.version]
+                patch.completedAt, patch.updatedAt, patch.version]
             );
             return mapTask(result.rows[0]);
           },
 
           async appendActivity(event) {
             await client.query(
-              `INSERT INTO enquiry_activity
-                (id, tenant_id, enquiry_id, actor_user_id, event_type, summary, occurred_at, metadata)
+              `INSERT INTO enquiry_activities
+                (id, tenant_id, enquiry_id, actor_user_id, activity_type, summary, occurred_at, metadata)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,
               [requireUuid(event.id, "activity.id"), tenantId,
                 requireUuid(event.enquiryId, "activity.enquiryId"), userId,
@@ -314,9 +313,9 @@ export function createPostgresRepository({ pool }) {
 
           async listActivity({ enquiryId, limit }) {
             const result = await client.query(
-              `SELECT id, tenant_id, enquiry_id, actor_user_id, event_type,
+              `SELECT id, tenant_id, enquiry_id, actor_user_id, activity_type,
                       summary, occurred_at, metadata
-               FROM enquiry_activity
+               FROM enquiry_activities
                WHERE tenant_id = $1 AND enquiry_id = $2
                ORDER BY occurred_at DESC, id DESC LIMIT $3`,
               [tenantId, requireUuid(enquiryId, "enquiryId"), limit]

@@ -35,8 +35,18 @@ jobs:
         run: npm audit --audit-level=high
       - name: Build production website
         run: npm run build
-      - name: Test platform domain
-        run: node --test apps/platform/src/domain/*.test.mjs apps/platform/src/infrastructure/*.test.mjs
+      - name: Install platform application dependencies
+        run: npm --prefix apps/platform install
+      - name: Audit platform dependency tree
+        run: npm --prefix apps/platform audit --audit-level=high
+      - name: Typecheck platform application
+        run: npm --prefix apps/platform run typecheck
+      - name: Lint platform application
+        run: npm --prefix apps/platform run lint
+      - name: Test platform domain and repository
+        run: npm --prefix apps/platform test
+      - name: Build platform application
+        run: npm --prefix apps/platform run build
       - name: Install Chromium, Firefox and WebKit
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Run website browser checks

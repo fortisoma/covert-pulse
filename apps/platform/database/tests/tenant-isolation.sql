@@ -108,10 +108,10 @@ BEGIN
   END IF;
 
   IF EXISTS (SELECT 1 FROM public.resolve_active_tenant_membership(
-    'https://identity.example.test', 'test-user-b',
+    'https://identity.example.test', 'test-user-a',
     'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
   )) THEN
-    RAISE EXCEPTION 'identity lookup exposed a different tenant membership';
+    RAISE EXCEPTION 'identity lookup exposed a tenant without an active membership';
   END IF;
 
   IF EXISTS (SELECT 1 FROM public.resolve_active_tenant_membership(

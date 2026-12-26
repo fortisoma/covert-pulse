@@ -10,11 +10,13 @@ const SAFE_ROLE = {
   can_create_database: false,
   can_create_roles: false,
   can_replicate: false,
+  has_any_role_membership: false,
   member_of_identity_lookup_owner: false,
   can_use_public_schema: true,
   can_create_in_public_schema: false,
   can_resolve_membership: true,
   table_privileges_match: true,
+  no_elevated_table_privileges: true,
   owns_or_inherits_protected_tables: false
 };
 
@@ -124,6 +126,21 @@ test("fails closed when the runtime role can create schema objects or privileged
     { can_create_roles: true },
     { can_create_database: true },
     { can_replicate: true }
+  ]) {
+    const { FakePool, state } = fakePoolClass({ role: { ...SAFE_ROLE, ...unsafe } });
+    await assert.rejects(
+      createVerifiedPostgresRuntime({ databaseUrl, PoolClass: FakePool }),
+      error => error.code === "DATABASE_RUNTIME_ROLE_UNSAFE"
+    );
+    assert.equal(state.ended, true);
+  }
+});
+
+
+test("fails closed when the runtime role has elevated table privileges or inherited role membership", async () => {
+  for (const unsafe of [
+    { no_elevated_table_privileges: false },
+    { has_any_role_membership: true }
   ]) {
     const { FakePool, state } = fakePoolClass({ role: { ...SAFE_ROLE, ...unsafe } });
     await assert.rejects(

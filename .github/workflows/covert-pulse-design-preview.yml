@@ -22,8 +22,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  # Keep branch-preview deployments independent from PR validation runs.
-  group: covert-pulse-preview-${{ github.event_name }}-${{ github.ref }}
+  group: github-pages
   cancel-in-progress: true
 
 jobs:

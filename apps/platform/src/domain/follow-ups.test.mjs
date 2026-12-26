@@ -55,7 +55,7 @@ test("creates tenant-scoped follow-up task with owner, due date, activity and au
   const task = await f.service.createTask(owner, { enquiryId: "enquiry-a", title: "Call customer", dueAt: "2026-12-27T09:00:00Z" });
   assert.equal(task.assignedToUserId, owner.userId);
   assert.equal(task.dueAt, "2026-12-27T09:00:00.000Z");
-  assert.equal(task.status, "open");
+  assert.equal(task.status, "pending");
   assert.equal(f.activity[0].eventType, "follow_up_task.created");
   assert.equal(f.audit[0].action, "follow_up_task.created");
   assert.deepEqual(f.calls, ["task.insert", "activity.append", "audit.append"]);
@@ -100,7 +100,7 @@ test("rejects stale completion versions and repeated completion", async () => {
 test("lists overdue tasks without rejecting past due dates", async () => {
   const f = fixture();
   await f.service.createTask(owner, { enquiryId: "enquiry-a", title: "Overdue call", dueAt: "2026-12-20T09:00:00Z" });
-  const rows = await f.service.listTasks(owner, { enquiryId: "enquiry-a", status: "open" });
+  const rows = await f.service.listTasks(owner, { enquiryId: "enquiry-a", status: "pending" });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].dueAt, "2026-12-20T09:00:00.000Z");
 });

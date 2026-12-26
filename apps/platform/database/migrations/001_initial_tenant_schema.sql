@@ -135,9 +135,25 @@ CREATE POLICY enquiries_active_membership_isolation ON enquiries
 
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events FORCE ROW LEVEL SECURITY;
-CREATE POLICY audit_events_tenant_isolation ON audit_events
-  USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
-  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+CREATE POLICY audit_events_active_membership_isolation ON audit_events
+  USING (
+    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+    AND EXISTS (
+      SELECT 1 FROM tenant_memberships membership
+      WHERE membership.tenant_id = audit_events.tenant_id
+        AND membership.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+        AND membership.status = 'active'
+    )
+  )
+  WITH CHECK (
+    tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+    AND EXISTS (
+      SELECT 1 FROM tenant_memberships membership
+      WHERE membership.tenant_id = audit_events.tenant_id
+        AND membership.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+        AND membership.status = 'active'
+    )
+  );
 
 -- Audit history is append-only for normal application roles.
 CREATE FUNCTION reject_audit_mutation() RETURNS trigger

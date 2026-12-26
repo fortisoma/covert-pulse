@@ -57,7 +57,6 @@ CREATE POLICY follow_up_tasks_active_membership_isolation ON follow_up_tasks
   )
   WITH CHECK (
     tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
-    AND actor_user_id = nullif(current_setting('app.user_id', true), '')::uuid
     AND EXISTS (
       SELECT 1 FROM tenant_memberships membership
       WHERE membership.tenant_id = follow_up_tasks.tenant_id
@@ -82,6 +81,7 @@ CREATE POLICY enquiry_activities_active_membership_isolation ON enquiry_activiti
   )
   WITH CHECK (
     tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+    AND actor_user_id = nullif(current_setting('app.user_id', true), '')::uuid
     AND EXISTS (
       SELECT 1 FROM tenant_memberships membership
       WHERE membership.tenant_id = enquiry_activities.tenant_id

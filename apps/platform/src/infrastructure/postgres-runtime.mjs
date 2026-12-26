@@ -20,7 +20,7 @@ function validateDatabaseUrl(value) {
   }
   if (!["postgres:", "postgresql:"].includes(parsed.protocol) ||
       !parsed.hostname || !parsed.username || !parsed.pathname || parsed.pathname === "/") {
-    throw new TypeError("The database URL must identify a PostgreSQL database and login.");
+    throw new TypeError("The PostgreSQL database URL must identify a database and login.");
   }
   return value;
 }

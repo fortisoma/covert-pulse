@@ -152,10 +152,10 @@ export function createPostgresRepository({ pool }) {
           async listFollowUpTasks({ enquiryId, status, limit }) {
             const result = await client.query(
               `SELECT ${TASK_COLUMNS} FROM follow_up_tasks
-               WHERE tenant_id = $1 AND enquiry_id = $2
+               WHERE tenant_id = $1 AND ($2::uuid IS NULL OR enquiry_id = $2)
                  AND ($3::text IS NULL OR status = $3)
                ORDER BY due_at ASC, id ASC LIMIT $4`,
-              [tenantId, requireUuid(enquiryId, "enquiryId"), status ?? null, limit]
+              [tenantId, enquiryId ? requireUuid(enquiryId, "enquiryId") : null, status ?? null, limit]
             );
             return result.rows.map(mapTask);
           },

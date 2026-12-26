@@ -36,6 +36,29 @@ function mapEnquiry(row) {
 const ENQUIRY_COLUMNS = `id, tenant_id, contact_name, business_name, email, phone,
   source, summary, status, owner_user_id, next_action, next_action_at,
   created_at, updated_at, created_by, version`;
+function mapTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id, tenantId: row.tenant_id, enquiryId: row.enquiry_id,
+    title: row.title, description: row.description, assignedToUserId: row.assigned_to_user_id,
+    dueAt: iso(row.due_at), status: row.status, completedAt: iso(row.completed_at),
+    createdBy: row.created_by, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
+    version: row.version
+  };
+}
+function mapActivity(row) {
+  if (!row) return null;
+  return {
+    id: row.id, tenantId: row.tenant_id, enquiryId: row.enquiry_id,
+    actorUserId: row.actor_user_id, activityType: row.activity_type, summary: row.summary,
+    metadata: row.metadata, occurredAt: iso(row.occurred_at)
+  };
+}
+const TASK_COLUMNS = `id, tenant_id, enquiry_id, title, description, assigned_to_user_id,
+  due_at, status, completed_at, created_by, created_at, updated_at, version`;
+const ACTIVITY_COLUMNS = `id, tenant_id, enquiry_id, actor_user_id, activity_type,
+  summary, metadata, occurred_at`;
+
 
 export function createPostgresRepository({ pool }) {
   if (!pool || typeof pool.connect !== "function") {
@@ -131,6 +154,77 @@ export function createPostgresRepository({ pool }) {
                 patch.nextAction, patch.nextActionAt, patch.updatedAt, patch.version]
             );
             return mapEnquiry(result.rows[0]);
+          },
+
+
+          async insertTask(record) {
+            const result = await client.query(
+              `INSERT INTO follow_up_tasks
+                (id, tenant_id, enquiry_id, title, description, assigned_to_user_id,
+                 due_at, status, completed_at, created_by, created_at, updated_at, version)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+               RETURNING ${TASK_COLUMNS}`,
+              [record.id, tenantId, requireUuid(record.enquiryId, "task.enquiryId"),
+                record.title, record.description, requireUuid(record.assignedToUserId, "task.assignedToUserId"),
+                record.dueAt, record.status, record.completedAt, userId,
+                record.createdAt, record.updatedAt, record.version]
+            );
+            return mapTask(result.rows[0]);
+          },
+
+          async getTask(id) {
+            const result = await client.query(
+              `SELECT ${TASK_COLUMNS} FROM follow_up_tasks WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+              [tenantId, requireUuid(id, "taskId")]
+            );
+            return mapTask(result.rows[0]);
+          },
+
+          async listTasks({ enquiryId, status, limit }) {
+            const result = await client.query(
+              `SELECT ${TASK_COLUMNS} FROM follow_up_tasks
+               WHERE tenant_id = $1
+                 AND ($2::uuid IS NULL OR enquiry_id = $2)
+                 AND ($3::text IS NULL OR status = $3)
+               ORDER BY due_at ASC, id ASC LIMIT $4`,
+              [tenantId, enquiryId ? requireUuid(enquiryId, "enquiryId") : null, status ?? null, limit]
+            );
+            return result.rows.map(mapTask);
+          },
+
+          async completeTask(id, expectedVersion, patch) {
+            const result = await client.query(
+              `UPDATE follow_up_tasks
+               SET status = $4, completed_at = $5, updated_at = $6, version = $7
+               WHERE tenant_id = $1 AND id = $2 AND version = $3 AND status = 'pending'
+               RETURNING ${TASK_COLUMNS}`,
+              [tenantId, requireUuid(id, "taskId"), expectedVersion,
+                patch.status, patch.completedAt, patch.updatedAt, patch.version]
+            );
+            return mapTask(result.rows[0]);
+          },
+
+          async insertActivity(record) {
+            const result = await client.query(
+              `INSERT INTO enquiry_activities
+                (id, tenant_id, enquiry_id, actor_user_id, activity_type, summary, metadata, occurred_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8)
+               RETURNING ${ACTIVITY_COLUMNS}`,
+              [record.id, tenantId, requireUuid(record.enquiryId, "activity.enquiryId"),
+                userId, record.activityType, record.summary,
+                JSON.stringify(record.metadata ?? {}), record.occurredAt]
+            );
+            return mapActivity(result.rows[0]);
+          },
+
+          async listActivities({ enquiryId, limit }) {
+            const result = await client.query(
+              `SELECT ${ACTIVITY_COLUMNS} FROM enquiry_activities
+               WHERE tenant_id = $1 AND enquiry_id = $2
+               ORDER BY occurred_at DESC, id DESC LIMIT $3`,
+              [tenantId, requireUuid(enquiryId, "enquiryId"), limit]
+            );
+            return result.rows.map(mapActivity);
           },
 
           async appendAudit(event) {

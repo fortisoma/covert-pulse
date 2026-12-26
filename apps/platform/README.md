@@ -31,7 +31,7 @@ The platform now has an independently buildable Next.js 16.4.6 application using
 
 This is a domain layer, **not yet an authenticated or deployable customer application**. There is no production identity provider, database adapter, HTTP API, user interface, or live external integration in this increment.
 
-The service requires a principal created server-side from a verified session and active tenant membership. Never trust a tenant ID, role or user ID supplied by the browser. A production repository must enforce tenant scoping at the database layer and implement atomic transactions for record and audit writes. The domain tests use an in-memory fixture and a mocked PostgreSQL client. The CI workflow additionally runs the SQL migration and tenant-isolation checks against a disposable PostgreSQL 16 service. No production database, identity provider or customer data is connected.
+The service requires a principal created server-side from a verified session and active tenant membership. Never trust a tenant ID, role or user ID supplied by the browser. Task assignment is deliberately limited to the active member creating the task until a permission-aware tenant membership directory and assignee-selection flow exist. The PostgreSQL repository enforces tenant scoping in SQL and commits task, activity and audit writes atomically. The domain tests use an in-memory fixture and a mocked PostgreSQL client. The CI workflow additionally runs both SQL migrations and tenant-isolation checks against a disposable PostgreSQL 16 service. No production database is provisioned or connected, no identity provider is configured, and no authenticated HTTP API, customer workspace UI or live external integration is enabled.
 
 ## Engineering principles
 

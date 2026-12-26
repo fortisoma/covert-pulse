@@ -143,3 +143,12 @@ test("homepage metadata and primary navigation describe the focused contractor p
   await expect(page.locator("#primary-navigation")).toBeVisible();
   await expect(page.getByRole("img", { name: /Illustrative process diagram/i })).toBeVisible();
 });
+
+
+test("homepage speaks directly to owner-led cleaning contractors without inventing proof", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText(/owner-led teams of around 5–30 people/i)).toBeVisible();
+  await expect(page.getByText(/site surveys, recurring work, mobilisation/i)).toBeVisible();
+  await expect(page.getByText(/not a forecast, benchmark or promise/i)).toBeVisible();
+  await expect(page.getByText(/Direct enquiry channel is being configured/i)).toBeVisible();
+});

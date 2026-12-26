@@ -23,7 +23,7 @@ function text(value, field, max = 240) {
 }
 
 function timestamp(value, field) {
-  const isoDateTime = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$/;
+  const isoDateTime = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$/;
   if (typeof value !== "string") {
     throw new DomainError("VALIDATION_ERROR", field + " must be an ISO 8601 date-time with an explicit timezone.");
   }

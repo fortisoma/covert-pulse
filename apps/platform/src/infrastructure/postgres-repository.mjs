@@ -75,6 +75,16 @@ export function createPostgresRepository({ pool }) {
           throw error;
         }
 
+        const tenant = await client.query(
+          "SELECT status FROM tenants WHERE id = $1 AND status = 'active' LIMIT 1",
+          [tenantId]
+        );
+        if (!tenant.rows[0]) {
+          const error = new Error("This tenant is not active.");
+          error.code = "TENANT_UNAVAILABLE";
+          throw error;
+        }
+
         const tx = Object.freeze({
           async insertEnquiry(record) {
             const result = await client.query(

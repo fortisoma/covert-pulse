@@ -17,6 +17,14 @@ function jsonResponse(body, status) {
   });
 }
 
+function authenticationFailure(error) {
+  const safe = SAFE_AUTH_ERRORS.get(error?.code);
+  if (safe) {
+    return jsonResponse({ error: error.code, message: safe.message }, safe.status);
+  }
+  return jsonResponse({ error: "INTERNAL_SERVER_ERROR" }, 500);
+}
+
 /**
  * Composes the provider-neutral authenticated request boundary with a
  * framework-compatible Web Request -> Response handler.
@@ -35,31 +43,34 @@ export function createAuthenticatedRouteHandler({ boundary, handler } = {}) {
   }
 
   return async function authenticatedRoute(request, context) {
+    let principal;
     try {
-      const principal = await boundary.authenticate(request);
-      if (!isVerifiedTenantPrincipal(principal)) {
-        return jsonResponse({ error: "AUTHENTICATION_BOUNDARY_INVALID" }, 500);
-      }
-
-      const response = await handler({ request, principal, context });
-      if (!(response instanceof Response)) {
-        return jsonResponse({ error: "ROUTE_RESPONSE_INVALID" }, 500);
-      }
-
-      const headers = new Headers(response.headers);
-      headers.set("Cache-Control", "no-store");
-      headers.set("X-Content-Type-Options", "nosniff");
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers
-      });
+      principal = await boundary.authenticate(request);
     } catch (error) {
-      const safe = SAFE_AUTH_ERRORS.get(error?.code);
-      if (safe) {
-        return jsonResponse({ error: error.code, message: safe.message }, safe.status);
-      }
+      return authenticationFailure(error);
+    }
+
+    if (!isVerifiedTenantPrincipal(principal)) {
+      return jsonResponse({ error: "AUTHENTICATION_BOUNDARY_INVALID" }, 500);
+    }
+
+    let response;
+    try {
+      response = await handler({ request, principal, context });
+    } catch {
       return jsonResponse({ error: "INTERNAL_SERVER_ERROR" }, 500);
     }
+    if (!(response instanceof Response)) {
+      return jsonResponse({ error: "ROUTE_RESPONSE_INVALID" }, 500);
+    }
+
+    const headers = new Headers(response.headers);
+    headers.set("Cache-Control", "no-store");
+    headers.set("X-Content-Type-Options", "nosniff");
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    });
   };
 }

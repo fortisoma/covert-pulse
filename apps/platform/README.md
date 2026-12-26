@@ -28,9 +28,10 @@ The platform has an independently buildable Next.js 16.4.6 application using the
 - A provider-neutral tenant-principal resolver that maps verified issuer/subject claims to internal identity and active membership.
 - A server request-boundary factory that composes the verified-session adapter, membership directory and tenant-principal resolver. It reads only an opaque `__Host-cp_session` cookie, treats `x-cp-workspace-id` as an untrusted selection hint, and rejects cross-origin state-changing requests.
 - A framework-compatible authenticated route-handler composer. It requires a principal created by the trusted resolver, does not invoke route logic after failed authentication, sanitises authentication and internal errors, and marks responses non-cacheable. It is an integration seam; no customer route has adopted it yet.
-- A PostgreSQL runtime-role guard that fails closed unless the connected role is login-enabled, non-superuser, `NOBYPASSRLS`, not a member of the identity lookup owner, not an owner of protected tables, and has only the required identity-lookup function execution capability.
+- A verified PostgreSQL runtime factory that validates the database URL, creates a bounded application pool, checks the connected role against the least-privilege contract before returning it, and closes the pool on failed verification. It does not provision roles or grants.
+- A PostgreSQL runtime-role guard that fails closed unless the connected role is login-enabled, non-superuser, `NOBYPASSRLS`, not a member of the identity lookup owner, not an owner of protected tables, and has EXECUTE on the restricted identity lookup function.
 - A PostgreSQL schema with forced row-level security for tenant, identity, membership, enquiry and audit records.
-- Automated tests for tenant separation, permissions, invalid transitions, stale writes, transaction handling, request-origin enforcement, cookie ambiguity, untrusted browser claims, runtime-role invariants and authenticated route composition.
+- Automated tests for tenant separation, permissions, invalid transitions, stale writes, transaction handling, request-origin enforcement, cookie ambiguity, untrusted browser claims, runtime-role invariants, authenticated route composition and verified database startup.
 
 ## Important implementation boundary
 
@@ -40,7 +41,7 @@ The request-boundary factory is provider-neutral and dependency-injected. The ev
 
 State-changing requests require an exact match to the configured canonical application Origin; a present Fetch Metadata header must identify a same-origin request. The session cookie is read as an opaque server-side credential. Cookie issuance and its secure attributes must be implemented by the eventual identity/session adapter; this increment does not create or issue sessions.
 
-The runtime-role guard verifies an existing database identity and grants; it does not create roles or grant privileges. Deployment must provision a dedicated non-superuser `NOBYPASSRLS` application role, grant only the required table operations under forced RLS and EXECUTE on the restricted identity lookup function, and verify the guard using that exact role. The identity lookup function owner remains separate and must never be used as the application connection identity.
+The verified PostgreSQL runtime factory is the intended entry point for application database access. It must receive the dedicated runtime database URL, not a migration, table-owner or identity-lookup-owner credential. It verifies the connected role before handing the pool to the caller, and closes the pool if verification fails. It does not run migrations, create roles, or change grants. Deployment must provision a dedicated non-superuser `NOBYPASSRLS` application role, grant only the required table operations under forced RLS and EXECUTE on the restricted identity lookup function, and verify the guard using that exact role. The identity lookup function owner remains separate and must never be used as the application connection identity.
 
 Task assignment is deliberately limited to the active member creating the task until a permission-aware tenant membership directory and assignee-selection flow exist. The CI workflow runs migrations and tenant-isolation checks against a disposable PostgreSQL 16 service. No production database is provisioned or connected, and no customer data may be accepted.
 
@@ -75,6 +76,8 @@ The app shell intentionally states that customer access is disabled. The health 
 `src/infrastructure/authenticated-request-boundary.mjs` composes that resolver with the PostgreSQL membership directory. It does not accept a browser-created principal, identity claim, user ID or role. The selected tenant header is never authority; PostgreSQL must confirm active membership for the verified issuer/subject pair. State-changing methods require the configured exact Origin and reject cross-site Fetch Metadata.
 
 `src/infrastructure/authenticated-route-handler.mjs` composes that boundary with an individual Next.js/Web Request route handler. A future route must explicitly wrap its handler with this composer; adding the module does not automatically protect routes. It accepts only a principal carrying the resolver's in-process verification marker and returns no-store responses with generic internal errors.
+
+`src/infrastructure/postgres-runtime.mjs` creates the application PostgreSQL pool and verifies the actual connected database role before exposing it. It closes the pool on any verification failure. It does not run migrations or provision permissions.
 
 `assertPostgresRuntimeRole` is a fail-closed deployment/readiness check, not a provisioning script. It verifies that the connected runtime identity is login-enabled, non-superuser, `NOBYPASSRLS`, not a member of the identity lookup function owner, not an owner of protected tables, and can execute the restricted lookup function.
 

@@ -45,6 +45,9 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
       const dueAt = timestamp(input.dueAt, "dueAt");
       const description = input.description == null ? null : text(input.description, "description", 2000);
       const assignedToUserId = input.assignedToUserId == null ? principal.userId : text(input.assignedToUserId, "assignedToUserId", 128);
+      if (assignedToUserId !== principal.userId) {
+        throw new DomainError("FORBIDDEN", "Tasks can only be assigned to the active member creating them in this release.", 403);
+      }
       const now = clock().toISOString();
       const task = {
         id: idFactory(), tenantId: principal.tenantId, enquiryId, title, description,

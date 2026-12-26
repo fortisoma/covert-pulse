@@ -123,6 +123,9 @@ BEGIN
   IF EXISTS (SELECT 1 FROM enquiries) THEN
     RAISE EXCEPTION 'mismatched tenant/user context exposed enquiry records';
   END IF;
+  IF EXISTS (SELECT 1 FROM audit_events) THEN
+    RAISE EXCEPTION 'mismatched tenant/user context exposed audit records';
+  END IF;
 END
 $$;
 ROLLBACK;
@@ -147,6 +150,33 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM audit_events) THEN
     RAISE EXCEPTION 'audit events visible without tenant context';
+  END IF;
+END
+$$;
+ROLLBACK;
+RESET ROLE;
+
+
+-- A revoked membership loses access immediately, even with a matching tenant id.
+UPDATE tenant_memberships
+SET status = 'revoked'
+WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  AND user_id = '11111111-1111-4111-8111-111111111111';
+
+SET ROLE covert_pulse_test_runtime;
+BEGIN;
+SELECT set_config('app.tenant_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
+SELECT set_config('app.user_id', '11111111-1111-4111-8111-111111111111', true);
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM enquiries) THEN
+    RAISE EXCEPTION 'revoked member can still read enquiries';
+  END IF;
+  IF EXISTS (SELECT 1 FROM audit_events) THEN
+    RAISE EXCEPTION 'revoked member can still read audit history';
+  END IF;
+  IF EXISTS (SELECT 1 FROM tenants) THEN
+    RAISE EXCEPTION 'revoked member can still read tenant metadata';
   END IF;
 END
 $$;

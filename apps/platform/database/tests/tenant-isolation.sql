@@ -113,6 +113,16 @@ BEGIN
   )) THEN
     RAISE EXCEPTION 'identity lookup exposed a tenant without an active membership';
   END IF;
+  SELECT * INTO resolved FROM public.resolve_active_tenant_membership(
+    'https://identity.example.test', 'test-user-b',
+    'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  );
+  IF NOT FOUND
+     OR resolved.user_id IS DISTINCT FROM '22222222-2222-4222-8222-222222222222'::uuid
+     OR resolved.tenant_id IS DISTINCT FROM 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'::uuid
+     OR resolved.role IS DISTINCT FROM 'tenant_owner' THEN
+    RAISE EXCEPTION 'identity lookup failed for the users own active tenant';
+  END IF;
 
   IF EXISTS (SELECT 1 FROM public.resolve_active_tenant_membership(
     'https://wrong-issuer.example.test', 'test-user-a',

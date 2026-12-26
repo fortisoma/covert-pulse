@@ -1,0 +1,106 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createFollowUpService } from "./follow-ups.mjs";
+
+function fixture() {
+  const enquiries = new Map();
+  const tasks = new Map();
+  const activity = [];
+  const audit = [];
+  const calls = [];
+  const repository = {
+    async withTenantTransaction(principal, work) {
+      const tenantId = principal.tenantId;
+      const tx = {
+        async getEnquiry(id) { const row = enquiries.get(id); return row?.tenantId === tenantId ? { ...row } : null; },
+        async insertFollowUpTask(row) {
+          assert.equal(row.tenantId, tenantId);
+          tasks.set(row.id, { ...row });
+          calls.push("task.insert");
+        },
+        async listFollowUpTasks({ enquiryId, status, limit }) {
+          return [...tasks.values()].filter(row => row.tenantId === tenantId && row.enquiryId === enquiryId && (!status || row.status === status)).slice(0, limit).map(row => ({ ...row }));
+        },
+        async getFollowUpTask(id) { const row = tasks.get(id); return row?.tenantId === tenantId ? { ...row } : null; },
+        async completeFollowUpTask(id, expectedVersion, patch) {
+          const row = tasks.get(id);
+          if (!row || row.tenantId !== tenantId || row.version !== expectedVersion) return null;
+          const updated = { ...row, ...patch };
+          tasks.set(id, updated);
+          calls.push("task.complete");
+          return { ...updated };
+        },
+        async appendActivity(row) { assert.equal(row.tenantId, tenantId); activity.push({ ...row }); calls.push("activity.append"); },
+        async listActivity({ enquiryId, limit }) { return activity.filter(row => row.tenantId === tenantId && row.enquiryId === enquiryId).slice(-limit).reverse().map(row => ({ ...row })); },
+        async appendAudit(row) { assert.equal(row.tenantId, tenantId); audit.push({ ...row }); calls.push("audit.append"); }
+      };
+      return work(tx);
+    }
+  };
+  enquiries.set("enquiry-a", { id: "enquiry-a", tenantId: "tenant-a" });
+  let id = 0;
+  const service = createFollowUpService({
+    repository, clock: () => new Date("2026-12-26T12:00:00.000Z"),
+    idFactory: () => "generated-" + (++id)
+  });
+  return { service, tasks, activity, audit, calls };
+}
+
+const owner = { userId: "user-a", tenantId: "tenant-a", role: "tenant_owner" };
+const teamMember = { userId: "user-b", tenantId: "tenant-a", role: "team_member" };
+const otherTenant = { userId: "user-c", tenantId: "tenant-b", role: "tenant_owner" };
+
+test("creates tenant-scoped follow-up task with owner, due date, activity and audit", async () => {
+  const f = fixture();
+  const task = await f.service.createTask(owner, { enquiryId: "enquiry-a", title: "Call customer", dueAt: "2026-12-27T09:00:00Z" });
+  assert.equal(task.assignedToUserId, owner.userId);
+  assert.equal(task.dueAt, "2026-12-27T09:00:00.000Z");
+  assert.equal(task.status, "open");
+  assert.equal(f.activity[0].eventType, "follow_up_task.created");
+  assert.equal(f.audit[0].action, "follow_up_task.created");
+  assert.deepEqual(f.calls, ["task.insert", "activity.append", "audit.append"]);
+});
+
+test("rejects invalid due dates and missing enquiries", async () => {
+  const { service } = fixture();
+  await assert.rejects(service.createTask(owner, { enquiryId: "enquiry-a", title: "Call", dueAt: "tomorrow" }), error => error.code === "VALIDATION_ERROR");
+  await assert.rejects(service.createTask(owner, { enquiryId: "missing", title: "Call", dueAt: "2026-12-27T09:00:00Z" }), error => error.code === "NOT_FOUND");
+});
+
+test("team members can complete only tasks assigned to themselves", async () => {
+  const f = fixture();
+  const task = await f.service.createTask(owner, { enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00Z" });
+  await assert.rejects(f.service.completeTask(teamMember, { taskId: task.id, expectedVersion: 1 }), error => error.code === "FORBIDDEN");
+  const ownTask = await f.service.createTask(teamMember, { enquiryId: "enquiry-a", title: "Email customer", dueAt: "2026-12-27T10:00:00Z" });
+  const completed = await f.service.completeTask(teamMember, { taskId: ownTask.id, expectedVersion: 1 });
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.version, 2);
+  assert.equal(f.activity.at(-1).eventType, "follow_up_task.completed");
+  assert.equal(f.audit.at(-1).action, "follow_up_task.completed");
+});
+
+test("enforces tenant isolation and read-only permissions", async () => {
+  const f = fixture();
+  const task = await f.service.createTask(owner, { enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00Z" });
+  assert.deepEqual(await f.service.listTasks(otherTenant, { enquiryId: "enquiry-a" }), []);
+  await assert.rejects(f.service.completeTask(otherTenant, { taskId: task.id, expectedVersion: 1 }), error => error.code === "NOT_FOUND");
+  const reader = { userId: "reader", tenantId: "tenant-a", role: "read_only" };
+  await assert.rejects(f.service.createTask(reader, { enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00Z" }), error => error.code === "FORBIDDEN");
+  assert.equal((await f.service.listActivity(reader, { enquiryId: "enquiry-a" })).length, 1);
+});
+
+test("rejects stale completion versions and repeated completion", async () => {
+  const f = fixture();
+  const task = await f.service.createTask(owner, { enquiryId: "enquiry-a", title: "Call", dueAt: "2026-12-27T09:00:00Z" });
+  await assert.rejects(f.service.completeTask(owner, { taskId: task.id, expectedVersion: 2 }), error => error.code === "VERSION_CONFLICT");
+  await f.service.completeTask(owner, { taskId: task.id, expectedVersion: 1 });
+  await assert.rejects(f.service.completeTask(owner, { taskId: task.id, expectedVersion: 2 }), error => error.code === "TASK_NOT_OPEN");
+});
+
+test("lists overdue tasks without rejecting past due dates", async () => {
+  const f = fixture();
+  await f.service.createTask(owner, { enquiryId: "enquiry-a", title: "Overdue call", dueAt: "2026-12-20T09:00:00Z" });
+  const rows = await f.service.listTasks(owner, { enquiryId: "enquiry-a", status: "open" });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].dueAt, "2026-12-20T09:00:00.000Z");
+});

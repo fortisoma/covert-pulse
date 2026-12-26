@@ -1,9 +1,10 @@
 name: COVERT PULSE design preview
 
 on:
-  push:
+  pull_request:
+    types: [opened, synchronize, reopened]
     branches:
-      - design/opportunity-control-experience
+      - main
   workflow_dispatch:
     inputs:
       preview_ref:
@@ -15,6 +16,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  pull-requests: read
 
 concurrency:
   group: github-pages
@@ -22,12 +24,13 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.ref == 'design/opportunity-control-experience'
     runs-on: ubuntu-latest
     steps:
       - name: Check out preview source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.preview_ref || github.ref }}
+          ref: ${{ github.event.pull_request.head.sha || inputs.preview_ref || github.ref }}
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -47,6 +50,7 @@ jobs:
           path: ./dist
 
   deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.ref == 'design/opportunity-control-experience'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

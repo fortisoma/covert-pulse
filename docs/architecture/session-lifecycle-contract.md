@@ -17,7 +17,7 @@ A valid identity session is not tenant authority. Every request still requires a
 
 1. **Opaque bearer credential:** Use a cryptographically random opaque token with at least 256 bits of entropy. Do not put user IDs, tenant IDs, roles, permissions or provider claims in it.
 2. **Server-side authority:** Session validity and revocation are decided by the server-side session store, not browser state or a self-asserted client payload.
-3. **No plaintext persistence:** Persist only a keyed digest of the token, never the raw token. Keep the digest key outside the database and source control; include a key identifier for controlled rotation.
+3. **No plaintext persistence:** Persist only a keyed digest of the random token secret, never the raw token. Keep digest keys outside the database and source control. Use a non-secret key identifier in a strictly parsed token envelope (for example, `kid.secret`) so the verifier can select the correct key without trying every historical key. The secret portion must retain at least 256 bits of cryptographic entropy. Unknown or retired key identifiers fail closed and return the same generic unauthenticated outcome.
 4. **Provider-neutral identity:** Bind the session to the verified external `(issuer, subject)` pair. Never use email as the immutable identity key.
 5. **Bounded lifetime:** Enforce idle expiry and absolute expiry. Exact durations remain policy decisions pending risk and usability review.
 6. **Revocable:** Support revocation of one session, a session family, or all sessions for an external identity.
@@ -61,7 +61,7 @@ sessionVerifier.verify(token) -> Promise<{
 }>
 ```
 
-For every call it must validate token syntax and size; derive the digest; retrieve the matching record; confirm active, non-revoked, non-superseded status; enforce idle and absolute expiry using trusted server time; verify immutable issuer/subject binding and record integrity; and apply the approved provider-revocation policy. Unknown, expired, revoked and malformed tokens must produce the same generic unauthenticated outcome.
+For every call it must validate token-envelope syntax and size; select the indicated key identifier; derive the keyed digest from the random secret; retrieve the matching record; confirm active, non-revoked, non-superseded status; enforce idle and absolute expiry using trusted server time; verify immutable issuer/subject binding and record integrity; and apply the approved provider-revocation policy. Unknown, expired, revoked, malformed and unknown-key tokens must produce the same generic unauthenticated outcome. The key identifier is only a key-selection hint, never identity or authority.
 
 Return only verified issuer, subject and effective expiry. Never return tenant IDs, internal user IDs or application roles as authority. Membership remains the PostgreSQL directory's responsibility.
 
@@ -101,7 +101,7 @@ Store operations must be parameterised, transactional for state transitions, tim
 ## 9. Failure behaviour and observability
 
 - Invalid, expired, revoked, superseded or unknown tokens return the same generic unauthenticated outcome.
-- Store outage returns a controlled unavailable response; never fall back to cached or unverified identity.
+- Session-store outage is represented by the verifier using the stable internal error code `SESSION_STORE_UNAVAILABLE`; the resolver maps it to a generic `SESSION_SERVICE_UNAVAILABLE` 503 response. Never fall back to cached or unverified identity. Other unexpected verifier errors must not expose internal details.
 - Rotation conflict or uncertain commit outcome must not issue a token until the new state is safely established.
 - Rate-limit login, verification, recovery and session-management endpoints without revealing account existence.
 - Metrics may count issuance, verification, renewal, replay, revocation and store failures. Logs use non-secret correlation IDs and redacted identity references.

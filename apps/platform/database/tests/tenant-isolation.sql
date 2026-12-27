@@ -260,6 +260,41 @@ BEGIN
     INSERT INTO invoice_payments
       (tenant_id, invoice_id, entry_type, amount_minor, recorded_by, received_at)
     VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'aaaaaaaa-0000-4000-8000-000000000020','receipt',7501,
+      '11111111-1111-4111-8111-111111111111','2026-12-27T14:00:00Z');
+    RAISE EXCEPTION 'overpayment ledger insert unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '23514' THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO invoice_payments
+      (tenant_id, invoice_id, entry_type, amount_minor, reversal_of_payment_id, recorded_by, received_at)
+    VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'aaaaaaaa-0000-4000-8000-000000000020','refund',5001,
+      'aaaaaaaa-0000-4000-8000-000000000030',
+      '11111111-1111-4111-8111-111111111111','2026-12-27T14:00:00Z');
+    RAISE EXCEPTION 'refund above original receipt unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '23514' THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO invoice_payments
+      (tenant_id, invoice_id, entry_type, amount_minor, reversal_of_payment_id, recorded_by, received_at)
+    VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'aaaaaaaa-0000-4000-8000-000000000020','refund',100,
+      'bbbbbbbb-0000-4000-8000-000000000030',
+      '11111111-1111-4111-8111-111111111111','2026-12-27T14:00:00Z');
+    RAISE EXCEPTION 'cross-invoice refund unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '23514' THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO invoice_payments
+      (tenant_id, invoice_id, entry_type, amount_minor, recorded_by, received_at)
+    VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       'aaaaaaaa-0000-4000-8000-000000000020','receipt',100,
       '22222222-2222-4222-8222-222222222222','2026-12-27T14:00:00Z');
     RAISE EXCEPTION 'payment insert with spoofed recorder unexpectedly succeeded';

@@ -64,6 +64,12 @@ test("merge first observed after cutoff preserves the frozen original identity",
   assert.equal(result.postSnapshotChanges[0].change, "merge");
 });
 
+test("reporting boundaries must use the declared IANA timezone offset", () => {
+  assert.throws(() => evaluateHistoricalPopulation({ snapshot: { ...snapshot, periodStart: "2026-12-01T00:00:00+01:00" }, records: [
+    { recordId: "one", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" }
+  ] }), { code: "HISTORICAL_POPULATION_TIMEZONE_MISMATCH" });
+});
+
 test("snapshot cutoff cannot precede the reporting period end", () => {
   assert.throws(() => evaluateHistoricalPopulation({ snapshot: { ...snapshot, asOf: "2026-12-01T12:00:00Z" }, records: [
     { recordId: "one", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" }

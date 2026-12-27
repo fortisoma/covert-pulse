@@ -223,6 +223,7 @@ The current platform remains unauthenticated and is not approved for real custom
 - Define versioned assessment, mechanism, evidence-reference, metric, replication-test, lifecycle-event and maturity-decision contracts.
 - Add deterministic validation and transition rules.
 - Unit-test required fields, invalid transitions, unsupported maturity jumps, unknown evidence and tenant boundary assumptions.
+- Initial implementation now includes assessment validation and a repository-agnostic portfolio service. M1 remains incomplete until metric definitions, full evidence rights/provenance metadata, event schemas and review decision contracts are completed.
 
 **M2 — Persistence and audit**
 - Only after the authentication/session and data-governance gates are approved, add tenant-scoped persistence, append-only assessment history and evidence metadata.
@@ -270,9 +271,10 @@ The capability is not ready for operational use until all applicable criteria pa
 
 - Strategic doctrine supplied: **Proposed — awaiting formal approval**.
 - Platform interpretation in this document: **Designed — proposed, pending review/approval**.
-- Domain validation: **Implemented as a pure, framework-independent assessment/maturity contract with unit tests** (`src/domain/moat-assessments.mjs`). It does not persist, authorise or verify evidence.
-- Persistence and audit: **Not implemented**.
-- Authenticated workflow, reviewer approval and UI: **Not implemented**.
+- Domain validation: **Implemented** as a pure assessment/maturity contract with unit tests (`src/domain/moat-assessments.mjs`).
+- Portfolio domain service: **Implemented as a repository-agnostic service contract** (`src/domain/moat-portfolio.mjs`) for tenant-scoped create/list/read, optimistic updates, lifecycle events, explicit no-opportunity decisions and pending maturity proposals. Test repository is in-memory only.
+- Persistence adapter, database migrations, append-only database audit and RLS for moat records: **Not implemented**.
+- Authenticated route, reviewer approval workflow, evidence-source verification and UI: **Not implemented**.
 - Operational or commercial moat: **Not demonstrated**.
 
 This architecture document does not authorise production data processing, cross-tenant data use, deployment or a claim that COVERT PULSE has a proven moat.

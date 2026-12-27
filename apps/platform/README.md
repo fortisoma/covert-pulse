@@ -84,6 +84,14 @@ The app shell intentionally states that customer access is disabled. The health 
 These modules and their unit tests establish contracts and integration seams, not a complete end-to-end authentication implementation. Provider selection, session verification and issuance, runtime role provisioning/grants, actual protected route adoption, database provisioning and end-to-end security review remain required. No customer data may be accepted on this basis alone.
 
 
+## Proposed Engineered Personalisation & Care (EPC)
+
+`docs/architecture/engineered-personalisation-and-care-architecture.md` defines the proposed platform architecture for context-aware experiences and demonstrable customer care. It distinguishes contractor client organisations, platform users and contractors' end-customer contacts; defines purpose-bound context and explicit preferences; and specifies care commitments, support/resolution workflows, customer controls, privacy safeguards and measurable service outcomes.
+
+For COVERT PULSE, the intended progression is to build on existing tenant-scoped enquiries, follow-up tasks and append-only activity history: first add governed contractor-account context and explicit platform-user preferences, then commitment tracking and separate onboarding/support workflows, and finally bounded preference-aware experiences and evidence-backed recommendations. This is a design direction only. It does not mean those capabilities are implemented, and it does not authorise new sensitive-data collection, external communications or production customer-data processing.
+
+Personalisation must never weaken identity, permissions, tenant isolation, privacy or human approval boundaries. Explicit preferences take precedence over inferred signals; missing or stale context must fall back safely. See the architecture proposal for acceptance criteria and delivery gates.
+
 ## Proposed session lifecycle contract
 
 `docs/architecture/session-lifecycle-contract.md` defines the provider-neutral requirements for future opaque server-side sessions: issuance, digest-only persistence, verification, expiry, rotation, replay response, logout, revocation, failure behaviour and acceptance tests. It is a proposed specification only. It does not select an identity provider, implement a session store, issue credentials or enable authentication. Lifetime, MFA, provider-revocation and key-management policies remain open decisions.

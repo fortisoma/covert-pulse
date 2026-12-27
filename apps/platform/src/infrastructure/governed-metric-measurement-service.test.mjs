@@ -80,6 +80,7 @@ function dependencies({ adapterOverrides = {}, evidenceVerifier = verifier(), ex
 const request = { metricId: "lead-response", periodStart, periodEnd, purpose };
 
 test("composes tenant-scoped source facts, evidence verification, calculation and reconciliation", async () => {
+  const trustedPrincipal = await principal();
   const service = createGovernedMetricMeasurementService(dependencies());
   const result = await service.measure({ principal: trustedPrincipal, ...request });
   assert.equal(result.status, "reconciled");

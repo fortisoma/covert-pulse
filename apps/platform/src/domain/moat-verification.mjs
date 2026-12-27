@@ -35,10 +35,19 @@ export function validateEvidenceVerification(input) {
     }
     const algorithm = text(input.observedIntegrity?.algorithm, "observedIntegrity.algorithm", 16).toLowerCase();
     const digest = text(input.observedIntegrity?.digest, "observedIntegrity.digest", 256).toLowerCase();
-    if (!["sha256", "sha384", "sha512"].includes(algorithm) || !new RegExp("^[a-f0-9]{" + ({sha256:64,sha384:96,sha512:128}[algorithm] ?? 0) + "}$").test(digest)) {
-      throw new DomainError("EVIDENCE_VERIFICATION_INTEGRITY_INVALID", "Observed source integrity must contain a supported digest.");
+    const expectedAlgorithm = text(input.expectedIntegrity?.algorithm, "expectedIntegrity.algorithm", 16).toLowerCase();
+    const expectedDigest = text(input.expectedIntegrity?.digest, "expectedIntegrity.digest", 256).toLowerCase();
+    const lengths = {sha256:64,sha384:96,sha512:128};
+    for (const [name, value] of [["observed", digest], ["expected", expectedDigest]]) {
+      const selectedAlgorithm = name === "observed" ? algorithm : expectedAlgorithm;
+      if (!lengths[selectedAlgorithm] || !new RegExp("^[a-f0-9]{" + lengths[selectedAlgorithm] + "}$").test(value)) {
+        throw new DomainError("EVIDENCE_VERIFICATION_INTEGRITY_INVALID", "Expected and observed integrity must contain supported digests.");
+      }
     }
-    return Object.freeze({...common, observedIntegrity:Object.freeze({algorithm,digest}), sourceAvailable:true, digestMatched:true, rightsConfirmed:true, purposeAuthorised:true, retentionEnforceable:true});
+    if (algorithm !== expectedAlgorithm || digest !== expectedDigest) {
+      throw new DomainError("EVIDENCE_VERIFICATION_INTEGRITY_MISMATCH", "Observed source integrity does not match the governed evidence reference.");
+    }
+    return Object.freeze({...common, expectedIntegrity:Object.freeze({algorithm:expectedAlgorithm,digest:expectedDigest}), observedIntegrity:Object.freeze({algorithm,digest}), sourceAvailable:true, digestMatched:true, rightsConfirmed:true, purposeAuthorised:true, retentionEnforceable:true});
   }
   if (!common.reason) throw new DomainError("EVIDENCE_VERIFICATION_REASON_REQUIRED", "Non-verified evidence outcomes require a reason.");
   return Object.freeze({...common, sourceAvailable:input.sourceAvailable === true});

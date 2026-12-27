@@ -39,6 +39,7 @@ export function validateSourcePageChain({ pages, parsedRecordIds, snapshotId, pa
       typeof pagination.pageChainDigest !== "string" || !/^[a-f0-9]{64}$/i.test(pagination.pageChainDigest)) {
     fail("SOURCE_PAGE_CHAIN_INCOMPLETE", "The signed manifest must declare a complete page count and page-chain digest.", 409);
   }
+  const expectedSnapshotId = requiredText(snapshotId, "snapshotId", 300);
   const expectedIds = parsedRecordIds.map((id, index) => requiredText(id, "parsedRecordIds[" + index + "]", 200));
   if (new Set(expectedIds).size !== expectedIds.length) {
     fail("SOURCE_PAGE_CHAIN_DUPLICATE_RECORD", "The parsed export contains duplicate record IDs.", 409);
@@ -49,7 +50,7 @@ export function validateSourcePageChain({ pages, parsedRecordIds, snapshotId, pa
   let previousNextCursor = null;
   const canonicalPages = pages.map((page, index) => {
     if (!page || typeof page !== "object" || Array.isArray(page) || page.pageNumber !== index + 1 ||
-        page.snapshotId !== snapshotId || !Array.isArray(page.recordIds) || page.recordIds.length === 0) {
+        page.snapshotId !== expectedSnapshotId || !Array.isArray(page.recordIds) || page.recordIds.length === 0) {
       fail("SOURCE_PAGE_CHAIN_INVALID", "Page number, snapshot or record list is invalid at page " + (index + 1) + ".");
     }
     const requestCursor = page.requestCursor === null ? null : requiredText(page.requestCursor, "pages[" + index + "].requestCursor");
@@ -77,7 +78,7 @@ export function validateSourcePageChain({ pages, parsedRecordIds, snapshotId, pa
     }
     flattened.push(...recordIds);
     previousNextCursor = nextCursor;
-    return Object.freeze({ pageNumber: index + 1, snapshotId, requestCursor, nextCursor, recordIds: Object.freeze(recordIds) });
+    return Object.freeze({ pageNumber: index + 1, snapshotId: expectedSnapshotId, requestCursor, nextCursor, recordIds: Object.freeze(recordIds) });
   });
   if (canonicalPages[0].requestCursor !== null || canonicalPages[canonicalPages.length - 1].nextCursor !== null) {
     fail("SOURCE_PAGE_CHAIN_TERMINAL_INVALID", "The page chain must begin without a cursor and end with a terminal page.", 409);
@@ -93,7 +94,7 @@ export function validateSourcePageChain({ pages, parsedRecordIds, snapshotId, pa
     fail("SOURCE_PAGE_CHAIN_TERMINAL_INVALID", "The manifest terminal cursor does not match the final page request cursor.", 403);
   }
   return Object.freeze({
-    snapshotId,
+    snapshotId: expectedSnapshotId,
     pageCount: canonicalPages.length,
     recordCount: flattened.length,
     pageChainDigest: digest

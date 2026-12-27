@@ -9,8 +9,17 @@ set -euo pipefail
 admin_psql=(psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE")
 tenant_a_password="$(openssl rand -hex 32)"
 tenant_b_password="$(openssl rand -hex 32)"
+active_session_output=""
+active_session_pid=""
 
 cleanup() {
+  if [[ -n "${active_session_pid:-}" ]] && kill -0 "$active_session_pid" 2>/dev/null; then
+    kill "$active_session_pid" 2>/dev/null || true
+    wait "$active_session_pid" 2>/dev/null || true
+  fi
+  if [[ -n "${active_session_output:-}" ]]; then
+    rm -f "$active_session_output"
+  fi
   "${admin_psql[@]}" >/dev/null <<'SQL' || true
 DROP SCHEMA IF EXISTS cp_identity_login_proto CASCADE;
 DROP ROLE IF EXISTS cp_login_tenant_a;
@@ -82,13 +91,13 @@ PGPASSWORD="$tenant_b_password" psql -X -v ON_ERROR_STOP=1 \
 # the role, then verify that its in-flight connection can still read.
 active_session_output="$(mktemp)"
 PGPASSWORD="$tenant_a_password" psql -X -At -h "$PGHOST" -U cp_login_tenant_a \
-  -d "$PGDATABASE" -c "SELECT pg_sleep(8); SELECT count(*) FROM cp_identity_login_proto.records;" \
+  -d "$PGDATABASE" -c "SELECT pg_sleep(12); SELECT count(*) FROM cp_identity_login_proto.records;" \
   >"$active_session_output" 2>&1 &
 active_session_pid=$!
 
 active_backend_seen=0
-for attempt in {1..80}; do
-  active_count="$("${admin_psql[@]}" -At -c "SELECT count(*) FROM pg_stat_activity WHERE usename = 'cp_login_tenant_a' AND state = 'active' AND query LIKE '%pg_sleep(8)%';")"
+for attempt in {1..100}; do
+  active_count="$("${admin_psql[@]}" -At -c "SELECT count(*) FROM pg_stat_activity WHERE usename = 'cp_login_tenant_a' AND state = 'active' AND query LIKE '%pg_sleep(12)%';")"
   if [[ "$active_count" == "1" ]]; then
     active_backend_seen=1
     break

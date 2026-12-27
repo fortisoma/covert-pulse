@@ -73,10 +73,25 @@ export function createTenantPrincipalResolver({ sessionVerifier, membershipDirec
       const issuer = claims?.issuer;
       const subject = claims?.subject;
       const expiresAt = claims?.expiresAt;
+      let now;
+      try {
+        now = clock();
+      } catch {
+        throw authenticationError(
+          "Authentication time validation is temporarily unavailable.",
+          "SESSION_SERVICE_UNAVAILABLE"
+        );
+      }
+      if (typeof now !== "number" || !Number.isFinite(now) || now < 0) {
+        throw authenticationError(
+          "Authentication time validation is temporarily unavailable.",
+          "SESSION_SERVICE_UNAVAILABLE"
+        );
+      }
       if (typeof issuer !== "string" || !issuer.trim() ||
           typeof subject !== "string" || !subject.trim() ||
           typeof expiresAt !== "number" || !Number.isFinite(expiresAt) ||
-          expiresAt <= clock()) {
+          expiresAt <= now) {
         throw authenticationError("The session is invalid or has expired.");
       }
 

@@ -201,10 +201,14 @@ try {
   await pool.query(`GRANT SELECT, UPDATE ON "${schema}".records TO "${runtimeRole}"`);
   await pool.query(`REVOKE ALL ON "${schema}".tenants, "${schema}".memberships FROM "${runtimeRole}"`);
 
-  async function runtimeClient() {
+  async function runtimeClient(isolationLevel = "READ COMMITTED") {
+    const allowedIsolationLevels = new Set(["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"]);
+    if (!allowedIsolationLevels.has(isolationLevel)) {
+      throw new Error(`Unsupported disposable-test isolation level: ${isolationLevel}`);
+    }
     const client = await pool.connect();
     clients.push(client);
-    await client.query("BEGIN");
+    await client.query(`BEGIN ISOLATION LEVEL ${isolationLevel}`);
     await client.query(`SET LOCAL ROLE "${runtimeRole}"`);
     await client.query("SELECT set_config('app.user_id', $1, true)", [userId]);
     return client;
@@ -284,8 +288,7 @@ try {
   // This deliberately proves the prototype is not safe at REPEATABLE READ.
   await pool.query(`UPDATE "${schema}".tenants SET status = 'active' WHERE id = $1`, [tenantId]);
   await pool.query(`UPDATE "${schema}".memberships SET active = true WHERE tenant_id = $1 AND user_id = $2`, [tenantId, userId]);
-  const repeatableReader = await runtimeClient();
-  await repeatableReader.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+  const repeatableReader = await runtimeClient("REPEATABLE READ");
   await repeatableReader.query("SELECT txid_current_snapshot()");
   await pool.query(`UPDATE "${schema}".memberships SET active = false WHERE tenant_id = $1 AND user_id = $2`, [tenantId, userId]);
   const staleSnapshotRead = await repeatableReader.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);

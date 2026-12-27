@@ -62,11 +62,11 @@ function fixture() {
   return { service, records, events, proposals };
 }
 
-const ownerA = { userId: "user-a", tenantId: "tenant-a", role: "tenant_owner" };
-const managerA = { userId: "manager-a", tenantId: "tenant-a", role: "manager" };
-const readerA = { userId: "reader-a", tenantId: "tenant-a", role: "read_only" };
-const ownerB = { userId: "user-b", tenantId: "tenant-b", role: "tenant_owner" };
-const reviewerA = { userId: "reviewer-a", tenantId: "tenant-a", role: "administrator" };
+const ownerA = { userId: "user-a", tenantId: "tenant-a", role: "tenant_owner", actorType: "human" };
+const managerA = { userId: "manager-a", tenantId: "tenant-a", role: "manager", actorType: "human" };
+const readerA = { userId: "reader-a", tenantId: "tenant-a", role: "read_only", actorType: "human" };
+const ownerB = { userId: "user-b", tenantId: "tenant-b", role: "tenant_owner", actorType: "human" };
+const reviewerA = { userId: "reviewer-a", tenantId: "tenant-a", role: "administrator", actorType: "human" };
 
 function metricDefinitions() {
   return [{
@@ -145,6 +145,17 @@ function draft(overrides = {}) {
     ...overrides
   };
 }
+
+test("rejects principals without an explicit human actor type and machine actors", async () => {
+  const { service } = fixture();
+  const { actorType, ...untyped } = ownerA;
+  await assert.rejects(service.list(untyped), { code: "AUTHENTICATION_REQUIRED" });
+  await assert.rejects(service.create({ ...ownerA, actorType: "agent" }, draft()), { code: "MOAT_HUMAN_ACTOR_REQUIRED" });
+  await assert.rejects(service.reviewMaturityProposal({ ...reviewerA, actorType: "service" }, {
+    proposalId: "proposal-1", decisionId: "review-1",
+    decision: "approve", rationale: "Machine review."
+  }), { code: "MOAT_HUMAN_ACTOR_REQUIRED" });
+});
 
 test("creates an assessment in the authenticated tenant with server-owned identity and initial state", async () => {
   const { service, events } = fixture();

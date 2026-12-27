@@ -181,4 +181,10 @@ test("rejects gaps, duplicate event identifiers and unlinked review records", ()
   assert.throws(() => validateMetricLifecyclePolicyHistory({
     proposal: rawProposal(), review: fixture.review, events: [fixture.events[0]]
   }), { code: "MOAT_LIFECYCLE_HISTORY_TRANSITION_INVALID" });
+  const duplicateIds = fixture.events.map(event => ({ ...event }));
+  duplicateIds[1].eventId = duplicateIds[0].eventId;
+  duplicateIds[1].eventDigest = calculateMetricLifecycleHistoryEventDigest(duplicateIds[1]);
+  assert.throws(() => validateMetricLifecyclePolicyHistory({ ...fixture, events: duplicateIds }), {
+    code: "MOAT_LIFECYCLE_HISTORY_SEQUENCE_INVALID"
+  });
 });

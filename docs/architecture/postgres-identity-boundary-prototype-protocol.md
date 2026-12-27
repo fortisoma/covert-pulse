@@ -267,7 +267,7 @@ This verifies the bounded B3 harness on the exact recorded commit and CI environ
 
 **B3 result: VERIFIED AS A DISPOSABLE MECHANICS EXPERIMENT ONLY.** Prototype B as a whole remains incomplete; no identity topology or production revocation mechanism is selected or approved.
 
-### Prototype B4 — independent-pool and authority-ordering experiments (CI pending)
+### Prototype B4 — independent-pool and authority-ordering experiments
 
 Two additional disposable PostgreSQL 16 experiments have been added:
 
@@ -294,3 +294,14 @@ The corrected multi-pool harness handles Node client-level errors from administr
 The concrete repository inventory confirms that `withTenantTransaction` and its repository methods do not acquire the prototype lock. The next experiment is a negative-control bypass suite: hold the authority lock in one session and attempt protected operations through direct SQL, RLS, SECURITY DEFINER functions, trigger-invoking writes, repository methods and a separate pool that does not acquire the lock. The current implementation is expected to permit paths that do not participate; those tests characterize the bypass and are not security passes.
 
 CI success is build/test evidence, not a security approval. Caller-controlled GUC, tenant-suspension and authority-concurrency findings remain open. No candidate identity topology, lock API, production role topology, cryptographic mechanism, provider, key custody, migration, deployment or customer-data processing is approved.
+
+
+### Authority-lock integration — direct SQL negative control (CI pending)
+
+Added `isolated-identity-authority-bypass-negative-control.mjs` as an explicit negative control. In disposable PostgreSQL 16 it creates a non-owner, `NOBYPASSRLS` runtime role with direct SELECT/UPDATE access to a forced-RLS business table. The RLS policy checks tenant/user GUCs and active membership, matching the current policy pattern.
+
+The revocation session obtains the exclusive transaction-scoped advisory lock and changes membership to inactive without committing. A second session then executes direct SQL as the runtime role, sets the matching GUC context, and updates the RLS-protected business row **without acquiring the shared advisory lock**. Under `READ COMMITTED`, the uncommitted revocation is not visible to that statement, and the direct write is expected to commit while revocation still holds the exclusive lock. The test asserts this ordering, then allows revocation to commit.
+
+This is an intentionally passing vulnerability reproduction, not a security pass. It demonstrates that PostgreSQL advisory locks do not automatically fence table writes and that an RLS policy which checks membership but does not acquire the same authority lock remains outside the ordering protocol. The runtime role is not a table owner, superuser or `BYPASSRLS` role, so the bypass is not dependent on those privileges. The experiment does not yet test every production relation, trigger, function or role grant; it establishes one concrete direct-SQL bypass path that the eventual design must close.
+
+The new negative control is wired into the PostgreSQL CI job. Its result remains **pending until the exact resulting commit completes CI**. No production authorization code, migration, grants or role topology have been changed. The next experiment must make the authority fence unavoidable rather than relying on repository convention or voluntary advisory-lock participation.

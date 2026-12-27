@@ -51,7 +51,6 @@ export function validateSourcePopulationCoverage({
   text(manifest.selectionVersion, "manifest.selectionVersion", 100);
   timestamp(manifest.extractedAt, "manifest.extractedAt");
   const expectedRecordCount = nonNegativeInteger(manifest.expectedRecordCount, "manifest.expectedRecordCount", 1);
-  if (expectedRecordCount !== facts.length) fail("METRIC_COVERAGE_COUNT_MISMATCH", "The manifest record count does not match the returned fact population.", 403);
   const pagination = manifest.pagination;
   if (!pagination || pagination.complete !== true) fail("METRIC_COVERAGE_INCOMPLETE", "Source pagination or export completion has not been established.", 409);
   nonNegativeInteger(pagination.pageCount, "manifest.pagination.pageCount", 1);
@@ -70,6 +69,7 @@ export function validateSourcePopulationCoverage({
     if (factById.has(id)) fail("METRIC_COVERAGE_DUPLICATE_RECORD", "The source returned a duplicate record ID.");
     factById.set(id, fact);
   }
+  if (expectedRecordCount !== facts.length) fail("METRIC_COVERAGE_COUNT_MISMATCH", "The manifest record count does not match the returned fact population.", 403);
   const included = manifest.includedRecordIds.map((id, index) => text(id, "manifest.includedRecordIds[" + index + "]", 200));
   const excluded = manifest.excludedRecords.map((item, index) => ({
     recordId: text(item?.recordId, "manifest.excludedRecords[" + index + "].recordId", 200),

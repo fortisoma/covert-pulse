@@ -101,3 +101,18 @@ test("requires exact declared purpose and registered server-side source adapter"
   await assert.rejects(()=>verifier.verify({principal,evidence,purpose:"Unrelated purpose"}),{code:"EVIDENCE_PURPOSE_MISMATCH"});
   await assert.rejects(()=>verifier.verify({principal,evidence,purpose:evidence.permittedPurpose}),{code:"EVIDENCE_SOURCE_NOT_REGISTERED"});
 });
+
+test("does not retrieve source bytes until the governance preflight authorises access",async()=>{
+  const principal=await verifiedPrincipal();
+  let reads=0;
+  const verifier=createGovernedEvidenceVerifier({
+    sourceAdapters:{crm:{readEvidence:async()=>{reads++;return {available:true,tenantId,bytes};}}},
+    governancePolicy:{evaluateEvidence:async({stage})=>stage==="preflight"
+      ? {allowed:false,rightsConfirmed:false,purposeAuthorised:false,retentionEnforceable:false}
+      : {allowed:true,rightsConfirmed:true,purposeAuthorised:true,retentionEnforceable:true,policyVersion:"p",decisionId:"d"}},
+    verifierId:"cp-evidence-verifier",clock:fixedClock
+  });
+  const result=await verifier.verify({principal,evidence,purpose:evidence.permittedPurpose});
+  assert.equal(result.outcome,"rejected");
+  assert.equal(reads,0);
+});

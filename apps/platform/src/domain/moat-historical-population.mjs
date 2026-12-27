@@ -116,7 +116,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
     periodStart: new Date(start).toISOString(), periodEnd: new Date(end).toISOString(),
     sourceRecordCount: records.length,
     includedRecordIds, excludedRecords, postSnapshotChanges,
-    blockingIssues, complete: blockingIssues.length === 0
+    blockingIssues, hasBlockingIssues: blockingIssues.length > 0
   };
   result.populationDigest = createHash("sha256").update(JSON.stringify(result), "utf8").digest("hex");
   return Object.freeze({

@@ -68,7 +68,7 @@ try {
     CREATE ROLE b9_authority_owner NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
     CREATE ROLE b9_authority_operator LOGIN PASSWORD 'b9_ci_authority_operator_only' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
     GRANT USAGE ON SCHEMA b9 TO b9_authority_owner,b9_authority_operator;
-    GRANT SELECT(tenant_id), UPDATE(membership_active,tenant_active) ON b9.tenant_identity TO b9_authority_owner;
+    GRANT SELECT(tenant_id,membership_active,tenant_active), UPDATE(membership_active,tenant_active) ON b9.tenant_identity TO b9_authority_owner;
     CREATE FUNCTION b9.set_authority(p_tenant uuid, p_revoke_membership boolean, p_suspend_tenant boolean)
     RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER
     SET search_path=pg_catalog,b9 SET row_security=on AS $authority$
@@ -110,8 +110,8 @@ try {
   assert.deepEqual(authorityOwner, { rolcanlogin: false, rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false });
   assert.equal((await admin.query("SELECT count(*)::int n FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname='b9_authority_owner')")).rows[0].n, 0);
   assert.notEqual((await admin.query("SELECT pg_get_userbyid(relowner) owner FROM pg_class WHERE oid='b9.tenant_identity'::regclass")).rows[0].owner, "b9_authority_owner");
-  const authorityOwnerGrants = (await admin.query("SELECT has_column_privilege('b9_authority_owner','b9.tenant_identity','tenant_id','SELECT') s, has_column_privilege('b9_authority_owner','b9.tenant_identity','membership_active','UPDATE') m, has_column_privilege('b9_authority_owner','b9.tenant_identity','tenant_active','UPDATE') t, has_table_privilege('b9_authority_owner','b9.tenant_identity','UPDATE') broad")).rows[0];
-  assert.deepEqual(authorityOwnerGrants, { s: true, m: true, t: true, broad: false });
+  const authorityOwnerGrants = (await admin.query("SELECT has_column_privilege('b9_authority_owner','b9.tenant_identity','tenant_id','SELECT') tenant_id_select, has_column_privilege('b9_authority_owner','b9.tenant_identity','membership_active','SELECT') membership_select, has_column_privilege('b9_authority_owner','b9.tenant_identity','tenant_active','SELECT') tenant_select, has_column_privilege('b9_authority_owner','b9.tenant_identity','membership_active','UPDATE') membership_update, has_column_privilege('b9_authority_owner','b9.tenant_identity','tenant_active','UPDATE') tenant_update, has_table_privilege('b9_authority_owner','b9.tenant_identity','SELECT') broad_select, has_table_privilege('b9_authority_owner','b9.tenant_identity','UPDATE') broad_update")).rows[0];
+  assert.deepEqual(authorityOwnerGrants, { tenant_id_select: true, membership_select: true, tenant_select: true, membership_update: true, tenant_update: true, broad_select: false, broad_update: false });
   for (const role of ["b9_api_owner","b9_tenant_a","b9_tenant_b","b9_authority_operator"]) {
     const grants = (await admin.query("SELECT has_column_privilege($1,'b9.tenant_identity','membership_active','UPDATE') m, has_column_privilege($1,'b9.tenant_identity','tenant_active','UPDATE') t, has_function_privilege($1,'b9.set_authority(uuid,boolean,boolean)','EXECUTE') execute", [role])).rows[0];
     assert.deepEqual(grants, { m: false, t: false, execute: role === "b9_authority_operator" }, role + " authority grants mismatch");

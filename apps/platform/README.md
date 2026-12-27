@@ -108,3 +108,11 @@ The architecture, validation contracts and repository-agnostic domain service ar
 ### PostgreSQL lifecycle primary topology boundary
 
 The uncertain-commit lifecycle ledger blueprint is complemented by `docs/architecture/moat-lifecycle-primary-topology-fencing-contract.md` and `docs/architecture/postgres-primary-topology-evidence-envelope.md`. The provider-neutral topology evidence validator enforces exact envelope shape, decision-nonce and cluster/database/instance binding, epoch formats, proof-digest formats, and freshness. It is a schema validator only: it does not authenticate provider or witness proofs, establish quorum, prove fencing, persist epochs/nonces, or make receipt absence authoritative. No provider adapter or lifecycle resolver integration is configured. The current `postgres-primary-read.mjs` primitive remains insufficient on its own to authorise an absent-receipt retry.
+
+## Tenant identity and database security boundary
+
+The current transaction-local `app.tenant_id` and `app.user_id` settings are caller-settable by a client holding the shared runtime database credential. They are useful for defence-in-depth against ordinary query mistakes, but they are not an authenticated identity proof against arbitrary SQL under that credential.
+
+See [Tenant Identity Provenance — Architecture Evaluation](../../docs/architecture/tenant-identity-provenance-architecture-evaluation.md) for the unapproved comparison of database identities, signed server context, restricted database APIs and database-per-tenant isolation. No option has been selected or authorised for implementation.
+
+The PostgreSQL 16 CI diagnostic deliberately reproduces suspended-tenant read/write access and valid tenant-context substitution read/write access in a disposable database, then rolls back. Its success is reproduction evidence only, not a security pass. Customer-data processing remains blocked until a reviewed identity architecture, unavoidable suspension enforcement, authority-change concurrency proof and the full adversarial acceptance matrix are implemented and verified.

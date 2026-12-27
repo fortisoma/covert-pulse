@@ -18,6 +18,8 @@ GRANT SELECT, INSERT, UPDATE ON follow_up_tasks TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON enquiry_activities TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE ON quotes TO covert_pulse_test_runtime;
+GRANT SELECT, INSERT, UPDATE ON invoices TO covert_pulse_test_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON invoice_payments TO covert_pulse_test_runtime;
 
 INSERT INTO tenants (id, name) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Tenant A'),
@@ -47,6 +49,26 @@ VALUES
    'aaaaaaaa-0000-4000-8000-000000000001','A-Q-001','Office cleaning',12500,'11111111-1111-4111-8111-111111111111'),
   ('bbbbbbbb-0000-4000-8000-000000000010','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
    'bbbbbbbb-0000-4000-8000-000000000001','B-Q-001','Office cleaning',25000,'22222222-2222-4222-8222-222222222222');
+
+INSERT INTO invoices
+  (id,tenant_id,enquiry_id,quote_id,reference,description,amount_minor,status,issued_at,created_by)
+VALUES
+  ('aaaaaaaa-0000-4000-8000-000000000020','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+   'aaaaaaaa-0000-4000-8000-000000000001','aaaaaaaa-0000-4000-8000-000000000010',
+   'A-INV-001','Office cleaning',12500,'issued','2026-12-27T12:00:00Z','11111111-1111-4111-8111-111111111111'),
+  ('bbbbbbbb-0000-4000-8000-000000000020','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+   'bbbbbbbb-0000-4000-8000-000000000001','bbbbbbbb-0000-4000-8000-000000000010',
+   'B-INV-001','Office cleaning',25000,'issued','2026-12-27T12:00:00Z','22222222-2222-4222-8222-222222222222');
+
+INSERT INTO invoice_payments
+  (id,tenant_id,invoice_id,entry_type,amount_minor,reference,recorded_by,received_at)
+VALUES
+  ('aaaaaaaa-0000-4000-8000-000000000030','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+   'aaaaaaaa-0000-4000-8000-000000000020','receipt',5000,'BANK-A-001',
+   '11111111-1111-4111-8111-111111111111','2026-12-27T13:00:00Z'),
+  ('bbbbbbbb-0000-4000-8000-000000000030','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+   'bbbbbbbb-0000-4000-8000-000000000020','receipt',10000,'BANK-B-001',
+   '22222222-2222-4222-8222-222222222222','2026-12-27T13:00:00Z');
 
 INSERT INTO follow_up_tasks
   (id, tenant_id, enquiry_id, title, assigned_to_user_id, due_at, created_by)
@@ -162,6 +184,12 @@ BEGIN
   IF (SELECT count(*) FROM quotes) <> 1 THEN
     RAISE EXCEPTION 'tenant A expected 1 quotation';
   END IF;
+  IF (SELECT count(*) FROM invoices) <> 1 THEN
+    RAISE EXCEPTION 'tenant A expected 1 invoice';
+  END IF;
+  IF (SELECT count(*) FROM invoice_payments) <> 1 THEN
+    RAISE EXCEPTION 'tenant A expected 1 payment ledger entry';
+  END IF;
   IF (SELECT count(*) FROM enquiry_activities) <> 1 THEN
     RAISE EXCEPTION 'tenant A expected 1 enquiry activity';
   END IF;
@@ -229,6 +257,17 @@ BEGIN
   END;
 
   BEGIN
+    INSERT INTO invoice_payments
+      (tenant_id, invoice_id, entry_type, amount_minor, recorded_by, received_at)
+    VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'aaaaaaaa-0000-4000-8000-000000000020','receipt',100,
+      '22222222-2222-4222-8222-222222222222','2026-12-27T14:00:00Z');
+    RAISE EXCEPTION 'payment insert with spoofed recorder unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
     INSERT INTO enquiries (tenant_id, contact_name, email, created_by)
     VALUES (
       'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -261,6 +300,13 @@ SELECT set_config('app.tenant_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true)
 SELECT set_config('app.user_id', '11111111-1111-4111-8111-111111111111', true);
 DO $$
 BEGIN
+  BEGIN
+    UPDATE invoice_payments SET amount_minor = 1
+    WHERE id = 'aaaaaaaa-0000-4000-8000-000000000030';
+    RAISE EXCEPTION 'payment ledger update unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
   BEGIN
     UPDATE audit_events SET action = 'tampered' WHERE action = 'test.created';
     RAISE EXCEPTION 'audit update unexpectedly succeeded';
@@ -304,6 +350,9 @@ BEGIN
   IF EXISTS (SELECT 1 FROM quotes) THEN
     RAISE EXCEPTION 'mismatched tenant/user context exposed quotations';
   END IF;
+  IF EXISTS (SELECT 1 FROM invoices) OR EXISTS (SELECT 1 FROM invoice_payments) THEN
+    RAISE EXCEPTION 'mismatched tenant/user context exposed commercial records';
+  END IF;
 END
 $$;
 ROLLBACK;
@@ -337,6 +386,9 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM quotes) THEN
     RAISE EXCEPTION 'quotations visible without tenant context';
+  END IF;
+  IF EXISTS (SELECT 1 FROM invoices) OR EXISTS (SELECT 1 FROM invoice_payments) THEN
+    RAISE EXCEPTION 'commercial records visible without tenant context';
   END IF;
 END
 $$;
@@ -373,6 +425,9 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM quotes) THEN
     RAISE EXCEPTION 'revoked member can still read quotations';
+  END IF;
+  IF EXISTS (SELECT 1 FROM invoices) OR EXISTS (SELECT 1 FROM invoice_payments) THEN
+    RAISE EXCEPTION 'revoked member can still read commercial records';
   END IF;
 END
 $$;

@@ -232,11 +232,14 @@ test("waits for an accidentally unawaited callback query before committing", asy
 test("propagates a failed unawaited query that settles before the callback returns", async () => {
   const fixture = fakePool();
   const originalConnect = fixture.pool.connect;
+  let querySettled = false;
   fixture.pool.connect = async () => {
     const client = await originalConnect();
     const originalQuery = client.query.bind(client);
     client.query = async (sql, parameters = []) => {
       if (sql.trim() === "SELECT 1") {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        querySettled = true;
         const error = new Error("primary read connection failed");
         error.code = "ECONNRESET";
         throw error;
@@ -251,8 +254,10 @@ test("propagates a failed unawaited query that settles before the callback retur
   });
 
   await assert.rejects(
-    boundary.withVerifiedPrimaryRead(reader => {
+    boundary.withVerifiedPrimaryRead(async reader => {
       void reader.query("SELECT 1");
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(querySettled, true, "the unawaited query must reject before the callback returns");
     }),
     error => error.code === "ECONNRESET"
   );

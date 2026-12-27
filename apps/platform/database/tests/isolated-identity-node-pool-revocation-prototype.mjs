@@ -34,6 +34,8 @@ let roleCreated = false;
 let schemaCreated = false;
 const clients = [];
 const pendingQueries = [];
+const idlePoolErrors = [];
+app.on("error", error => idlePoolErrors.push(error));
 
 async function cleanup() {
   for (const client of clients) {
@@ -67,33 +69,37 @@ try {
   );
   await admin.query(`GRANT SELECT, UPDATE ON "${schema}".records TO "${role}"`);
 
-  // Acquire both actual node-postgres pool connections and keep their
-  // transactions open while long-running statements occupy each backend.
-  for (let i = 0; i < 2; i += 1) {
-    const client = await app.connect();
-    clients.push(client);
-    await client.query("BEGIN");
-    await client.query(
-      `UPDATE "${schema}".records SET value = $1 WHERE id = $2`,
-      [`uncommitted-${i + 1}`, i + 1]
-    );
-    pendingQueries.push(client.query("SELECT pg_sleep(60)"));
-  }
+  // One checked-out client has an in-flight transaction; a second client
+  // is returned idle to the pool. Revocation must abort active work and make
+  // the pool discard the dead idle socket rather than handing it out again.
+  const activeClient = await app.connect();
+  clients.push(activeClient);
+  await activeClient.query("BEGIN");
+  await activeClient.query(
+    `UPDATE "${schema}".records SET value = 'uncommitted-active' WHERE id = 1`
+  );
+  pendingQueries.push(activeClient.query("SELECT pg_sleep(60)"));
 
-  let backendPids = [];
+  const idleClient = await app.connect();
+  await idleClient.query("SELECT 1");
+  idleClient.release();
+
+  let backendRows = [];
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const result = await admin.query(
-      `SELECT pid FROM pg_stat_activity
+      `SELECT pid, state, query FROM pg_stat_activity
        WHERE usename = $1 AND application_name = $2
-         AND state = 'active' AND query LIKE '%pg_sleep(60)%'
        ORDER BY pid`,
       [role, appName]
     );
-    backendPids = result.rows.map(row => row.pid);
-    if (backendPids.length === 2) break;
+    backendRows = result.rows;
+    if (backendRows.length === 2 &&
+        backendRows.some(row => row.state === "active" && row.query.includes("pg_sleep(60)")) &&
+        backendRows.some(row => row.state === "idle")) break;
     await delay(100);
   }
-  assert.equal(backendPids.length, 2, "both pooled PostgreSQL backends must be observable");
+  assert.equal(backendRows.length, 2, "the active and idle pooled PostgreSQL backends must both be observable");
+  assert.ok(backendRows.some(row => row.state === "idle"), "one pool connection must be idle before revocation");
 
   // Fence future pool dials, then terminate the two already-established
   // backends. The administrator is deliberately privileged only in this
@@ -105,15 +111,21 @@ try {
      WHERE usename = $1 AND application_name = $2 AND pid <> pg_backend_pid()`,
     [role, appName]
   );
-  assert.equal(termination.rows.length, 2, "the two pool backends must be enumerated");
+  assert.equal(termination.rows.length, 2, "the active and idle pool backends must be enumerated");
   assert.ok(termination.rows.every(row => row.terminated === true), "both pool backends must accept termination");
 
   const settled = await Promise.allSettled(pendingQueries);
-  assert.ok(settled.every(item => item.status === "rejected"), "both checked-out pool queries must fail after backend termination");
+  assert.ok(settled.every(item => item.status === "rejected"), "the checked-out pool query must fail after backend termination");
 
-  // Destroy dead checked-out clients so the pool cannot hand them out again.
+  // The checked-out client is destroyed explicitly. node-postgres must evict
+  // the idle connection itself when it receives the backend termination error.
   for (const client of clients) client.release(true);
   clients.length = 0;
+  for (let attempt = 0; attempt < 50 && app.totalCount !== 0; attempt += 1) {
+    await delay(100);
+  }
+  assert.equal(app.totalCount, 0, "the pool must evict both terminated connections");
+  assert.ok(idlePoolErrors.length >= 1, "the pool must surface and discard its terminated idle client");
 
   await assert.rejects(
     app.query("SELECT 1"),
@@ -133,8 +145,8 @@ try {
     { id: 2, value: "original-b" }
   ], "all uncommitted pool transactions must have rolled back");
 
-  console.log("DISPOSABLE NODE-POSTGRES POOL REVOCATION PROTOTYPE PASSED: two real pool connections were terminated, checked-out work failed, dead clients were discarded, pool reconnection was denied, and uncommitted writes rolled back.");
-  console.log("LIMITATION: this covers node-postgres Pool with two checked-out direct connections in one database. It does not prove third-party pooler behaviour, transaction pooling, multi-process fleet completeness, connection-creation races, or production least-privilege revocation authority.");
+  console.log("DISPOSABLE NODE-POSTGRES POOL REVOCATION PROTOTYPE PASSED: one checked-out active connection and one idle pool connection were terminated, active work failed, the idle socket was evicted, pool reconnection was denied, and the in-flight write rolled back.");
+  console.log("LIMITATION: this covers node-postgres Pool with one active and one idle direct connection in one database. It does not prove third-party pooler behaviour, transaction pooling, multi-process fleet completeness, connection-creation races, or production least-privilege revocation authority.");
 } finally {
   await cleanup();
 }

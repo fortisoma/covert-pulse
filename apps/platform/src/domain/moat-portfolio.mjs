@@ -261,12 +261,14 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           decidedAt: pending.reviewedAt ?? now
         });
         if (pending.status !== "pending_review") {
-          const sameDecision = pending.reviewDecisionId === stableDecisionId &&
-            pending.reviewedBy === principal.userId &&
+          if (pending.reviewDecisionId !== stableDecisionId) {
+            throw new DomainError("REVIEW_ALREADY_DECIDED", "This maturity proposal has already been decided.", 409);
+          }
+          const sameDecision = pending.reviewedBy === principal.userId &&
             pending.reviewDecision === reviewed.decision &&
             pending.reviewRationale === reviewed.rationale &&
             JSON.stringify(pending.reviewEvidence ?? []) === JSON.stringify(reviewed.evidence);
-          if (!sameDecision) throw new DomainError("IDEMPOTENCY_KEY_REUSE", "The decision identifier was already used for a different or completed decision.", 409);
+          if (!sameDecision) throw new DomainError("IDEMPOTENCY_KEY_REUSE", "The decision identifier was reused with different decision content.", 409);
           const existingAssessment = await tx.getMoatAssessment(pending.assessmentId);
           if (!existingAssessment) throw new DomainError("NOT_FOUND", "Moat assessment not found.", 404);
           return snapshot({ proposal: pending, assessment: existingAssessment });
@@ -332,12 +334,14 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           decidedAt: record.reviewedAt ?? now
         });
         if (record.status !== "pending_review") {
-          const sameDecision = record.reviewDecisionId === stableDecisionId &&
-            record.reviewedBy === principal.userId &&
+          if (record.reviewDecisionId !== stableDecisionId) {
+            throw new DomainError("REVIEW_ALREADY_DECIDED", "This no-opportunity rationale has already been decided.", 409);
+          }
+          const sameDecision = record.reviewedBy === principal.userId &&
             record.reviewDecision === reviewed.decision &&
             record.reviewRationale === reviewed.rationale &&
             JSON.stringify(record.reviewEvidence ?? []) === JSON.stringify(reviewed.evidence);
-          if (!sameDecision) throw new DomainError("IDEMPOTENCY_KEY_REUSE", "The decision identifier was already used for a different or completed decision.", 409);
+          if (!sameDecision) throw new DomainError("IDEMPOTENCY_KEY_REUSE", "The decision identifier was reused with different decision content.", 409);
           return snapshot(record);
         }
         const updated = await tx.updateMoatAssessment(id, record.version, {

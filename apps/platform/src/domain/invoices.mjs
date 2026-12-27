@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { DomainError } from "./enquiries.mjs";
 
 const READ = new Set(["tenant_owner", "administrator", "manager", "team_member", "read_only"]);
@@ -30,6 +31,17 @@ function date(value, field) {
   return new Date(value).toISOString();
 }
 const snapshot = value => Object.freeze({ ...value });
+function paymentKey(value) {
+  return requiredText(value, "idempotencyKey", 128);
+}
+function paymentRequestHash(value) {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+function paymentReplay(claim, requestHash, invoiceId, entryType) {
+  if (!claim || claim.requestHash !== requestHash || claim.invoiceId !== invoiceId || claim.entryType !== entryType) {
+    throw new DomainError("IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different payment request.", 409);
+  }
+}
 
 export function createInvoiceService({ repository, clock = () => new Date(), idFactory } = {}) {
   if (typeof repository?.withTenantTransaction !== "function" || typeof idFactory !== "function") {

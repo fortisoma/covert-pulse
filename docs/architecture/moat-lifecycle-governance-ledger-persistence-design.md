@@ -197,3 +197,10 @@ This proposal does not authorise:
 Implementation remains blocked pending approval of the relevant session-security decisions (including independent control plane, key custody, restore epoch, authority model, persistence/step-up transaction and retention), privacy/data-governance review, database threat review and an explicit implementation decision. Source-specific golden fixtures and metric-level policy review remain independent M1 blockers.
 
 **Current status:** Design proposal only. The pure-domain validators are implemented and CI-tested; durable governance, trusted authority, policy activation and operational use are not implemented or verified.
+
+
+## 10. Implemented command-envelope validation boundary
+
+A pure-domain command contract now exists at `apps/platform/src/domain/moat-lifecycle-command.mjs`. It creates a deterministic request digest bound to tenant, command type, actor, versioned canonical payload and opaque idempotency key. It resolves an existing receipt as absent, exact replay or key-reuse conflict, and classifies uncertain commit outcomes so an unresolved result is never retried with a new key. Canonical payload handling normalises Unicode, rejects unsupported values and bounds payload size/depth.
+
+This is a validation contract only. It does not authenticate the actor, establish command authority, read a database, persist receipts, enforce uniqueness or perform commit recovery. A caller must obtain receipt state from the authoritative primary and implement the transactional guarantees in sections 3–5. The module's in-memory outputs are not evidence of durable idempotency or exactly-once execution.

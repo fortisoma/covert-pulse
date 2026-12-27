@@ -112,3 +112,9 @@ This is not durable append-only storage, authenticated actor authority, concurre
 A provider-neutral persistence design proposal now exists at [Metric Lifecycle Governance Ledger Persistence Design](./moat-lifecycle-governance-ledger-persistence-design.md). It defines the logical proposal/event/command-receipt model, tenant-scoped database authority, append-only write boundary, transactional sequence allocation, idempotent command recovery, independent authority checks, hash-chain witness checkpoints, restore epochs and privacy-aware retention.
 
 This is not an implemented database schema or persistence adapter. There are no lifecycle ledger migrations, RLS policies, transactional writers, trusted reviewer/revoker capabilities, independent witness integration or restore controls. The design remains proposed pending explicit session-security, privacy, database-threat and implementation approvals. M1 remains **NOT ACCEPTED AS COMPLETE**; M2 remains blocked.
+
+## 12. Lifecycle command idempotency validation
+
+The pure-domain module `apps/platform/src/domain/moat-lifecycle-command.mjs` now validates a versioned canonical command envelope and classifies receipt states as absent, exact replay or idempotency conflict. It models uncertain commit recovery without permitting a new idempotency key when the outcome is unresolved. Regression tests cover tenant/actor/payload binding, canonicalisation, invalid inputs, replay, conflict and authoritative versus non-authoritative absence.
+
+This is not durable idempotency, transactional write recovery or exactly-once execution. No database receipt store, atomic event/receipt writer, trusted actor authentication or command-authority enforcement exists. These remain M2 implementation gates; M1 remains **NOT ACCEPTED AS COMPLETE**.

@@ -23,10 +23,20 @@ function text(value, field, max = 200) {
 }
 
 function timestamp(value, field) {
-  if (typeof value !== "string" ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
-      !Number.isFinite(Date.parse(value))) {
+  const match = typeof value === "string"
+    ? value.match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$/)
+    : null;
+  if (!match) {
     fail("MOAT_LIFECYCLE_HISTORY_INVALID", field + " must be a valid ISO 8601 timestamp with millisecond-or-coarser precision.");
+  }
+  const [, year, month, day, hour, minute, second, offset] = match;
+  const calendar = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (calendar.getUTCFullYear() !== Number(year) || calendar.getUTCMonth() !== Number(month) - 1 ||
+      calendar.getUTCDate() !== Number(day) || Number(hour) > 23 || Number(minute) > 59 ||
+      Number(second) > 59 || (offset !== "Z" &&
+        (Number(offset.slice(1, 3)) > 23 || Number(offset.slice(4, 6)) > 59)) ||
+      !Number.isFinite(Date.parse(value))) {
+    fail("MOAT_LIFECYCLE_HISTORY_INVALID", field + " contains an invalid calendar date, clock time or UTC offset.");
   }
   return new Date(value).toISOString();
 }

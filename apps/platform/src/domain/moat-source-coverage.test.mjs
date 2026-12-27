@@ -8,8 +8,8 @@ const scope = {
   periodEnd: "2026-12-27T00:00:00.000Z"
 };
 const facts = [
-  { recordId: "record-1", eligible: true, numerator: true },
-  { recordId: "record-2", eligible: false, numerator: false }
+  { recordId: "record-1", eligible: true, numerator: true, evidenceRef: "evidence://crm/export" },
+  { recordId: "record-2", eligible: false, numerator: false, evidenceRef: "evidence://crm/export" }
 ];
 const manifest = {
   ...scope, snapshotId: "export-2026-12-27", selectionVersion: "selection-1.0.0",

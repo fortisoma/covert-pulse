@@ -1,4 +1,4 @@
-import { createPublicKey, verify as verifySignature } from "node:crypto";
+import { createHash, createPublicKey, verify as verifySignature } from "node:crypto";
 import { DomainError } from "../domain/enquiries.mjs";
 import { isVerifiedTenantPrincipal } from "./tenant-principal.mjs";
 

@@ -148,3 +148,26 @@ test("rejects golden fixture provenance without an explicit timezone", () => {
     fixtures: [{ fixtureId: "ambiguous-capture-time", sourceSystem: "crm", provenance: { ...fixtureProvenance("ambiguous"), capturedAt: "2026-12-03T10:00:00" }, sourceRecords, periodStart, periodEnd, adapterResult: { includedRecordIds: expected.includedRecordIds, excludedRecords: expected.excludedRecords } }]
   }), { code: "SOURCE_SELECTION_INPUT_INVALID" });
 });
+
+test("requires reporting-period boundary offsets to match the contract IANA timezone across DST", () => {
+  const summerRecords = [{
+    id: "summer-lead", createdAt: "2026-07-01T12:00:00+01:00",
+    status: "new", deletedAt: null, mergedInto: null
+  }];
+  const validSummer = evaluateSourceSelection({
+    contract, records: summerRecords,
+    periodStart: "2026-07-01T00:00:00+01:00",
+    periodEnd: "2026-07-02T00:00:00+01:00"
+  });
+  assert.deepEqual(validSummer.includedRecordIds, ["summer-lead"]);
+  assert.throws(() => evaluateSourceSelection({
+    contract, records: summerRecords,
+    periodStart: "2026-07-01T00:00:00Z",
+    periodEnd: "2026-07-02T00:00:00Z"
+  }), { code: "SOURCE_SELECTION_PERIOD_TIMEZONE_MISMATCH" });
+  assert.throws(() => evaluateSourceSelection({
+    contract, records: sourceRecords,
+    periodStart: "2026-12-01T00:00:00+01:00",
+    periodEnd: "2026-12-02T00:00:00+01:00"
+  }), { code: "SOURCE_SELECTION_PERIOD_TIMEZONE_MISMATCH" });
+});

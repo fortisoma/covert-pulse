@@ -233,11 +233,19 @@ export function resolveMetricLifecycleCommitOutcome({ receiptResolution, primary
       !["replay", "conflict", "absent"].includes(receiptResolution.outcome)) {
     fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "A valid command receipt resolution is required.");
   }
+  if (typeof primaryReadAuthoritative !== "boolean") {
+    fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "Primary-read authority must be explicit.");
+  }
+  exactKeys(
+    receiptResolution,
+    receiptResolution.outcome === "replay" ? ["outcome", "result"] : ["outcome"],
+    "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID",
+    "receipt resolution"
+  );
   if (receiptResolution.outcome === "replay") {
     const result = receiptResolution.result;
-    if (!result || typeof result !== "object") {
-      fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "A committed replay must include its original result.");
-    }
+    exactKeys(result, ["eventId", "sequence", "recordedAt"],
+      "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "replay result");
     const eventId = requiredText(result.eventId, "result.eventId", 1, 128);
     const sequence = result.sequence;
     if (!Number.isSafeInteger(sequence) || sequence < 1) {
@@ -251,9 +259,6 @@ export function resolveMetricLifecycleCommitOutcome({ receiptResolution, primary
   }
   if (receiptResolution.outcome === "conflict") {
     return Object.freeze({ outcome: "idempotency_conflict" });
-  }
-  if (typeof primaryReadAuthoritative !== "boolean") {
-    fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "Primary-read authority must be explicit.");
   }
   if (primaryReadAuthoritative === true) {
     return Object.freeze({ outcome: "retry_same_key" });

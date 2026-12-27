@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import { Pool } from "pg";
+
+const env = process.env;
+for (const key of ["PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE"]) {
+  if (!env[key]) throw new Error("Missing disposable PostgreSQL setting: " + key);
+}
+const config = { host: env.PGHOST, database: env.PGDATABASE };
+const admin = new Pool({ ...config, user: env.PGUSER, password: env.PGPASSWORD });
+const a = new Pool({ ...config, user: "b9_tenant_a", password: "b9_ci_tenant_a_only" });
+const b = new Pool({ ...config, user: "b9_tenant_b", password: "b9_ci_tenant_b_only" });
+const clients = [];
+const tenantA = "b9b90000-0000-4000-8000-000000000001";
+const tenantB = "b9b90000-0000-4000-8000-000000000002";
+const rowA = "b9b90000-0000-4000-8000-000000000011";
+const rowB = "b9b90000-0000-4000-8000-000000000012";
+const lockClass = 918273;
+const lockObject = 1;
+async function waitForLock(pid) {
+  for (let i = 0; i < 200; i++) {
+    const r = await admin.query("SELECT wait_event_type, wait_event FROM pg_stat_activity WHERE pid=$1", [pid]);
+    if (r.rows[0]?.wait_event_type === "Lock" && r.rows[0]?.wait_event === "advisory") return;
+    await delay(25);
+  }
+  throw new Error("Expected advisory lock wait for backend " + pid);
+}
+async function pid(c) { return (await c.query("SELECT pg_backend_pid() pid")).rows[0].pid; }
+async function client(pool) { const c = await pool.connect(); clients.push(c); return c; }
+async function reset() {
+  await admin.query("UPDATE b9.tenant_identity SET membership_active=true, tenant_active=true");
+  await admin.query("UPDATE b9.enquiries SET payload=CASE WHEN tenant_id=$1 THEN 'tenant-a-record' ELSE 'tenant-b-record' END", [tenantA]);
+}
+async function authority(c, column) {
+  assert.ok(["membership_active", "tenant_active"].includes(column));
+  await c.query("SELECT pg_advisory_xact_lock($1,$2)", [lockClass, lockObject]);
+  await c.query("UPDATE b9.tenant_identity SET " + column + "=false WHERE tenant_id=$1", [tenantA]);
+}
+async function value(id) { return (await admin.query("SELECT payload FROM b9.enquiries WHERE id=$1", [id])).rows[0].payload; }
+try {
+  execFileSync("psql", ["-v", "ON_ERROR_STOP=1", "-X", "-f", "apps/platform/database/tests/authenticated-login-api-b9-setup.sql"], { stdio: "inherit" });
+  await admin.query("ALTER TABLE b9.tenant_identity ADD COLUMN membership_active boolean NOT NULL DEFAULT true, ADD COLUMN tenant_active boolean NOT NULL DEFAULT true");
+  await admin.query("GRANT UPDATE(payload) ON b9.enquiries TO b9_api_owner");
+  await admin.query(`CREATE FUNCTION b9.mutate(p_id uuid, p_value text) RETURNS boolean
+    LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+    SET search_path=pg_catalog,b9 SET row_security=on AS $fn$
+    DECLARE t uuid; allowed boolean; n integer;
+    BEGIN
+      IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'B10_UNSUPPORTED_ISOLATION' USING ERRCODE='25001';
+      END IF;
+      SELECT tenant_id INTO STRICT t FROM b9.tenant_identity WHERE login_role=session_user;
+      PERFORM pg_advisory_xact_lock_shared(918273,1);
+      SELECT membership_active AND tenant_active INTO STRICT allowed FROM b9.tenant_identity WHERE login_role=session_user;
+      IF NOT allowed THEN RAISE EXCEPTION 'B10_AUTHORITY_DENIED' USING ERRCODE='42501'; END IF;
+      UPDATE b9.enquiries SET payload=p_value WHERE id=p_id AND tenant_id=t;
+      GET DIAGNOSTICS n=ROW_COUNT;
+      RETURN n=1;
+    END $fn$;
+    ALTER FUNCTION b9.mutate(uuid,text) OWNER TO b9_api_owner;
+    REVOKE ALL ON FUNCTION b9.mutate(uuid,text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION b9.mutate(uuid,text) TO b9_tenant_a,b9_tenant_b;`);
+  await a.query("SELECT set_config('app.tenant_id',$1,false), set_config('app.user_id','forged',false)", [tenantB]);
+  assert.equal((await a.query("SELECT b9.mutate($1,'foreign') ok", [rowB])).rows[0].ok, false);
+  assert.equal(await value(rowB), "tenant-b-record");
+  assert.equal((await b.query("SELECT b9.mutate($1,'own-b') ok", [rowB])).rows[0].ok, true);
+  for (const sql of ["SELECT * FROM b9.enquiries", "UPDATE b9.enquiries SET payload='x'", "INSERT INTO b9.enquiries VALUES ('b9b90000-0000-4000-8000-000000000099',$1,'x')", "DELETE FROM b9.enquiries", "TRUNCATE b9.enquiries", "SELECT * FROM b9.tenant_identity", "SELECT b9.current_tenant_id()"]) {
+    await assert.rejects(a.query(sql, sql.includes("$1") ? [tenantA] : []), e => e.code === "42501");
+  }
+  await assert.rejects(a.query("SET ROLE b9_tenant_b"), e => e.code === "42501");
+  for (const column of ["membership_active", "tenant_active"]) {
+    await reset();
+    const writer = await client(a), revoker = await client(admin);
+    await writer.query("BEGIN");
+    assert.equal((await writer.query("SELECT b9.mutate($1,'before') ok", [rowA])).rows[0].ok, true);
+    await revoker.query("BEGIN");
+    const revoke = authority(revoker, column);
+    await waitForLock(await pid(revoker));
+    assert.equal((await admin.query("SELECT " + column + " active FROM b9.tenant_identity WHERE tenant_id=$1", [tenantA])).rows[0].active, true);
+    await writer.query("COMMIT");
+    await revoke;
+    await revoker.query("COMMIT");
+    assert.equal(await value(rowA), "before");
+    await assert.rejects(a.query("SELECT b9.mutate($1,'after')", [rowA]), e => e.code === "42501");
+
+    await reset();
+    const first = await client(admin), second = await client(a);
+    await first.query("BEGIN");
+    await authority(first, column);
+    await second.query("BEGIN");
+    const blocked = second.query("SELECT b9.mutate($1,'forbidden')", [rowA]);
+    await waitForLock(await pid(second));
+    await first.query("COMMIT");
+    await assert.rejects(blocked, e => e.code === "42501");
+    await second.query("ROLLBACK");
+    assert.equal(await value(rowA), "tenant-a-record");
+    console.log("B10 PASS: both authority orderings for", column);
+  }
+  await reset();
+  for (const isolation of ["REPEATABLE READ", "SERIALIZABLE"]) {
+    const c = await client(a);
+    await c.query("BEGIN ISOLATION LEVEL " + isolation);
+    await c.query("SELECT 1 FROM b9.tenant_identity LIMIT 1").catch(() => {});
+    await assert.rejects(c.query("SELECT b9.mutate($1,'stale')", [rowA]), e => e.code === "25001");
+    await c.query("ROLLBACK");
+  }
+  const rollback = await client(a);
+  await rollback.query("BEGIN");
+  await rollback.query("SELECT b9.mutate($1,'rolled-back')", [rowA]);
+  await rollback.query("ROLLBACK");
+  assert.equal(await value(rowA), "tenant-a-record");
+  const held = await client(admin), timed = await client(a);
+  await held.query("BEGIN");
+  await held.query("SELECT pg_advisory_xact_lock($1,$2)", [lockClass,lockObject]);
+  await timed.query("BEGIN");
+  await timed.query("SET LOCAL lock_timeout='200ms'");
+  await assert.rejects(timed.query("SELECT b9.mutate($1,'timeout')", [rowA]), e => e.code === "55P03");
+  await timed.query("ROLLBACK");
+  await held.query("ROLLBACK");
+  assert.equal(await value(rowA), "tenant-a-record");
+  console.log("B10 PASS: authenticated mutation, authority ordering, isolation rejection, rollback and timeout");
+} finally {
+  for (const c of clients) { try { await c.query("ROLLBACK"); } catch {} c.release(); }
+  await a.end(); await b.end();
+  try {
+    await admin.query("DROP SCHEMA IF EXISTS b9 CASCADE; DROP ROLE IF EXISTS b9_tenant_a; DROP ROLE IF EXISTS b9_tenant_b; DROP ROLE IF EXISTS b9_api_owner");
+  } finally { await admin.end(); }
+}

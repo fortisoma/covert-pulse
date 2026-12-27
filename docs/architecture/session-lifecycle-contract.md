@@ -13,7 +13,7 @@ The existing request boundary accepts an opaque session cookie and delegates ver
 
 A valid identity session is not tenant authority. Every request still requires active membership for the selected tenant, and the database repository independently rechecks membership and role inside tenant transactions.
 
-The request-boundary resolver must also re-check the verifier-returned effective expiry after the membership lookup and immediately before returning a trusted principal. This prevents a slow membership query from carrying a session past its expiry into the protected route. The expiry boundary is exclusive: `expiresAt <= trustedNow` is expired. A clock failure or invalid clock reading at either check fails closed as an authentication-service availability error.
+The request-boundary resolver must also re-check the verifier-returned effective expiry after the membership lookup and immediately before returning a trusted principal. This prevents a slow membership query from carrying a session past its expiry into the protected route. The expiry boundary is exclusive: `expiresAt <= trustedNow` is expired. A clock failure or invalid clock reading at either check fails closed as an authentication-service availability error. The second trusted-time reading must not be earlier than the first; a backwards clock movement during principal resolution is treated as unavailable rather than allowing time validity to be extended.
 
 ## 2. Security invariants
 

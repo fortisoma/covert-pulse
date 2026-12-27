@@ -80,6 +80,29 @@ test("rejects expired, incomplete or malformed verified claims", async () => {
   }
 });
 
+test("rejects a session that expires while the membership lookup is in progress", async () => {
+  let clockReads = 0;
+  let membershipLookups = 0;
+  const resolver = createTenantPrincipalResolver({
+    sessionVerifier: { async verify() { return { ...claims, expiresAt: 1_500 }; } },
+    membershipDirectory: { async resolveActiveMembership() {
+      membershipLookups += 1;
+      return membership;
+    } },
+    clock() {
+      clockReads += 1;
+      return clockReads === 1 ? 1_000 : 1_500;
+    }
+  });
+
+  await assert.rejects(
+    resolver.resolve({ sessionToken: "opaque-session", requestedTenantId: tenantId }),
+    error => error.code === "AUTHENTICATION_REQUIRED" && error.status === 401
+  );
+  assert.equal(clockReads, 2, "expiry must be checked again after membership lookup");
+  assert.equal(membershipLookups, 1);
+});
+
 test("rejects an invalid workspace identifier before verifying a session", async () => {
   const { resolver, calls } = fixture();
   await assert.rejects(

@@ -62,8 +62,9 @@ export function buildSourceExportAttestationPayload({ manifest, scope, attestati
   }
   const pagination = manifest.pagination;
   if (!pagination || typeof pagination.complete !== "boolean" ||
-      !Number.isSafeInteger(pagination.pageCount) || pagination.pageCount < 1) {
-    fail("SOURCE_ATTESTATION_INVALID", "Source pagination claims are required.");
+      !Number.isSafeInteger(pagination.pageCount) || pagination.pageCount < 1 ||
+      typeof pagination.pageChainDigest !== "string" || !/^[a-f0-9]{64}$/i.test(pagination.pageChainDigest)) {
+    fail("SOURCE_ATTESTATION_INVALID", "Complete source pagination claims and a SHA-256 page-chain digest are required.");
   }
   if (!attestation || attestation.algorithm !== "Ed25519") {
     fail("SOURCE_ATTESTATION_INVALID", "Ed25519 attestation metadata is required.");
@@ -95,6 +96,7 @@ export function buildSourceExportAttestationPayload({ manifest, scope, attestati
     selectionContractDigest,
     paginationComplete: pagination.complete,
     pageCount: pagination.pageCount,
+    pageChainDigest: pagination.pageChainDigest.toLowerCase(),
     terminalCursor: pagination.terminalCursor === null ? null : requiredText(pagination.terminalCursor, "manifest.pagination.terminalCursor", 500)
   });
 }

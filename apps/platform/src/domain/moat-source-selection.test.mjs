@@ -25,6 +25,13 @@ const contract = {
 };
 const periodStart = "2026-12-01T00:00:00Z";
 const periodEnd = "2026-12-02T00:00:00Z";
+const fixtureProvenance = fixtureId => ({
+  snapshotId: "snapshot-" + fixtureId,
+  apiVersion: "2026-12",
+  evidenceRef: "evidence://crm/" + fixtureId,
+  queryFingerprint: "a".repeat(64),
+  capturedAt: "2026-12-03T10:00:00Z"
+});
 const sourceRecords = [
   { id: "lead-1", createdAt: "2026-12-01T00:00:00Z", status: "new", deletedAt: null, mergedInto: null },
   { id: "lead-2", createdAt: "2026-12-01T12:00:00+00:00", status: "qualified", deletedAt: null, mergedInto: null },
@@ -84,18 +91,20 @@ test("conformance harness accepts adapter output matching independently evaluate
   const expected = evaluateSourceSelection({ contract, records: sourceRecords, periodStart, periodEnd });
   const result = validateSourceSelectionConformance({
     contract,
-    fixtures: [{ fixtureId: "golden-december-boundary", sourceSystem: "crm", sourceRecords, periodStart, periodEnd, adapterResult: {
+    fixtures: [{ fixtureId: "golden-december-boundary", sourceSystem: "crm", provenance: fixtureProvenance("golden-december-boundary"), sourceRecords, periodStart, periodEnd, adapterResult: {
       includedRecordIds: expected.includedRecordIds, excludedRecords: expected.excludedRecords
     } }]
   });
   assert.equal(result.fixtureCount, 1);
   assert.equal(result.fixtures[0].includedRecordCount, 2);
+  assert.equal(result.fixtures[0].snapshotId, "snapshot-golden-december-boundary");
+  assert.equal(result.fixtures[0].evidenceRef, "evidence://crm/golden-december-boundary");
 });
 
 test("conformance harness rejects adapter selection drift and omitted records", () => {
   assert.throws(() => validateSourceSelectionConformance({
     contract,
-    fixtures: [{ fixtureId: "wrong-status", sourceSystem: "crm", sourceRecords, periodStart, periodEnd, adapterResult: {
+    fixtures: [{ fixtureId: "wrong-status", sourceSystem: "crm", provenance: fixtureProvenance("wrong-status"), sourceRecords, periodStart, periodEnd, adapterResult: {
       includedRecordIds: ["lead-1", "lead-2", "lead-8"],
       excludedRecords: sourceRecords.slice(2, 7).map(item => ({ recordId: item.id, reason: "excluded" }))
     } }]
@@ -105,7 +114,7 @@ test("conformance harness rejects adapter selection drift and omitted records", 
 test("conformance harness requires complete inclusion and exclusion output", () => {
   assert.throws(() => validateSourceSelectionConformance({
     contract,
-    fixtures: [{ sourceSystem: "crm", sourceRecords, periodStart, periodEnd, adapterResult: { includedRecordIds: ["lead-1"], excludedRecords: [] } }]
+    fixtures: [{ fixtureId: "incomplete-output", sourceSystem: "crm", provenance: fixtureProvenance("incomplete-output"), sourceRecords, periodStart, periodEnd, adapterResult: { includedRecordIds: ["lead-1"], excludedRecords: [] } }]
   }), { code: "SOURCE_SELECTION_CONFORMANCE_FAILED" });
 });
 
@@ -117,4 +126,25 @@ test("rejects golden fixtures from a different source system", () => {
       includedRecordIds: expected.includedRecordIds, excludedRecords: expected.excludedRecords
     } }]
   }), { code: "SOURCE_SELECTION_CONFORMANCE_SCOPE_MISMATCH" });
+});
+
+test("requires governed provenance metadata for each golden source fixture", () => {
+  const expected = evaluateSourceSelection({ contract, records: sourceRecords, periodStart, periodEnd });
+  const adapterResult = { includedRecordIds: expected.includedRecordIds, excludedRecords: expected.excludedRecords };
+  assert.throws(() => validateSourceSelectionConformance({
+    contract,
+    fixtures: [{ fixtureId: "unprovenanced", sourceSystem: "crm", sourceRecords, periodStart, periodEnd, adapterResult }]
+  }), { code: "SOURCE_SELECTION_FIXTURE_PROVENANCE_REQUIRED" });
+  assert.throws(() => validateSourceSelectionConformance({
+    contract,
+    fixtures: [{ fixtureId: "bad-query-hash", sourceSystem: "crm", provenance: { ...fixtureProvenance("bad"), queryFingerprint: "not-a-digest" }, sourceRecords, periodStart, periodEnd, adapterResult }]
+  }), { code: "SOURCE_SELECTION_FIXTURE_PROVENANCE_INVALID" });
+});
+
+test("rejects golden fixture provenance without an explicit timezone", () => {
+  const expected = evaluateSourceSelection({ contract, records: sourceRecords, periodStart, periodEnd });
+  assert.throws(() => validateSourceSelectionConformance({
+    contract,
+    fixtures: [{ fixtureId: "ambiguous-capture-time", sourceSystem: "crm", provenance: { ...fixtureProvenance("ambiguous"), capturedAt: "2026-12-03T10:00:00" }, sourceRecords, periodStart, periodEnd, adapterResult: { includedRecordIds: expected.includedRecordIds, excludedRecords: expected.excludedRecords } }]
+  }), { code: "SOURCE_SELECTION_INPUT_INVALID" });
 });

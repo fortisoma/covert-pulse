@@ -206,3 +206,48 @@ The evidence bundle must include:
 **Not yet proven.** The current migrations do not consistently enforce active tenant status in business-table RLS predicates, and the current custom GUC context is caller-settable by the runtime database role. Authority changes are not yet serialized against protected transactions.
 
 This plan does not implement or approve a lock mechanism, signed context, new database role, grant, migration, provider, deployment or customer-data processing. Keep PR #4 draft, open and unmerged until the selected design is approved and the complete PostgreSQL 16 evidence bundle passes review.
+
+
+## 11. Next disposable experiment — mandatory database API boundary (B8)
+
+The direct-SQL negative control demonstrates that a voluntary advisory-lock convention is insufficient while the runtime role retains direct access to tenant-owned tables. The next bounded experiment should test whether a narrow database API can make the convention unavoidable without prematurely selecting a production design.
+
+### Hypothesis
+
+A runtime role with no direct privileges on tenant-owned relations, and only EXECUTE on a reviewed set of narrowly scoped database functions, cannot bypass tenant authorization or authority serialization by issuing arbitrary table SQL.
+
+This is a disposable PostgreSQL 16 prototype using synthetic tenants and data. It does not authorize a production migration, new production role, credential, provider, or deployment.
+
+### Prototype construction
+
+1. Create a non-owner, non-superuser runtime role with NOBYPASSRLS, no schema CREATE, no role membership, and no direct SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES or TRIGGER privileges on tenant-owned relations.
+2. Revoke PUBLIC execution on the prototype API functions. Grant the runtime role only the exact EXECUTE privileges required for tested operations.
+3. Implement a minimal set of SECURITY DEFINER functions for representative enquiry read, create, update, membership revocation and tenant suspension operations. Do not accept caller-supplied tenant/user identity as authenticated facts.
+4. Pin a safe search_path on every definer function, schema-qualify referenced objects, use a non-login least-privilege function owner, keep RLS enabled and forced, and prove the function owner does not bypass RLS. Avoid dynamic SQL in the first prototype.
+5. Ensure each protected function acquires the shared authority lock before reading current authority and touching tenant data. Authority-changing functions acquire the corresponding exclusive lock before mutation. Define one deterministic lock ordering for tenant and membership scopes.
+6. Check current tenant lifecycle and membership state inside the protected database operation. Do not rely on a preflight performed in an earlier application request.
+7. Reject unsupported isolation levels explicitly in the prototype. At minimum, test READ COMMITTED and REPEATABLE READ. A function running inside a REPEATABLE READ transaction cannot be assumed to escape the caller's transaction snapshot; do not claim that moving SQL into a function solves stale-snapshot admission by itself.
+
+### Required positive controls
+
+- The runtime role can perform only the explicitly granted API operations.
+- The API derives or validates tenant and actor identity from an independently authenticated source; merely copying custom GUCs into local variables is not sufficient.
+- A Tenant A API operation cannot read or mutate Tenant B records.
+- Membership revocation and tenant suspension serialize against protected operations using the same mandatory database path.
+- Concurrent connection creation, repeated API calls in one transaction, lock timeout, deadlock, cancellation and connection loss have deterministic outcomes.
+- All business relations and every supported operation are inventoried; no untested direct relation or alternate function path remains.
+
+### Required negative controls
+
+- Direct SELECT, INSERT, UPDATE, DELETE, TRUNCATE, DDL and trigger creation by the runtime role fail at the privilege boundary.
+- Calling an ungranted function fails; PUBLIC cannot execute privileged functions.
+- A function cannot be tricked into another tenant by changing both custom GUC values.
+- Forged actor, tenant, role, authority version and replayed proof are rejected.
+- A function with an unsafe search_path, an over-privileged owner, dynamic SQL injection, or unintended object resolution is detected by static review and adversarial tests.
+- REPEATABLE READ stale-snapshot attempts are rejected or otherwise proven safe; they must never silently pass.
+- Direct access through views, materialized views, sequences, inherited privileges, role membership, partition children and background-job identities is tested explicitly.
+
+### Interpretation boundary
+
+A passing prototype would demonstrate that a database API can close the direct SQL coverage gap for the tested operations. It would not, by itself, prove authenticated identity provenance, revocation freshness, safe isolation-level semantics, complete relation coverage, production least privilege, or operational readiness. Candidate D remains a research candidate and may need to be composed with an independently authenticated context mechanism.
+

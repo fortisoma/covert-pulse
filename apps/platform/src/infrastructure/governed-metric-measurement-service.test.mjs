@@ -205,3 +205,25 @@ test("rejects source metadata when governance postflight does not approve it", a
   await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), { code: "METRIC_SOURCE_ACCESS_DENIED" });
   assert.equal(reads, 1);
 });
+
+test("does not treat an adapter complete flag as coverage proof", async () => {
+  const trustedPrincipal = await principal();
+  const deps = dependencies();
+  deps.sourceCoverageVerifier.verifyCoverage = async () => ({
+    outcome: "verified", independentSourceControlVerified: false
+  });
+  const service = createGovernedMetricMeasurementService(deps);
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "METRIC_COVERAGE_UNVERIFIED"
+  });
+});
+
+test("fails closed when the independent source coverage verifier is unavailable", async () => {
+  const trustedPrincipal = await principal();
+  const deps = dependencies();
+  deps.sourceCoverageVerifier.verifyCoverage = async () => { throw new Error("verification unavailable"); };
+  const service = createGovernedMetricMeasurementService(deps);
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "METRIC_COVERAGE_VERIFIER_UNAVAILABLE"
+  });
+});

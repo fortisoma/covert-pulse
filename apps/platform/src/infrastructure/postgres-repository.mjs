@@ -8,7 +8,9 @@ function iso(value) { return value instanceof Date ? value.toISOString() : value
 // PostgreSQL server errors carry a five-character SQLSTATE. Transport and
 // client-side failures do not; those leave the COMMIT outcome indeterminate.
 function isPostgresServerError(error) {
-  return typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code);
+  return typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code) &&
+    typeof error?.severity === "string" &&
+    ["ERROR", "FATAL", "PANIC"].includes(error.severity);
 }
 
 function mapEnquiry(row) {

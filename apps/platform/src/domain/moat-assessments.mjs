@@ -7,6 +7,7 @@
  * tenant-scoped repository and a separately approved review authority.
  */
 import { DomainError } from "./enquiries.mjs";
+import { validateGovernedEvidenceReferences, validateMetricDefinitions } from "./moat-measurements.mjs";
 
 export const MOAT_DOMAINS = Object.freeze([
   "D01_STRATEGIC_POSITIONING", "D02_ARCHITECTURE", "D03_INTELLIGENCE",
@@ -86,7 +87,7 @@ function replicationTests(value) {
     }
     const assessment = requiredText(entry.assessment, "replicationTests." + test + ".assessment", 1000);
     const uncertainty = entry.uncertainty == null ? null : requiredText(entry.uncertainty, "replicationTests." + test + ".uncertainty", 1000);
-    const evidence = validateEvidenceReferences(entry.evidence ?? [], "replicationTests." + test + ".evidence");
+    const evidence = validateGovernedEvidenceReferences(entry.evidence ?? [], "replicationTests." + test + ".evidence");
     result[test] = Object.freeze({ assessment, uncertainty, evidence });
   }
   return Object.freeze(result);
@@ -120,11 +121,12 @@ export function validateMoatAssessment(input) {
   if (!MOAT_LIFECYCLE_STAGES.includes(input.lifecycleStage)) {
     throw new DomainError("INVALID_LIFECYCLE_STAGE", "lifecycleStage is not recognised.");
   }
-  const evidence = validateEvidenceReferences(input.evidence ?? []);
+  const evidence = validateGovernedEvidenceReferences(input.evidence ?? []);
   if (maturityLevel >= 3 && evidence.length === 0) {
     throw new DomainError("MATURITY_EVIDENCE_REQUIRED", "Prototype maturity and above require evidence references.");
   }
   const replication = replicationTests(input.replicationTests);
+  const metricDefinitions = validateMetricDefinitions(input.metricDefinitions);
   return Object.freeze({
     id: requiredText(input.id, "id", 128),
     tenantId: input.tenantId == null ? null : requiredText(input.tenantId, "tenantId", 128),
@@ -139,6 +141,7 @@ export function validateMoatAssessment(input) {
     assets: textList(input.assets ?? [], "assets", { max: 50 }),
     dependencies: textList(input.dependencies ?? [], "dependencies", { max: 50 }),
     replicationTests: replication,
+    metricDefinitions,
     economicHypothesis: requiredText(input.economicHypothesis, "economicHypothesis", MAX_TEXT),
     investment: requiredText(input.investment, "investment", 1000),
     risks: textList(input.risks ?? [], "risks", { max: 50 }),

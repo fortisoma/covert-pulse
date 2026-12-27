@@ -69,18 +69,18 @@ try {
     CREATE ROLE b9_authority_operator LOGIN PASSWORD 'b9_ci_authority_operator_only' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
     GRANT USAGE ON SCHEMA b9 TO b9_authority_owner,b9_authority_operator;
     GRANT SELECT(tenant_id), UPDATE(membership_active,tenant_active) ON b9.tenant_identity TO b9_authority_owner;
-    CREATE FUNCTION b9.set_authority(p_tenant uuid, p_membership_active boolean, p_tenant_active boolean)
+    CREATE FUNCTION b9.set_authority(p_tenant uuid, p_revoke_membership boolean, p_suspend_tenant boolean)
     RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER
     SET search_path=pg_catalog,b9 SET row_security=on AS $authority$
     DECLARE n integer;
     BEGIN
-      IF NOT p_membership_active AND NOT p_tenant_active THEN
+      IF NOT p_revoke_membership AND NOT p_suspend_tenant THEN
         RAISE EXCEPTION 'B11_NO_AUTHORITY_CHANGE' USING ERRCODE='22023';
       END IF;
       PERFORM pg_advisory_xact_lock(918273,1);
       UPDATE b9.tenant_identity
-      SET membership_active=CASE WHEN p_membership_active THEN false ELSE membership_active END,
-          tenant_active=CASE WHEN p_tenant_active THEN false ELSE tenant_active END
+      SET membership_active=CASE WHEN p_revoke_membership THEN false ELSE membership_active END,
+          tenant_active=CASE WHEN p_suspend_tenant THEN false ELSE tenant_active END
       WHERE tenant_id=p_tenant;
       GET DIAGNOSTICS n=ROW_COUNT;
       RETURN n=1;
@@ -133,7 +133,6 @@ try {
   await mutationOwner.query("RESET ROLE");
   const operator = await client(authorityOperator);
   await assert.rejects(operator.query("SELECT b9.set_authority($1,false,false)", [tenantA]), e => e.code === "22023");
-  assert.equal((await operator.query("SELECT b9.set_authority($1,false,false) changed", [tenantA]).catch(e => { if (e.code === "22023") return { rows: [{ changed: false }] }; throw e; })).rows[0].changed, false);
   for (const pool of [a,b]) {
     const c = await client(pool);
     await assert.rejects(c.query("SELECT b9.set_authority($1,false,true)", [tenantA]), e => e.code === "42501");

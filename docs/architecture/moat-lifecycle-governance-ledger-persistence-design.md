@@ -7,6 +7,9 @@
 
 ## 1. Purpose and boundary
 
+A more detailed, non-executable PostgreSQL implementation blueprint is maintained in [PostgreSQL Lifecycle Ledger — Implementation Blueprint](./moat-lifecycle-ledger-postgres-implementation-blueprint.md). It refines the logical relations, command-claim concurrency pattern, uncertain-commit state machine, least-privilege/RLS boundary and future integration-test plan. It does not approve or create a migration, adapter or activation.
+
+
 The current domain validators define a canonical proposal, an independent review decision and a hash-chained history. They do not persist decisions, authenticate actors, enforce reviewer/revoker authority, prevent privileged database rewrites or activate a policy.
 
 This proposal defines the persistence boundary required before those capabilities can be considered. It is deliberately provider-neutral and does not select a PostgreSQL schema, identity provider, key service, control-plane topology or retention period for implementation. Those choices remain subject to the open session-security and data-governance decisions.

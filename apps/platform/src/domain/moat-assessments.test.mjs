@@ -10,9 +10,14 @@ import {
 
 function replicationTests() {
   return Object.fromEntries(MOAT_REPLICATION_TESTS.map(test => [test, {
+    status: "unknown",
+    researchQuestion: "Can a competitor or substitute reproduce this dimension?",
+    subject: "Relevant competitors and substitutes not yet researched.",
     assessment: "Not yet assessed; evidence gathering required.",
     uncertainty: "Competitor research not complete.",
-    evidence: []
+    evidence: [],
+    nextAction: "Complete competitor and substitute research.",
+    reviewerUserId: null
   }]));
 }
 
@@ -60,6 +65,12 @@ function assessment(overrides = {}) {
     assets: ["Workflow history"],
     dependencies: ["Authenticated tenant workspace"],
     replicationTests: replicationTests(),
+    evidencePlan: {
+      required: ["Pilot response-time baseline", "Customer-confirmed outcome sample"],
+      gaps: ["No verified pilot cohort yet."],
+      collectorUserId: "user-1",
+      targetReviewAt: "2027-01-15T12:00:00Z"
+    },
     metricDefinitions: metricDefinitions(),
     economicHypothesis: "Improved conversion may increase collected revenue.",
     investment: "Engineering and pilot delivery time.",
@@ -85,7 +96,9 @@ test("normalises a valid assessment without conflating lifecycle and maturity", 
   const result = validateMoatAssessment(assessment());
   assert.equal(result.lifecycleStage, "design");
   assert.equal(result.maturityLevel, 2);
+  assert.equal(result.replicationTests.substitution.status, "unknown");
   assert.equal(result.replicationTests.substitution.uncertainty, "Competitor research not complete.");
+  assert.equal(result.evidencePlan.collectorUserId, "user-1");
   assert.ok(Object.isFrozen(result));
 });
 
@@ -156,4 +169,26 @@ test("accepts a fully evidenced one-level maturity proposal while leaving approv
   });
   assert.equal(result.proposedLevel, 8);
   assert.ok(Object.isFrozen(result));
+});
+
+test("requires an explicit evidence plan and accountable collector", () => {
+  assert.throws(() => validateMoatAssessment(assessment({ evidencePlan: undefined })), { code: "EVIDENCE_PLAN_REQUIRED" });
+  assert.throws(() => validateMoatAssessment(assessment({
+    evidencePlan: { required: ["Pilot baseline"], gaps: [], targetReviewAt: "2027-01-15T12:00:00Z" }
+  })), { code: "VALIDATION_ERROR" });
+});
+
+test("requires explicit replication status and rationale for unknown or not-applicable tests", () => {
+  const tests = replicationTests();
+  tests.substitution.status = "unknown";
+  tests.substitution.uncertainty = null;
+  assert.throws(() => validateMoatAssessment(assessment({ replicationTests: tests })), { code: "REPLICATION_UNCERTAINTY_REQUIRED" });
+  tests.substitution.status = "not_applicable";
+  assert.throws(() => validateMoatAssessment(assessment({ replicationTests: tests })), { code: "REPLICATION_RATIONALE_REQUIRED" });
+});
+
+test("does not silently treat unknown replication as difficult to reproduce", () => {
+  const result = validateMoatAssessment(assessment());
+  assert.equal(result.replicationTests.substitution.status, "unknown");
+  assert.equal(result.replicationTests.substitution.assessment, "Not yet assessed; evidence gathering required.");
 });

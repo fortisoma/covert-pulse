@@ -58,6 +58,9 @@ const TASK_COLUMNS = `id, tenant_id, enquiry_id, title, description, assigned_to
   due_at, status, completed_at, created_by, created_at, updated_at, version`;
 const ACTIVITY_COLUMNS = `id, tenant_id, enquiry_id, actor_user_id, activity_type,
   summary, metadata, occurred_at`;
+const QUOTE_COLUMNS = `id, tenant_id, enquiry_id, reference, description, amount_minor,
+  currency, status, issued_at, expires_at, decided_at, created_by, created_at,
+  updated_at, version`;
 
 export function createPostgresRepository({ pool }) {
   if (!pool || typeof pool.connect !== "function") throw new TypeError("A PostgreSQL-compatible pool with connect() is required.");

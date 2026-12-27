@@ -25,7 +25,8 @@ cleanup() {
     kill "$A_PID" 2>/dev/null || true
     wait "$A_PID" 2>/dev/null || true
   fi
-  "${PSQL[@]}" -qAtc "UPDATE public.tenants SET status='active' WHERE id=''${TENANT_ID}'';" >/dev/null 2>&1 || true
+  "${PSQL[@]}" -qAtc "UPDATE public.tenants SET status='active' WHERE id='$TENANT_ID';" >/dev/null 2>&1 || true
+  [[ -z "${CONTROLLER_SQL:-}" ]] || rm -f "$CONTROLLER_SQL"
   rm -f "$LOG_FILE" "$A_SQL"
 }
 trap cleanup EXIT
@@ -60,10 +61,9 @@ WHERE id = '$ENQUIRY_ID';
 ROLLBACK;
 SQL
 
-# Hold the release barrier while the application-shaped transaction performs
-# its active membership/tenant preflight and announces readiness.
-"${PSQL[@]}" -qAtc "SELECT pg_advisory_lock($LOCK_NAMESPACE, 2);" >/dev/null &
-# The controller must retain its own session-level lock. Use a persistent
+# The controller retains its session-level barrier lock in the same
+# connection that observes readiness, commits suspension and releases it.
+# Use a persistent
 # psql session driven by a here-document to observe the two-connection barrier,
 # commit suspension, then release the application-shaped transaction.
 CONTROLLER_SQL="$(mktemp)"

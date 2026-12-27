@@ -77,6 +77,52 @@ PGPASSWORD="$tenant_b_password" psql -X -v ON_ERROR_STOP=1 \
   -v own_record_id=2 -v other_record_id=1 \
   -f apps/platform/database/tests/isolated-identity-login-check.sql
 
+# Demonstrate that disabling future logins does not revoke an already
+# authenticated PostgreSQL session. Observe the live backend before changing
+# the role, then verify that its in-flight connection can still read.
+active_session_output="$(mktemp)"
+PGPASSWORD="$tenant_a_password" psql -X -At -h "$PGHOST" -U cp_login_tenant_a \
+  -d "$PGDATABASE" -c "SELECT pg_sleep(8); SELECT count(*) FROM cp_identity_login_proto.records;" \
+  >"$active_session_output" 2>&1 &
+active_session_pid=$!
+
+active_backend_seen=0
+for attempt in {1..80}; do
+  active_count="$("${admin_psql[@]}" -At -c "SELECT count(*) FROM pg_stat_activity WHERE usename = 'cp_login_tenant_a' AND state = 'active' AND query LIKE '%pg_sleep(8)%';")"
+  if [[ "$active_count" == "1" ]]; then
+    active_backend_seen=1
+    break
+  fi
+  if ! kill -0 "$active_session_pid" 2>/dev/null; then
+    break
+  fi
+  sleep 0.1
+done
+
+if [[ "$active_backend_seen" != "1" ]]; then
+  wait "$active_session_pid" || true
+  cat "$active_session_output"
+  echo "Could not observe the authenticated Tenant A session before revocation test." >&2
+  exit 1
+fi
+
+"${admin_psql[@]}" -c "ALTER ROLE cp_login_tenant_a NOLOGIN;"
+wait "$active_session_pid"
+if ! grep -qx '1' "$active_session_output"; then
+  cat "$active_session_output"
+  echo "Existing Tenant A session did not complete its post-NOLOGIN read." >&2
+  exit 1
+fi
+
+if PGPASSWORD="$tenant_a_password" psql -X -v ON_ERROR_STOP=1 \
+  -h "$PGHOST" -U cp_login_tenant_a -d "$PGDATABASE" -c "SELECT 1;" \
+  >/dev/null 2>&1; then
+  echo "A new Tenant A login unexpectedly succeeded after NOLOGIN." >&2
+  exit 1
+fi
+rm -f "$active_session_output"
+echo "EXPECTED REVOCATION LIMITATION CONFIRMED: NOLOGIN blocked new sessions but did not terminate the already-authenticated session."
+
 # Verify both own-tenant writes persisted and no cross-tenant update occurred.
 "${admin_psql[@]}" <<'SQL'
 DO $final_check$

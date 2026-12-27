@@ -256,6 +256,9 @@ export function resolveMetricLifecycleCommitOutcome(options = {}) {
   exactKeys(options, ["receiptResolution"],
     "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "commit resolution options");
   const receiptResolution = options.receiptResolution;
+  if (receiptResolution && typeof receiptResolution === "object" && nodeTypes.isProxy(receiptResolution)) {
+    fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "Receipt resolution cannot be a Proxy object.");
+  }
   if (!receiptResolution || typeof receiptResolution !== "object" || Array.isArray(receiptResolution)) {
     fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "A valid command receipt resolution is required.");
   }

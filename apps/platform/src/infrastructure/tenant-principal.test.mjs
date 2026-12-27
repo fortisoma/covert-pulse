@@ -112,3 +112,27 @@ test("does not accept a browser-supplied principal or role as a resolver input",
   assert.equal(calls.length, 0);
   assert.equal(isVerifiedTenantPrincipal(membership), false);
 });
+
+
+test("fails closed when the authentication clock is invalid or unavailable", async () => {
+  for (const invalidNow of [Number.NaN, Number.POSITIVE_INFINITY, -1, "1000"]) {
+    const { resolver, calls } = fixture({ now: invalidNow });
+    await assert.rejects(
+      resolver.resolve({ sessionToken: "opaque-session", requestedTenantId: tenantId }),
+      error => error.code === "SESSION_SERVICE_UNAVAILABLE" && error.status === 503
+    );
+    assert.equal(calls.length, 1, "membership lookup must not run when the clock is invalid");
+  }
+
+  const resolver = createTenantPrincipalResolver({
+    sessionVerifier: { async verify() { return claims; } },
+    membershipDirectory: { async resolveActiveMembership() {
+      assert.fail("membership lookup must not run when the clock throws");
+    } },
+    clock() { throw new Error("clock unavailable"); }
+  });
+  await assert.rejects(
+    resolver.resolve({ sessionToken: "opaque-session", requestedTenantId: tenantId }),
+    error => error.code === "SESSION_SERVICE_UNAVAILABLE" && error.status === 503
+  );
+});

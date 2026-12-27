@@ -30,6 +30,14 @@ function fixture() {
           calls.push("task.complete");
           return { ...updated };
         },
+        async cancelFollowUpTask(id, expectedVersion, patch) {
+          const row = tasks.get(id);
+          if (!row || row.tenantId !== tenantId || row.version !== expectedVersion || row.status !== "pending") return null;
+          const updated = { ...row, ...patch };
+          tasks.set(id, updated);
+          calls.push("task.cancel");
+          return { ...updated };
+        },
         async appendActivity(row) { assert.equal(row.tenantId, tenantId); activity.push({ ...row }); calls.push("activity.append"); },
         async listActivity({ enquiryId, limit }) { return activity.filter(row => row.tenantId === tenantId && row.enquiryId === enquiryId).slice(-limit).reverse().map(row => ({ ...row })); },
         async appendAudit(row) { assert.equal(row.tenantId, tenantId); audit.push({ ...row }); calls.push("audit.append"); }
@@ -138,4 +146,43 @@ test("lists overdue tasks without rejecting past due dates", async () => {
   const rows = await f.service.listTasks(owner, { enquiryId: "enquiry-a", status: "pending" });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].dueAt, "2026-12-20T09:00:00.000Z");
+});
+
+
+test("cancels an assigned pending task with optimistic concurrency, activity and audit", async () => {
+  const f = fixture();
+  const task = await f.service.createTask(owner, {
+    enquiryId: "enquiry-a", title: "Call customer", dueAt: "2026-12-27T09:00:00Z"
+  });
+  const cancelled = await f.service.cancelTask(owner, { taskId: task.id, expectedVersion: 1 });
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.completedAt, null);
+  assert.equal(cancelled.version, 2);
+  assert.equal(f.activity.at(-1).eventType, "follow_up_task.cancelled");
+  assert.equal(f.audit.at(-1).action, "follow_up_task.cancelled");
+  await assert.rejects(
+    f.service.cancelTask(owner, { taskId: task.id, expectedVersion: 2 }),
+    error => error.code === "TASK_NOT_OPEN"
+  );
+});
+
+test("cancellation rejects stale versions, unassigned actors and cross-tenant access", async () => {
+  const f = fixture();
+  const task = await f.service.createTask(owner, {
+    enquiryId: "enquiry-a", title: "Call customer", dueAt: "2026-12-27T09:00:00Z"
+  });
+  await assert.rejects(
+    f.service.cancelTask(owner, { taskId: task.id, expectedVersion: 2 }),
+    error => error.code === "VERSION_CONFLICT"
+  );
+  await assert.rejects(
+    f.service.cancelTask(teamMember, { taskId: task.id, expectedVersion: 1 }),
+    error => error.code === "FORBIDDEN"
+  );
+  await assert.rejects(
+    f.service.cancelTask(otherTenant, { taskId: task.id, expectedVersion: 1 }),
+    error => error.code === "NOT_FOUND"
+  );
+  assert.equal(f.activity.filter(row => row.eventType === "follow_up_task.cancelled").length, 0);
+  assert.equal(f.audit.filter(row => row.action === "follow_up_task.cancelled").length, 0);
 });

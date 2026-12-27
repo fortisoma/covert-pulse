@@ -13,6 +13,7 @@ import {
 } from "../domain/moat-source-selection.mjs";
 import { calculateSourceRecordIdsDigest } from "./source-export-attestation-verifier.mjs";
 import { parseGovernedSourceExport } from "./moat-source-export-parser.mjs";
+import { validateSourcePageChain } from "../domain/moat-source-page-chain.mjs";
 
 function fail(code, message, status = 400) {
   throw new DomainError(code, message, status);
@@ -203,6 +204,12 @@ export function createGovernedMetricMeasurementService({
         const parsedSourceExport = parseGovernedSourceExport({
           contract: selectionContract, bytes: result.rawExport.bytes, integrity: coverageManifest.integrity,
           operation: calculation.operation
+        });
+        validateSourcePageChain({
+          pages: result.pageChain,
+          parsedRecordIds: parsedSourceExport.records.map(record => record[selectionContract.fields.recordId]),
+          snapshotId: coverageManifest.snapshotId,
+          pagination: coverageManifest.pagination
         });
         const expectedSelection = evaluateSourceSelection({
           contract: selectionContract, records: parsedSourceExport.records, periodStart, periodEnd

@@ -337,8 +337,24 @@ This is deliberately an expected vulnerability reproduction, not a desired passi
 The prototype cleanup was also reordered to drop the disposable schema and its dependent policy/trigger functions before clearing remaining role-owned grants, eliminating the dependency warning observed in the previous successful run.
 
 
-### 1.2 Paired-GUC identity substitution negative control (exact-head CI pending)
+### 1.2 Paired-GUC identity substitution negative control (verified on exact CI head)
 
 The RLS authority-fence prototype now mirrors the application's two-part context more closely: the policy requires both `app.tenant_id` to match the protected row and `app.user_id` to have active membership for that tenant. The runtime test role starts as Tenant A / User A, then attempts tenant-only substitution and user-only substitution; both must return no rows. It then changes both caller-settable settings to the valid Tenant B / User B pair and directly reads Tenant B's record. The expected negative-control outcome is that the complete substitution succeeds.
 
-This is an intentional vulnerability reproduction, not a security pass. It demonstrates that checking the tenant GUC against the row and checking the user GUC against membership does not authenticate who supplied either setting when arbitrary SQL is available under the shared runtime credential. The advisory-lock authority-freshness experiment does not solve identity provenance. Exact-head CI must complete before this expanded test is recorded as verified.
+This is an intentional vulnerability reproduction, not a security pass. It demonstrates that checking the tenant GUC against the row and checking the user GUC against membership does not authenticate who supplied either setting when arbitrary SQL is available under the shared runtime credential. The advisory-lock authority-freshness experiment does not solve identity provenance. The exact-head result is recorded below. The successful test is an expected vulnerability reproduction, not a security pass.
+
+
+### Prototype B5 — exact-head paired-GUC and authority-fence verification
+
+At commit `6eff2e7e4d119d466703af80af9feee44c8d2127`, both GitHub Actions workflows completed successfully:
+- Push workflow `52157167284`: `postgres-tenant-isolation` job `161281408579` and `build-and-test` job `161281408974` both **SUCCESS**.
+- Pull-request workflow `52157171442`: completed **SUCCESS** for the same head.
+
+The PostgreSQL job output confirms:
+- The corrected node-postgres active/idle pool revocation test passed; the query rejection is observed immediately, both terminated connections are evicted, reconnect is denied after `NOLOGIN`, and the in-flight write rolls back.
+- Independent-pool revocation and transaction-scoped authority-ordering experiments passed.
+- The RLS authority-fence prototype passed its READ COMMITTED ordering and suspended-tenant denial checks.
+- The paired-GUC negative control reproduced the complete substitution: one-sided tenant-only and user-only substitutions were denied, but replacing both caller-settable GUCs with another valid tenant/user pair admitted cross-tenant access.
+- The REPEATABLE READ negative control reproduced stale-snapshot admission after revocation committed.
+
+**Interpretation:** B5 is verified as a set of bounded disposable PostgreSQL mechanics experiments only. The complete paired-GUC substitution and REPEATABLE READ admission are successful vulnerability reproductions, not security passes. The authority fence is demonstrated only at READ COMMITTED in the disposable fixture. SERIALIZABLE remains untested. No production identity, role, lock, session, provider, key, migration, deployment or customer-data architecture is approved by these results.

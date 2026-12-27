@@ -202,3 +202,42 @@ Automated tests must prove:
 - Full platform and PostgreSQL tenant-isolation CI pass, followed by independent security review.
 
 **Status rule:** Proposed contract only. It does not implement authentication, select a provider, create a session store, enable routes, authorise production access or permit customer data. Proposed ≠ Approved ≠ Implemented ≠ Verified ≠ Operational.
+
+
+## 12. PostgreSQL enforcement inventory and verification gaps
+
+This section records the source-level state of migrations 001–006 and the current tenant-isolation test. It is an implementation inventory, not approval of a replacement database design.
+
+| Relation | Current RLS predicate | Active tenant status enforced by RLS? | Additional observation |
+|---|---|---:|---|
+| `app_users` | Current `app.user_id` matches row ID | No | Self-row policy only; not tenant-scoped. |
+| `tenants` | Current `app.tenant_id` matches row and caller has an active membership | No | A member can still read its tenant metadata row when that tenant is suspended. |
+| `tenant_memberships` | Current tenant/user context matches an active membership | No | Membership status is checked; parent tenant status is not. |
+| `enquiries` | Current tenant plus active membership | No | Both `USING` and `WITH CHECK` depend on the membership predicate. |
+| `follow_up_tasks` | Current tenant plus active membership | No | Write check also constrains assignee and creator to the current user. |
+| `enquiry_activities` | Current tenant plus active membership | No | Actor is constrained on writes; append-only trigger is separate. |
+| `audit_events` | Current tenant plus active membership | No | Actor is supplied by repository context; append-only trigger is separate. |
+| `quotes` | Current tenant plus active membership | No | Creator is constrained on writes. |
+| `invoices` | Current tenant plus active membership | No | Creator is constrained on writes. |
+| `invoice_payments` | Current tenant plus active membership | No | Ledger mutation trigger is separate. |
+| `invoice_payment_idempotency` | Current tenant plus active membership | No | Creator is constrained on writes; mutation trigger is separate. |
+
+All these tenant-context policies depend on the custom `app.tenant_id` and/or `app.user_id` settings. The repository sets them transaction-locally, but a client holding the shared runtime database credential can set them itself. Consequently, these policies do not authenticate the caller's tenant identity against arbitrary SQL execution under that credential.
+
+The current `withTenantTransaction` repository path separately reads active membership and active tenant before executing repository work. That protects this particular path when its checks are correct, but it does not make those checks unavoidable for direct SQL paths. The membership and tenant reads are also not yet serialized against concurrent revocation, role change or suspension. These are three distinct requirements: identity provenance, current authority state, and concurrency ordering. Passing one does not prove the others.
+
+### Test-suite coverage boundary
+
+The current `apps/platform/database/tests/tenant-isolation.sql` fixture creates a separate `covert_pulse_test_runtime` role and grants it a test-oriented privilege set. In particular, it grants DELETE on `enquiry_activities`, `audit_events` and `invoice_payments` so immutable-trigger behaviour can be exercised. The production startup guard in `assertPostgresRuntimeRole` expects the actual runtime login to have no DELETE privilege on those relations and checks a larger exact privilege contract.
+
+The fixture role is also NOLOGIN, whereas the startup guard expects the actual runtime login to be LOGIN. The SQL test therefore demonstrates important RLS, membership-revocation and append-only-trigger behaviours, but it is not evidence that the actual production runtime role has the exact intended grants. The current test does not create a suspended-tenant fixture, test direct business-table access after suspension, exercise GUC identity substitution, or establish two-connection revocation/suspension ordering.
+
+### Required evidence before this boundary can be called verified
+
+1. Run the real startup privilege guard against a disposable role provisioned with the exact intended runtime grants. Separately assert that every unexpected table, schema, sequence, function, ownership and role-membership privilege is absent.
+2. Add a suspended-tenant fixture and direct-SQL read and write attempts through the runtime role for every protected business relation listed above. Include tenant metadata and membership metadata expectations explicitly.
+3. Test the selected GUC threat model. If arbitrary SQL under the runtime role is in scope, prove that a caller cannot substitute another tenant/user or replay a context proof. If it is out of scope, document the residual risk and compensating controls rather than describing RLS as a hard isolation boundary.
+4. Exercise membership revocation, role downgrade and tenant suspension against protected transactions using two independent PostgreSQL connections. Prove both serialization orderings and fail-closed timeout, deadlock, connection-loss and uncertain-outcome behaviour.
+5. Ensure all application SQL access paths are inventoried. A repository-only check is insufficient if the runtime role can reach protected tables directly.
+
+**Current status:** the source audit confirms that the active-tenant RLS predicate, server-authenticated tenant-context provenance, and authority-change serialization are not yet implemented or verified end-to-end. The existing CI suite passing does not close these gaps. Do not enable customer-data processing or production access on the strength of the current tests alone.

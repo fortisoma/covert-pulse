@@ -84,7 +84,12 @@ try {
   await activeClient.query(
     `UPDATE "${schema}".records SET value = 'uncommitted-active' WHERE id = 1`
   );
-  pendingQueries.push(activeClient.query("SELECT pg_sleep(60)"));
+  pendingQueries.push(
+    activeClient.query("SELECT pg_sleep(60)").then(
+      value => ({ status: "fulfilled", value }),
+      reason => ({ status: "rejected", reason })
+    )
+  );
 
   const idleClient = await app.connect();
   await idleClient.query("SELECT 1");
@@ -120,7 +125,7 @@ try {
   assert.equal(termination.rows.length, 2, "the active and idle pool backends must be enumerated");
   assert.ok(termination.rows.every(row => row.terminated === true), "both pool backends must accept termination");
 
-  const settled = await Promise.allSettled(pendingQueries);
+  const settled = await Promise.all(pendingQueries);
   assert.ok(settled.every(item => item.status === "rejected"), "the checked-out pool query must fail after backend termination");
 
   // The checked-out client is destroyed explicitly. node-postgres must evict

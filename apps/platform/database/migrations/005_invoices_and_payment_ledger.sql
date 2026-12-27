@@ -36,6 +36,8 @@ CREATE INDEX invoices_tenant_enquiry_created_idx
   ON invoices (tenant_id, enquiry_id, created_at DESC, id ASC);
 CREATE INDEX invoices_tenant_status_due_idx
   ON invoices (tenant_id, status, due_at, id);
+CREATE UNIQUE INDEX invoices_one_per_accepted_quote_idx
+  ON invoices (tenant_id, quote_id) WHERE quote_id IS NOT NULL;
 
 ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE invoices FORCE ROW LEVEL SECURITY;

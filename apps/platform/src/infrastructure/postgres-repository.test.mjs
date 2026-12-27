@@ -309,9 +309,7 @@ test("quote repository methods use a complete, defined PostgreSQL projection", a
       version: 2
     });
   });
-  const quoteCalls = fake.calls.filter(call =>
-    call.sql.includes("quotes") || call.sql.includes("quotes")
-  );
+  const quoteCalls = fake.calls.filter(call => call.sql.includes("quotes"));
   assert.equal(quoteCalls.length, 4);
   for (const call of quoteCalls) {
     assert.match(call.sql, /amount_minor/);

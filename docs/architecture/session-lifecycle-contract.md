@@ -13,6 +13,8 @@ The existing request boundary accepts an opaque session cookie and delegates ver
 
 A valid identity session is not tenant authority. Every request still requires active membership for the selected tenant, and the database repository independently rechecks membership and role inside tenant transactions.
 
+The request-boundary resolver must also re-check the verifier-returned effective expiry after the membership lookup and immediately before returning a trusted principal. This prevents a slow membership query from carrying a session past its expiry into the protected route. The expiry boundary is exclusive: `expiresAt <= trustedNow` is expired. A clock failure or invalid clock reading at either check fails closed as an authentication-service availability error.
+
 ## 2. Security invariants
 
 1. **Opaque bearer credential:** Use a cryptographically random opaque token with at least 256 bits of entropy. Do not put user IDs, tenant IDs, roles, permissions or provider claims in it.

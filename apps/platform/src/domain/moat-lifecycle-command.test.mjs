@@ -193,6 +193,35 @@ test("validates replay result before classifying an uncertain commit as committe
   }), { code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID" });
 });
 
+test("rejects malformed or extended commit-resolution and replay-result objects", () => {
+  const valid = {
+    outcome: "replay",
+    result: { eventId: "event-1", sequence: 2, recordedAt: "2026-12-27T13:00:00Z" }
+  };
+  for (const receiptResolution of [
+    { ...valid, unexpected: true },
+    { outcome: "absent", result: valid.result },
+    { outcome: "replay", result: { ...valid.result, unexpected: true } }
+  ]) {
+    assert.throws(() => resolveMetricLifecycleCommitOutcome({ receiptResolution }), {
+      code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID"
+    });
+  }
+  const symbolResult = { ...valid.result, [Symbol("hidden")]: true };
+  assert.throws(() => resolveMetricLifecycleCommitOutcome({
+    receiptResolution: { outcome: "replay", result: symbolResult }
+  }), { code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID" });
+  const hiddenResult = { ...valid.result };
+  Object.defineProperty(hiddenResult, "hidden", { value: true, enumerable: false });
+  assert.throws(() => resolveMetricLifecycleCommitOutcome({
+    receiptResolution: { outcome: "replay", result: hiddenResult }
+  }), { code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID" });
+  assert.throws(() => resolveMetricLifecycleCommitOutcome({
+    receiptResolution: { outcome: "replay", result: valid.result },
+    primaryReadAuthoritative: "yes"
+  }), { code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID" });
+});
+
 
 test("rejects symbol and non-enumerable fields on command envelopes and receipts", () => {
   const command = createMetricLifecycleCommandEnvelope(base());

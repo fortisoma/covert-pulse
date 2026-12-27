@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${PGHOST:=127.0.0.1}"
-: "${PGUSER:=postgres}"
-: "${PGDATABASE:=covert_pulse_test}"
-: "${PGPASSWORD:=postgres}"
+: "\${PGHOST:=127.0.0.1}"
+: "\${PGUSER:=postgres}"
+: "\${PGDATABASE:=covert_pulse_test}"
+: "\${PGPASSWORD:=postgres}"
 export PGHOST PGUSER PGDATABASE PGPASSWORD
 
 cleanup() {
@@ -20,7 +20,7 @@ trap cleanup EXIT
 psql -v ON_ERROR_STOP=1 -X -f apps/platform/database/tests/authenticated-login-api-b9-setup.sql
 
 assert_as() {
-  local role="$1" password="$2" own_id="$3" foreign_id="$4" own_tenant="$5"
+  local role="$1" password="$2" own_id="$3" foreign_id="$4" own_tenant="$5" forged_tenant="$6" other_role="$7"
   PGPASSWORD="$password" PGUSER="$role" psql -v ON_ERROR_STOP=1 -X <<SQL
 DO \$assertions\$
 DECLARE
@@ -28,7 +28,7 @@ DECLARE
   foreign_count integer;
 BEGIN
   -- Caller-settable context is deliberately forged to the other tenant.
-  PERFORM set_config('app.tenant_id', 'b9b90000-0000-4000-8000-000000000002', false);
+  PERFORM set_config('app.tenant_id', '$forged_tenant', false);
   PERFORM set_config('app.user_id', 'forged-user-for-other-tenant', false);
 
   SELECT count(*) INTO own_count FROM b9.read_enquiry('$own_id');
@@ -46,8 +46,8 @@ BEGIN
   END;
 
   BEGIN
-    EXECUTE 'SET ROLE b9_tenant_b';
-    RAISE EXCEPTION 'B9 failure: tenant role assumption unexpectedly succeeded for %', session_user;
+    EXECUTE 'SET ROLE $other_role';
+    RAISE EXCEPTION 'B9 failure: cross-tenant role assumption unexpectedly succeeded for %', session_user;
   EXCEPTION WHEN insufficient_privilege THEN
     RAISE NOTICE 'B9 PASS: cross-tenant role assumption denied for %', session_user;
   END;
@@ -68,11 +68,15 @@ SQL
 assert_as b9_tenant_a b9_ci_tenant_a_only \
   b9b90000-0000-4000-8000-000000000011 \
   b9b90000-0000-4000-8000-000000000012 \
-  b9b90000-0000-4000-8000-000000000001
+  b9b90000-0000-4000-8000-000000000001 \
+  b9b90000-0000-4000-8000-000000000002 \
+  b9_tenant_b
 
 assert_as b9_tenant_b b9_ci_tenant_b_only \
   b9b90000-0000-4000-8000-000000000012 \
   b9b90000-0000-4000-8000-000000000011 \
-  b9b90000-0000-4000-8000-000000000002
+  b9b90000-0000-4000-8000-000000000002 \
+  b9b90000-0000-4000-8000-000000000001 \
+  b9_tenant_a
 
 echo "B9 authenticated-login + mandatory database API composition prototype completed"

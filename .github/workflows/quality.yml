@@ -170,6 +170,15 @@ jobs:
           PGDATABASE: covert_pulse_test
         run: |
           node apps/platform/database/tests/isolated-identity-authority-bypass-negative-control.mjs
+      - name: Prototype mandatory database API boundary (disposable roles; GUC provenance remains a negative control)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/tests/mandatory-database-api-boundary-prototype.sql
       - name: Prototype RLS-enforced authority fence (disposable roles; not a production design)
         env:
           PGPASSWORD: postgres

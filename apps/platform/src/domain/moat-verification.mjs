@@ -1,5 +1,5 @@
 import { DomainError } from "./enquiries.mjs";
-import { validateGovernedEvidenceReferences } from "./moat-measurements.mjs";
+import { METRIC_UNITS, validateGovernedEvidenceReferences } from "./moat-measurements.mjs";
 
 const VERIFICATION_OUTCOMES = Object.freeze(["verified", "rejected", "unavailable", "revoked"]);
 const RECONCILIATION_STATES = Object.freeze(["reconciled", "partial", "unreconciled", "conflict"]);
@@ -57,6 +57,7 @@ export function validateEvidenceVerification(input) {
 export function validateMetricObservation(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new DomainError("VALIDATION_ERROR", "A metric observation is required.");
   const unit = text(input.unit, "unit", 40);
+  if (!METRIC_UNITS.includes(unit)) throw new DomainError("METRIC_UNIT_INVALID", "The observation unit is not recognised.");
   const numerator = finiteNonNegative(input.numeratorValue, "numeratorValue");
   const denominator = input.denominatorValue == null ? null : finiteNonNegative(input.denominatorValue, "denominatorValue");
   const value = finiteNonNegative(input.value, "value");

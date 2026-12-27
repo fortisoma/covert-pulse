@@ -42,7 +42,7 @@ function canonicalTimestamp(value, field) {
  * This binds the signature to the tenant, metric scope, export snapshot,
  * governed evidence digest, page-completion claim and record-level ledger.
  */
-export function buildSourceExportAttestationPayload({ manifest, scope } = {}) {
+export function buildSourceExportAttestationPayload({ manifest, scope, attestation = manifest?.sourceAttestation } = {}) {
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
     fail("SOURCE_ATTESTATION_INVALID", "A source export manifest is required.");
   }
@@ -70,8 +70,19 @@ export function buildSourceExportAttestationPayload({ manifest, scope } = {}) {
       !Number.isSafeInteger(pagination.pageCount) || pagination.pageCount < 1) {
     fail("SOURCE_ATTESTATION_INVALID", "Source pagination claims are required.");
   }
+  if (!attestation || attestation.algorithm !== "Ed25519") {
+    fail("SOURCE_ATTESTATION_INVALID", "Ed25519 attestation metadata is required.");
+  }
+  const signedAttestation = Object.freeze({
+    algorithm: attestation.algorithm,
+    keyId: requiredText(attestation.keyId, "sourceAttestation.keyId", 200),
+    attestationId: requiredText(attestation.attestationId, "sourceAttestation.attestationId", 300),
+    issuedAt: canonicalTimestamp(attestation.issuedAt, "sourceAttestation.issuedAt"),
+    expiresAt: canonicalTimestamp(attestation.expiresAt, "sourceAttestation.expiresAt")
+  });
   return Object.freeze({
     version: "source-export-attestation/v1",
+    attestation: signedAttestation,
     tenantId: requiredText(scope.tenantId, "scope.tenantId", 128),
     sourceSystem: requiredText(scope.sourceSystem, "scope.sourceSystem"),
     metricId: requiredText(scope.metricId, "scope.metricId", 100),
@@ -94,8 +105,8 @@ export function buildSourceExportAttestationPayload({ manifest, scope } = {}) {
 }
 
 /** Canonical UTF-8 JSON representation that source signers must sign. */
-export function serializeSourceExportAttestationPayload({ manifest, scope } = {}) {
-  return stableJson(buildSourceExportAttestationPayload({ manifest, scope }));
+export function serializeSourceExportAttestationPayload({ manifest, scope, attestation = manifest?.sourceAttestation } = {}) {
+  return stableJson(buildSourceExportAttestationPayload({ manifest, scope, attestation }));
 }
 
 /**
@@ -150,7 +161,7 @@ export function createSourceExportAttestationVerifier({
       const now = nowValue instanceof Date ? nowValue.getTime() : Date.parse(nowValue);
       if (!Number.isFinite(now)) fail("SOURCE_ATTESTATION_CLOCK_INVALID", "The verifier clock returned an invalid time.", 503);
       if (issuedAt > now + allowedClockSkewMs || expiresAt <= now || expiresAt <= issuedAt ||
-          now - issuedAt > maxAttestationAgeMs) {
+          now - issuedAt > maxAttestationAgeMs || expiresAt - issuedAt > maxAttestationAgeMs) {
         fail("SOURCE_ATTESTATION_EXPIRED", "The source export attestation is expired, stale or not yet valid.", 409);
       }
 
@@ -174,7 +185,7 @@ export function createSourceExportAttestationVerifier({
 
       const signature = requiredText(attestation.signature, "sourceAttestation.signature", 2048);
       if (!/^[A-Za-z0-9_-]+$/.test(signature)) fail("SOURCE_ATTESTATION_INVALID", "The Ed25519 signature encoding is invalid.");
-      const payload = buildSourceExportAttestationPayload({ manifest, scope });
+      const payload = buildSourceExportAttestationPayload({ manifest, scope, attestation });
       if (payload.expectedRecordCount !== facts.length) {
         fail("SOURCE_ATTESTATION_COUNT_MISMATCH", "The signed source export count does not match the returned fact population.", 403);
       }
@@ -182,7 +193,7 @@ export function createSourceExportAttestationVerifier({
       try {
         signatureValid = verifySignature(
           null,
-          Buffer.from(serializeSourceExportAttestationPayload({ manifest, scope }), "utf8"),
+          Buffer.from(serializeSourceExportAttestationPayload({ manifest, scope, attestation }), "utf8"),
           createPublicKey(trustedKey.publicKeyPem),
           Buffer.from(signature, "base64url")
         );

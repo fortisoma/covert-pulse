@@ -1,0 +1,93 @@
+-- COVERT PULSE known-boundary diagnostic (PostgreSQL 16).
+--
+-- PURPOSE: Reproduce two already-identified trust-boundary weaknesses against
+-- the disposable fixtures created by tenant-isolation.sql. This is NOT a
+-- security acceptance test and must NOT be interpreted as a passing security
+-- proof. It intentionally succeeds only when the current weaknesses reproduce.
+--
+-- Run only in a disposable database after migrations 001-006 and
+-- tenant-isolation.sql. The fixture IDs below are owned by that test script.
+-- Example:
+--   psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+--     -f apps/platform/database/tests/known-boundary-diagnostics.sql
+--
+-- No production credentials or customer data. All state changes are rolled
+-- back. The script requires an administrative test connection and the fixture
+-- role covert_pulse_test_runtime.
+
+\\set ON_ERROR_STOP on
+
+BEGIN;
+
+-- Diagnostic A: demonstrate that RLS currently permits direct business-table
+-- access after tenant suspension, because the affected policies test active
+-- membership but omit active parent-tenant status.
+UPDATE public.tenants
+SET status = 'suspended'
+WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+SET LOCAL ROLE covert_pulse_test_runtime;
+SELECT set_config('app.tenant_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
+SELECT set_config('app.user_id', '11111111-1111-4111-8111-111111111111', true);
+
+DO $suspension_gap$
+DECLARE
+  relation_name text;
+  visible_rows bigint;
+BEGIN
+  FOREACH relation_name IN ARRAY ARRAY[
+    'tenants',
+    'tenant_memberships',
+    'enquiries',
+    'follow_up_tasks',
+    'enquiry_activities',
+    'audit_events',
+    'quotes',
+    'invoices',
+    'invoice_payments',
+    'invoice_payment_idempotency'
+  ] LOOP
+    EXECUTE format('SELECT count(*) FROM public.%I', relation_name)
+      INTO visible_rows;
+    IF visible_rows = 0 THEN
+      RAISE EXCEPTION
+        'suspension-gap reproduction did not occur for relation %; expected fixture rows to remain visible under current policies',
+        relation_name;
+    END IF;
+    RAISE NOTICE 'KNOWN GAP REPRODUCED: suspended tenant can read % row(s) from %',
+      visible_rows, relation_name;
+  END LOOP;
+END
+$suspension_gap$;
+
+-- Diagnostic B: demonstrate that the database role itself can replace both
+-- custom context settings with another valid tenant/user pair. RLS then treats
+-- those caller-supplied values as the context. This does not establish that
+-- an external HTTP caller can reach the database; it demonstrates that GUCs
+-- alone are not a database-authenticated principal.
+SELECT set_config('app.tenant_id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true);
+SELECT set_config('app.user_id', '22222222-2222-4222-8222-222222222222', true);
+
+DO $identity_substitution$
+DECLARE
+  visible_enquiries bigint;
+  visible_invoices bigint;
+BEGIN
+  SELECT count(*) INTO visible_enquiries FROM public.enquiries;
+  SELECT count(*) INTO visible_invoices FROM public.invoices;
+
+  IF visible_enquiries = 0 OR visible_invoices = 0 THEN
+    RAISE EXCEPTION
+      'identity-substitution reproduction did not occur; expected Tenant B fixture records to be visible after caller-set GUC replacement';
+  END IF;
+
+  RAISE NOTICE
+    'KNOWN GAP REPRODUCED: runtime SQL role substituted a valid tenant/user pair and read % enquiry row(s), % invoice row(s)',
+    visible_enquiries, visible_invoices;
+END
+$identity_substitution$;
+
+ROLLBACK;
+RESET ROLE;
+
+\echo 'DIAGNOSTIC COMPLETE: known weaknesses were reproduced in a disposable database. This is not a security pass.'

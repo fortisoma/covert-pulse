@@ -43,7 +43,8 @@ export function validateSourcePageChain({ pages, parsedRecordIds, snapshotId, pa
   if (new Set(expectedIds).size !== expectedIds.length) {
     fail("SOURCE_PAGE_CHAIN_DUPLICATE_RECORD", "The parsed export contains duplicate record IDs.", 409);
   }
-  const seenCursors = new Set();
+  const issuedCursors = new Set();
+  const consumedCursors = new Set();
   const flattened = [];
   let previousNextCursor = null;
   const canonicalPages = pages.map((page, index) => {
@@ -56,14 +57,18 @@ export function validateSourcePageChain({ pages, parsedRecordIds, snapshotId, pa
     if (requestCursor !== previousNextCursor) {
       fail("SOURCE_PAGE_CHAIN_CURSOR_GAP", "Page request cursors are not contiguous.", 409);
     }
-    if (requestCursor !== null && seenCursors.has(requestCursor)) {
-      fail("SOURCE_PAGE_CHAIN_CURSOR_REPLAY", "A pagination cursor was replayed.", 409);
+    if (requestCursor !== null) {
+      if (consumedCursors.has(requestCursor) || !issuedCursors.has(requestCursor)) {
+        fail("SOURCE_PAGE_CHAIN_CURSOR_REPLAY", "A pagination cursor was replayed or was never issued by the preceding page.", 409);
+      }
+      consumedCursors.add(requestCursor);
     }
-    if (nextCursor !== null && (seenCursors.has(nextCursor) || nextCursor === requestCursor)) {
-      fail("SOURCE_PAGE_CHAIN_CURSOR_REPLAY", "A pagination cursor was repeated or looped.", 409);
+    if (nextCursor !== null) {
+      if (issuedCursors.has(nextCursor) || consumedCursors.has(nextCursor) || nextCursor === requestCursor) {
+        fail("SOURCE_PAGE_CHAIN_CURSOR_REPLAY", "A pagination cursor was repeated or looped.", 409);
+      }
+      issuedCursors.add(nextCursor);
     }
-    if (requestCursor !== null) seenCursors.add(requestCursor);
-    if (nextCursor !== null) seenCursors.add(nextCursor);
     const recordIds = page.recordIds.map((id, itemIndex) =>
       requiredText(id, "pages[" + index + "].recordIds[" + itemIndex + "]", 200)
     );

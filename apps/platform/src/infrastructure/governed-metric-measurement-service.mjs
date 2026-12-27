@@ -177,7 +177,7 @@ export function createGovernedMetricMeasurementService({
         }
         const coverage = validateSourcePopulationCoverage({
           manifest: result.coverageManifest, facts: result.facts,
-          verification: coverageVerification,
+          verification: coverageVerification, evidenceReferences: evidence,
           expectedScope: {
             tenantId: principal.tenantId, sourceSystem, metricId,
             calculationVersion: definition.calculationVersion, periodStart, periodEnd

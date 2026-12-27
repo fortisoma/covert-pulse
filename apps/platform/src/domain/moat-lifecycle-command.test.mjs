@@ -253,6 +253,37 @@ test("accepts valid early-year ISO calendar dates without JavaScript year remapp
   assert.equal(result.result.recordedAt, "0001-01-01T00:00:00.000Z");
 });
 
+test("rejects accessor-backed factory and receipt-resolver inputs before reading them", () => {
+  let factoryGetterCalled = false;
+  const factoryInput = { ...base() };
+  Object.defineProperty(factoryInput, "tenantId", {
+    enumerable: true,
+    get() {
+      factoryGetterCalled = true;
+      return "tenant-1";
+    }
+  });
+  assert.throws(() => createMetricLifecycleCommandEnvelope(factoryInput), {
+    code: "MOAT_LIFECYCLE_COMMAND_INVALID"
+  });
+  assert.equal(factoryGetterCalled, false);
+
+  const command = createMetricLifecycleCommandEnvelope(base());
+  let receiptGetterCalled = false;
+  const resolverInput = { command };
+  Object.defineProperty(resolverInput, "receipt", {
+    enumerable: true,
+    get() {
+      receiptGetterCalled = true;
+      return null;
+    }
+  });
+  assert.throws(() => resolveMetricLifecycleCommandReceipt(resolverInput), {
+    code: "MOAT_LIFECYCLE_COMMAND_INVALID"
+  });
+  assert.equal(receiptGetterCalled, false);
+});
+
 test("rejects enumerable getters on command envelopes without invoking them", () => {
   const command = createMetricLifecycleCommandEnvelope(base());
   let getterCalled = false;

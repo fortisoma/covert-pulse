@@ -13,6 +13,12 @@ function requiredText(value, field) {
   return value;
 }
 
+function isPostgresServerError(error) {
+  return typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code) &&
+    typeof error?.severity === "string" &&
+    ["ERROR", "FATAL", "PANIC"].includes(error.severity);
+}
+
 function makeError(code, message, status = 503) {
   const error = new Error(message);
   error.code = code;
@@ -34,6 +40,7 @@ export function createPostgresPrimaryReadBoundary({ pool, expectedDatabase } = {
 
       const client = await pool.connect();
       let transactionOpen = false;
+      let commitAttempted = false;
       let discardError = null;
       try {
         await client.query("BEGIN READ ONLY");
@@ -62,10 +69,24 @@ export function createPostgresPrimaryReadBoundary({ pool, expectedDatabase } = {
           }
         }));
 
+        commitAttempted = true;
         await client.query("COMMIT");
         transactionOpen = false;
+        commitAttempted = false;
         return result;
       } catch (error) {
+        if (commitAttempted && !isPostgresServerError(error)) {
+          discardError = error instanceof Error
+            ? error
+            : new Error("PostgreSQL primary-read commit acknowledgement was lost.");
+          throw makeError(
+            "POSTGRES_PRIMARY_READ_OUTCOME_UNKNOWN",
+            "The primary read could not be conclusively completed; resolve it with a new primary read."
+          );
+        }
+        if (commitAttempted && isPostgresServerError(error)) {
+          commitAttempted = false;
+        }
         if (transactionOpen) {
           try {
             await client.query("ROLLBACK");

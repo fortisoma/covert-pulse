@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { DomainError } from "../domain/enquiries.mjs";
-import { validateSourceSelectionContract } from "./moat-source-selection.mjs";
+import { validateSourceSelectionContract } from "../domain/moat-source-selection.mjs";
 
 function fail(code, message, status = 400) {
   throw new DomainError(code, message, status);

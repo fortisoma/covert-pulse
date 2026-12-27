@@ -155,6 +155,23 @@ A single operation must:
 
 If logout, revocation, rotation or expiry wins the race, verification must fail. A stale activity write must never reactivate a credential or overwrite a revocation. If activity write throttling is later approved, its maximum interval and idle-expiry precision must be explicit and tested.
 
+
+### 5.1.1 Authentication linearization and in-flight revocation
+
+The successful verify-and-record-activity transaction is the authentication linearization point. It must commit only after confirming the presented credential is current, active, non-revoked, within both expiry bounds, bound to the expected identity and acceptable under the current restore/security epoch. The verifier returns the identity only after commit.
+
+Verification and revocation must serialize against the same authoritative family/generation state:
+- If revocation commits first, verification returns unauthenticated.
+- If verification commits first, that request is authenticated as of that linearization point. A later revocation blocks subsequent verification but does not inherently cancel application work already in flight.
+- The application must define bounded in-flight request behaviour. Long-running, queued or deferred work must revalidate authority at execution time.
+- Tenant membership and business role remain independently rechecked inside each protected business transaction.
+- A step-up-protected high-impact operation must validate and consume its grant against the exact current session family and generation at the operation boundary. Revocation or generation replacement before consumption makes the grant unusable.
+- Where session state and the business mutation do not share an approved atomic transaction, use the reviewed durable action-intent/idempotency protocol. Do not imply cross-store atomic revocation or retroactive cancellation.
+
+This definition prevents two unsafe assumptions: that a revocation racing after a successful verification can retroactively stop arbitrary application code, and that a request principal may be reused indefinitely after the request boundary.
+
+Required concurrency tests must force both serial orders (revoke-before-verify and verify-before-revoke), assert that no verification linearized after revocation succeeds, and prove that a stale step-up grant cannot authorise a mutation after its bound generation is revoked or superseded.
+
 ### 5.2 Rotation
 
 Rotation must be one atomic family-generation transition:

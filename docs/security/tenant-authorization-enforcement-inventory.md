@@ -157,3 +157,10 @@ The disposable authority-fence test now establishes a REPEATABLE READ transactio
 The negative control is intentionally expected to reproduce stale-snapshot admission; it is not a passing security assertion. Safe ordering has so far been demonstrated only at READ COMMITTED. If the negative control reproduces, a production design must either strictly constrain protected transactions to READ COMMITTED with enforcement at the database boundary, or use an authority-validation design that remains correct under the application's supported isolation levels. SERIALIZABLE remains untested. Exact-head CI is pending.
 
 The disposable cleanup was also corrected to drop the schema (and dependent policy/trigger functions) before dropping role-owned grants, addressing a cleanup dependency warning observed in the prior CI run.
+
+
+### 8.2 Paired-GUC identity substitution negative control (exact-head CI pending)
+
+The authority-fence prototype now includes two tenants and two matching active users. Its forced-RLS policy requires the row tenant to match `app.tenant_id` and requires the authority helper to validate `app.user_id` membership. Starting from Tenant A / User A, the runtime SQL role changes only the tenant setting to Tenant B (denied), then only the user setting to User B (denied), and finally changes both settings to the valid Tenant B / User B pair. The expected negative control is that the complete pair substitution reads Tenant B's record successfully.
+
+This demonstrates the remaining identity-provenance gap even when the row tenant is explicitly compared with the tenant GUC: custom settings are caller-settable by arbitrary SQL under the shared runtime credential. A successful test is an expected vulnerability reproduction, not evidence of tenant isolation. The test must complete on the exact branch head before this result is considered verified. Production remains blocked pending an independently authenticated identity context or a materially different database identity boundary, together with full adversarial integration coverage.

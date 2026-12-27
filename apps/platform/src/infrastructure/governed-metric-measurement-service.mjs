@@ -5,6 +5,13 @@ import { calculateMetric } from "../domain/moat-calculations.mjs";
 import { reconcileMetricObservations } from "../domain/moat-reconciliation.mjs";
 import { isVerifiedTenantPrincipal } from "./tenant-principal.mjs";
 import { validateSourcePopulationCoverage } from "../domain/moat-source-coverage.mjs";
+import {
+  calculateSourceSelectionContractDigest,
+  evaluateSourceSelection,
+  validateSourceSelectionContract,
+  validateSourceSelectionConformance
+} from "../domain/moat-source-selection.mjs";
+import { calculateSourceRecordIdsDigest } from "./source-export-attestation-verifier.mjs";
 
 function fail(code, message, status = 400) {
   throw new DomainError(code, message, status);
@@ -38,6 +45,7 @@ export function createGovernedMetricMeasurementService({
   reconciliationPolicyRegistry,
   sourceAdapters,
   sourceAccessPolicy,
+  sourceSelectionContractRegistry,
   evidenceVerifier,
   sourceCoverageVerifier,
   observationIdFactory = randomUUID,
@@ -52,6 +60,9 @@ export function createGovernedMetricMeasurementService({
     throw new TypeError("A server-controlled metric source adapter registry is required.");
   }
   if (typeof sourceAccessPolicy?.authorizeMetricRead !== "function") throw new TypeError("A trusted metric source-access policy is required.");
+  if (typeof sourceSelectionContractRegistry?.getApprovedSourceSelectionContract !== "function") {
+    throw new TypeError("An approved source-selection contract registry is required.");
+  }
   if (typeof evidenceVerifier?.verify !== "function") throw new TypeError("A governed evidence verifier is required.");
   if (typeof sourceCoverageVerifier?.verifyCoverage !== "function") throw new TypeError("An independent source coverage verifier is required.");
   if (typeof observationIdFactory !== "function" || typeof clock !== "function") throw new TypeError("Valid ID and clock factories are required.");
@@ -99,6 +110,23 @@ export function createGovernedMetricMeasurementService({
           sourceResults.push(Object.freeze({ sourceSystem, status: "unavailable", reason: "No server-registered adapter exists for this expected source." }));
           continue;
         }
+
+        let rawSelectionContract;
+        try {
+          rawSelectionContract = await sourceSelectionContractRegistry.getApprovedSourceSelectionContract({
+            tenantId: principal.tenantId, sourceSystem, metricId
+          });
+        } catch {
+          fail("METRIC_SOURCE_SELECTION_CONTRACT_UNAVAILABLE", "The approved source-selection contract registry is unavailable.", 503);
+        }
+        if (!rawSelectionContract) {
+          fail("METRIC_SOURCE_SELECTION_CONTRACT_REQUIRED", "An approved source-selection contract is required for every expected source.", 503);
+        }
+        const selectionContract = validateSourceSelectionContract(rawSelectionContract);
+        if (selectionContract.sourceSystem !== sourceSystem || selectionContract.metricId !== metricId) {
+          fail("METRIC_SOURCE_SELECTION_CONTRACT_SCOPE_MISMATCH", "The approved source-selection contract is outside the requested source or metric scope.", 403);
+        }
+        const selectionContractDigest = calculateSourceSelectionContractDigest(selectionContract);
 
         let accessDecision;
         try {
@@ -151,6 +179,49 @@ export function createGovernedMetricMeasurementService({
             postflightDecision.policyVersion !== accessDecision.policyVersion ||
             typeof postflightDecision.decisionId !== "string" || !postflightDecision.decisionId.trim()) {
           fail("METRIC_SOURCE_ACCESS_DENIED", "The metric source-access policy did not approve the returned source metadata.", 403);
+        }
+
+        const coverageManifest = result.coverageManifest;
+        if (!coverageManifest || coverageManifest.selectionVersion !== selectionContract.version ||
+            coverageManifest.selectionContractDigest !== selectionContractDigest) {
+          fail("METRIC_SOURCE_SELECTION_CONTRACT_MISMATCH", "The source export does not bind to the approved selection contract version and digest.", 403);
+        }
+        if (!Array.isArray(result.selectionRecords) || result.selectionRecords.length === 0) {
+          fail("METRIC_SOURCE_SELECTION_RECORDS_REQUIRED", "The complete normalised source record set is required for independent population selection.", 409);
+        }
+        const expectedSelection = evaluateSourceSelection({
+          contract: selectionContract, records: result.selectionRecords, periodStart, periodEnd
+        });
+        validateSourceSelectionConformance({
+          contract: selectionContract,
+          fixtures: [{
+            fixtureId: sourceSystem + "-" + metricId + "-" + selectionContract.version,
+            sourceRecords: result.selectionRecords, periodStart, periodEnd,
+            adapterResult: {
+              includedRecordIds: coverageManifest.includedRecordIds,
+              excludedRecords: coverageManifest.excludedRecords
+            }
+          }]
+        });
+        const selectionRecordIdsDigest = calculateSourceRecordIdsDigest(
+          result.selectionRecords.map((record, index) => requiredText(
+            record?.[selectionContract.fields.recordId], "selectionRecords[" + index + "].recordId", 200
+          ))
+        );
+        if (selectionRecordIdsDigest !== coverageManifest.sourceRecordIdsDigest) {
+          fail("METRIC_SOURCE_SELECTION_RECORD_SET_MISMATCH", "The selection records do not match the signed source export record-ID set.", 403);
+        }
+        const expectedIncluded = new Set(expectedSelection.includedRecordIds);
+        const factsById = new Map();
+        for (const [index, fact] of (Array.isArray(result.facts) ? result.facts : []).entries()) {
+          const recordId = requiredText(fact?.recordId, "facts[" + index + "].recordId", 200);
+          if (factsById.has(recordId)) fail("METRIC_SOURCE_SELECTION_DUPLICATE_FACT", "The metric adapter returned duplicate fact IDs.", 409);
+          factsById.set(recordId, fact);
+        }
+        if (factsById.size !== expectedSelection.sourceRecordCount ||
+            expectedSelection.includedRecordIds.some(id => factsById.get(id)?.eligible !== true) ||
+            expectedSelection.excludedRecords.some(item => factsById.get(item.recordId)?.eligible !== false)) {
+          fail("METRIC_SOURCE_SELECTION_FACT_MISMATCH", "Metric fact eligibility does not match the independently evaluated source-selection contract.", 403);
         }
 
         const evidence = validateGovernedEvidenceReferences(result.evidence, "source.evidence");

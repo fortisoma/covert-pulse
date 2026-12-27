@@ -73,21 +73,25 @@ export function createTenantPrincipalResolver({ sessionVerifier, membershipDirec
       const issuer = claims?.issuer;
       const subject = claims?.subject;
       const expiresAt = claims?.expiresAt;
-      let now;
-      try {
-        now = clock();
-      } catch {
-        throw authenticationError(
-          "Authentication time validation is temporarily unavailable.",
-          "SESSION_SERVICE_UNAVAILABLE"
-        );
-      }
-      if (typeof now !== "number" || !Number.isFinite(now) || now < 0) {
-        throw authenticationError(
-          "Authentication time validation is temporarily unavailable.",
-          "SESSION_SERVICE_UNAVAILABLE"
-        );
-      }
+      const readTrustedTime = () => {
+        let value;
+        try {
+          value = clock();
+        } catch {
+          throw authenticationError(
+            "Authentication time validation is temporarily unavailable.",
+            "SESSION_SERVICE_UNAVAILABLE"
+          );
+        }
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+          throw authenticationError(
+            "Authentication time validation is temporarily unavailable.",
+            "SESSION_SERVICE_UNAVAILABLE"
+          );
+        }
+        return value;
+      };
+      const now = readTrustedTime();
       if (typeof issuer !== "string" || !issuer.trim() ||
           typeof subject !== "string" || !subject.trim() ||
           typeof expiresAt !== "number" || !Number.isFinite(expiresAt) ||
@@ -107,6 +111,12 @@ export function createTenantPrincipalResolver({ sessionVerifier, membershipDirec
           "The authentication service is temporarily unavailable.",
           "SESSION_SERVICE_UNAVAILABLE"
         );
+      }
+      // Membership lookup can be slow. Re-check expiry immediately before
+      // issuing the principal so a session that expires during that lookup
+      // cannot reach the protected route.
+      if (expiresAt <= readTrustedTime()) {
+        throw authenticationError("The session is invalid or has expired.");
       }
       if (!membership) {
         throw authenticationError("An active membership is required for this workspace.", "FORBIDDEN");

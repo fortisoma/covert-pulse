@@ -22,6 +22,16 @@ test("an authenticated empty snapshot can represent a zero-record population", (
   assert.match(result.populationDigest, /^[a-f0-9]{64}$/);
 });
 
+test("population digest is invariant to source record ordering", () => {
+  const records = [
+    { recordId: "zeta", eventAt: "2026-12-01T13:00:00Z", firstObservedAt: "2026-12-01T13:01:00Z" },
+    { recordId: "alpha", eventAt: "2026-12-01T14:00:00Z", firstObservedAt: "2026-12-01T14:01:00Z" }
+  ];
+  const forward = evaluateHistoricalPopulation({ snapshot, records });
+  const reverse = evaluateHistoricalPopulation({ snapshot, records: [...records].reverse() });
+  assert.equal(forward.populationDigest, reverse.populationDigest);
+});
+
 test("late arrivals are excluded from the frozen population and identified", () => {
   const result = evaluateHistoricalPopulation({ snapshot, records: [
     { recordId: "on-time", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" },

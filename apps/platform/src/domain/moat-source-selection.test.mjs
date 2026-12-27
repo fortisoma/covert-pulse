@@ -10,6 +10,7 @@ const contract = {
   contractId: "crm-lead-response-population",
   version: "1.0.0",
   sourceSystem: "crm",
+  metricId: "lead-response",
   timezone: "Europe/London",
   fields: {
     recordId: "id", timestamp: "createdAt", status: "status",

@@ -266,3 +266,18 @@ At commit `aae779630e92342064b0e671ecae830315cfc691`, pull-request workflow `521
 This verifies the bounded B3 harness on the exact recorded commit and CI environment. It does not expand the experiment's scope: one direct PostgreSQL database, one node-postgres Pool, one checked-out active connection and one idle connection. The disposable administrator still supplies the termination authority. It is not evidence of PgBouncer/transaction-pool behaviour, multiple application processes or pools, connection-creation race closure, least-privilege production revocation, or authority-change serialization.
 
 **B3 result: VERIFIED AS A DISPOSABLE MECHANICS EXPERIMENT ONLY.** Prototype B as a whole remains incomplete; no identity topology or production revocation mechanism is selected or approved.
+
+### Prototype B4 — independent-pool and authority-ordering experiments (CI pending)
+
+Two additional disposable PostgreSQL 16 experiments have been added:
+
+- `isolated-identity-node-multi-pool-revocation-prototype.mjs` creates two independently constructed `node-postgres` pools in one Node.js process. Each pool holds one active transaction and one idle connection. The harness disables new logins, terminates the four observed backends, and checks pool eviction, failed reconnects and rollback. The first CI attempt exposed an unhandled-rejection defect in the test harness: backend termination could arrive before the test awaited the query promise. The promise now receives rejection handling immediately at creation. The corrected exact commit must pass CI before this experiment is verified.
+- `isolated-identity-authority-ordering-prototype.mjs` exercises transaction-scoped shared/exclusive PostgreSQL advisory locks using two independent sessions. It tests both required orderings: an earlier protected transaction holds a shared lock while revocation waits for the exclusive lock; and revocation holds the exclusive lock while later protected work waits, then reads the committed inactive membership and does not mutate business data.
+
+The authority-ordering test is deliberately a **database semantics experiment**, not a proposed production architecture. It uses a disposable administrator and demonstrates only that PostgreSQL transaction-scoped advisory locks can provide the tested ordering when both participants voluntarily acquire the same key. It does not prove that all repository methods, direct SQL, RLS policies, SECURITY DEFINER functions, background jobs, maintenance tasks or connection paths are forced to participate. It does not establish collision-free lock-key derivation, tenant-wide lock governance, privilege boundaries, lock-order deadlock freedom, transaction isolation coverage, or safe retry semantics. An advisory lock that one protected path can omit is not an authorization control.
+
+**Required next review:** map every protected operation and every authority mutation to a single unavoidable enforcement boundary, then test bypass attempts. The runtime's current least-privilege grants prohibit casually adding row-update privileges to acquire row locks. A narrowly scoped database API or a separately hardened lock function may be evaluated only as a disposable prototype; no such mechanism is selected or approved.
+
+The multi-pool test remains limited to two pools in one process and one direct database. It is not a multi-host fleet or concurrent connection-creation race proof. Neither B4 experiment changes the known caller-controlled GUC, tenant-suspension, or production authorization findings.
+
+CI status at time of documentation: pending for the exact current commit. No pass is claimed.

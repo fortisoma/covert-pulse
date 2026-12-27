@@ -115,7 +115,14 @@ export function createTenantPrincipalResolver({ sessionVerifier, membershipDirec
       // Membership lookup can be slow. Re-check expiry immediately before
       // issuing the principal so a session that expires during that lookup
       // cannot reach the protected route.
-      if (expiresAt <= readTrustedTime()) {
+      const finalNow = readTrustedTime();
+      if (finalNow < now) {
+        throw authenticationError(
+          "Authentication time validation is temporarily unavailable.",
+          "SESSION_SERVICE_UNAVAILABLE"
+        );
+      }
+      if (expiresAt <= finalNow) {
         throw authenticationError("The session is invalid or has expired.");
       }
       if (!membership) {

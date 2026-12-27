@@ -248,3 +248,37 @@ test("cancels only a pending tenant-scoped follow-up task with a version guard",
   ]);
   assert.equal(fake.calls.at(-1).sql, "COMMIT");
 });
+
+
+test("follow-up cancellation, activity and audit remain atomic when the audit write fails", async () => {
+  const fake = fakePool({ failOn: "INSERT INTO audit_events" });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(repository.withTenantTransaction(principal, async tx => {
+    await tx.cancelFollowUpTask(
+      "aaaaaaaa-0000-4000-8000-000000000002",
+      1,
+      { updatedAt: "2026-12-27T09:00:00.000Z", version: 2 }
+    );
+    await tx.appendActivity({
+      id: "aaaaaaaa-0000-4000-8000-000000000003",
+      enquiryId: "aaaaaaaa-0000-4000-8000-000000000001",
+      eventType: "follow_up_task.cancelled",
+      summary: "Follow-up task cancelled: Call customer",
+      metadata: { taskId: "aaaaaaaa-0000-4000-8000-000000000002", version: 2 },
+      occurredAt: "2026-12-27T09:00:00.000Z"
+    });
+    await tx.appendAudit({
+      id: "aaaaaaaa-0000-4000-8000-000000000004",
+      entityType: "follow_up_task",
+      entityId: "aaaaaaaa-0000-4000-8000-000000000002",
+      action: "follow_up_task.cancelled",
+      occurredAt: "2026-12-27T09:00:00.000Z",
+      metadata: { enquiryId: "aaaaaaaa-0000-4000-8000-000000000001", version: 2 }
+    });
+  }), /simulated database failure/);
+  assert.ok(fake.calls.some(call => call.sql.startsWith("UPDATE follow_up_tasks SET status = 'cancelled'")));
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO enquiry_activities")));
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO audit_events")));
+  assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
+  assert.equal(fake.released, true);
+});

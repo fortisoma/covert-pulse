@@ -153,6 +153,9 @@ export function createSourceExportAttestationVerifier({
       if (scope?.tenantId !== principal.tenantId) {
         fail("SOURCE_ATTESTATION_SCOPE_MISMATCH", "The attestation scope does not match the verified tenant.", 403);
       }
+      if (!Array.isArray(manifest?.includedRecordIds) || !Array.isArray(manifest?.excludedRecords)) {
+        fail("SOURCE_ATTESTATION_INVALID", "The platform inclusion/exclusion ledger is required for coverage verification.");
+      }
       const attestation = manifest?.sourceAttestation;
       if (!attestation || attestation.algorithm !== "Ed25519") {
         fail("SOURCE_ATTESTATION_REQUIRED", "A source-native Ed25519 export attestation is required.", 409);
@@ -248,8 +251,8 @@ export function createSourceExportAttestationVerifier({
         tenantId: payload.tenantId, sourceSystem: payload.sourceSystem, metricId: payload.metricId,
         calculationVersion: payload.calculationVersion, periodStart: payload.periodStart, periodEnd: payload.periodEnd,
         expectedRecordCount: payload.expectedRecordCount,
-        includedRecordCount: payload.includedRecordIds.length,
-        excludedRecordCount: payload.excludedRecords.length,
+        includedRecordCount: manifest.includedRecordIds.length,
+        excludedRecordCount: manifest.excludedRecords.length,
         paginationComplete: payload.paginationComplete,
         verifierId: verifierId.trim(), verificationId: attestationId, checkedAt,
         trustedKeyId: keyId, replayClaimId: replayDecision.claimId

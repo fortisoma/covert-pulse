@@ -375,6 +375,25 @@ test("no-opportunity rationale requires an independent reviewer", async () => {
   assert.equal(events.at(-1).eventType, "moat.review_decided");
 });
 
+test("a repeated no-opportunity review with the same decision ID returns the original decision", async () => {
+  const { service, events } = fixture();
+  const record = await service.createNoMoatRationale(ownerA, {
+    scopeType: "platform_capability", scopeId: "health-endpoint",
+    rationale: "No credible moat opportunity.", reviewAt: "2027-01-15T12:00:00Z"
+  });
+  const request = {
+    decisionId: record.id, reviewDecisionId: "stable-no-moat-review-001",
+    decision: "approve", rationale: "Independent review confirms scope."
+  };
+  const first = await service.reviewNoMoatRationale(reviewerA, request);
+  const retry = await service.reviewNoMoatRationale(reviewerA, request);
+  assert.equal(retry.reviewDecisionId, first.reviewDecisionId);
+  assert.equal(events.filter(event => event.eventType === "moat.review_decided").length, 1);
+  await assert.rejects(service.reviewNoMoatRationale(reviewerA, {
+    ...request, rationale: "Altered request."
+  }), { code: "IDEMPOTENCY_KEY_REUSE" });
+});
+
 test("records explicit no-opportunity rationale without pretending a moat exists", async () => {
   const { service, events } = fixture();
   const record = await service.createNoMoatRationale(ownerA, {

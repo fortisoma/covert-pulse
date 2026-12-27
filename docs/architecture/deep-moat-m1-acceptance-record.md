@@ -89,3 +89,8 @@ The pure-domain temporal evaluator at `apps/platform/src/domain/moat-historical-
 **Commercial moat status: NOT DEMONSTRATED.**
 
 A later acceptance must cite a specific commit, test runs and reviewer decision. A green CI run alone cannot change this decision.
+## 8. Empty-population calculation gate
+
+The deterministic calculator now distinguishes a valid zero-record source population from a numeric zero metric. When there are no eligible facts, it requires an explicit, versioned empty-population policy bound to the metric ID and calculation version. The supported outcomes are `zero` (only for count and sum), `undefined` (null value with an explicit undefined result state), or `block` (withhold the calculation). A policy scope mismatch fails closed.
+
+This closes the prior mismatch between the historical population evaluator, which permits a valid empty source population, and the metric calculator, which previously rejected every empty eligible population. It does not prove that the source snapshot is complete, select a policy for any real metric, or authorise a metric result. Metric-specific policy approval remains outstanding; M1 remains partially implemented and unaccepted.

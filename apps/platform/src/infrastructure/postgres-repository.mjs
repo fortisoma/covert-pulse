@@ -219,6 +219,13 @@ export function createPostgresRepository({ pool }) {
               [tenantId,enquiryId?requireUuid(enquiryId,"enquiryId"):null,status??null,limit]);
             return r.rows.map(mapQuote);
           },
+          async listDueQuotes({asOf,limit}) {
+            const r=await client.query(`SELECT ${QUOTE_COLUMNS} FROM quotes
+              WHERE tenant_id=$1 AND status='issued' AND expires_at IS NOT NULL AND expires_at <= $2
+              ORDER BY expires_at ASC,id ASC LIMIT $3 FOR UPDATE`,
+              [tenantId,asOf,limit]);
+            return r.rows.map(mapQuote);
+          },
           async updateQuote(id,expectedVersion,patch) {
             const r=await client.query(`UPDATE quotes SET status=$4,issued_at=$5,decided_at=$6,updated_at=$7,version=$8
               WHERE tenant_id=$1 AND id=$2 AND version=$3 RETURNING ${QUOTE_COLUMNS}`,

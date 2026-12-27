@@ -61,6 +61,21 @@ test("lifecycle events require governed evidence metadata", () => {
   })), { code: "EVIDENCE_INTEGRITY_REQUIRED" });
 });
 
+test("lifecycle events must advance one known stage and review actor must match reviewer", () => {
+  assert.throws(() => validateMoatEvent(event({
+    eventType: "moat.lifecycle_advanced",
+    metadata: { from: "identify", to: "operate", rationale: "Skip stages.", evidence: [], maturityLevelUnchanged: 0 }
+  })), { code: "MOAT_EVENT_TRANSITION_INVALID" });
+  assert.throws(() => validateMoatEvent(event({
+    eventType: "moat.review_decided",
+    metadata: {
+      subjectType: "maturity", subjectId: "proposal-1", decision: "reject",
+      proposerUserId: "owner-1", reviewerUserId: "reviewer-2",
+      rationale: "Reviewed.", evidence: []
+    }
+  })), { code: "MOAT_REVIEW_INVALID" });
+});
+
 test("validates a separate review decision with a distinct reviewer", () => {
   const result = validateIndependentReviewDecision({
     subjectType: "maturity",

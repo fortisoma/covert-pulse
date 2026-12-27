@@ -93,8 +93,11 @@ export function parseGovernedSourceExport({ contract: rawContract, bytes, integr
     const fact = { recordId: id };
     for (const [factField, sourceField] of Object.entries(contract.factFields)) {
       const value = raw[sourceField];
-      if (typeof value !== "boolean" && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
-        fail("SOURCE_EXPORT_METRIC_FIELD_INVALID", "Mapped metric field " + sourceField + " must contain a boolean or finite non-negative number.");
+      const validValue = operation === "percentage" && factField === "numerator"
+        ? typeof value === "boolean"
+        : typeof value === "number" && Number.isFinite(value) && value >= 0;
+      if (!validValue) {
+        fail("SOURCE_EXPORT_METRIC_FIELD_INVALID", "Mapped metric field " + sourceField + " has an invalid type or value for the registered " + operation + " calculation.");
       }
       fact[factField] = value;
     }

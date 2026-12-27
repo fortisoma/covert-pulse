@@ -132,7 +132,7 @@ try {
   }
   assert.equal(app.totalCount, 0, "the pool must evict both terminated connections");
   assert.ok(idlePoolErrors.length >= 1, "the pool must surface and discard its terminated idle client");
-  assert.ok(checkedOutClientErrors.some(error => error.code === "57P01"), "the checked-out client must report the expected administrator termination");
+  assert.ok(settled.some(item => item.status === "rejected" && item.reason?.code === "57P01"), "the in-flight PostgreSQL query must reject with SQLSTATE 57P01 after administrator termination");
 
   await assert.rejects(
     app.query("SELECT 1"),

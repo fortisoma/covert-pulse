@@ -28,7 +28,7 @@ test("derives normalised selection records from digest-verified raw JSON bytes",
   const parsed = parseGovernedSourceExport({ contract, bytes, integrity: integrity(bytes), operation: "percentage" });
   assert.equal(parsed.exportVersion, "source-export/v1");
   assert.equal(parsed.recordCount, 2);
-  assert.deepEqual(parsed.records, records);
+  assert.deepEqual(parsed.records, records.map(({ respondedWithinTarget, ...record }) => record));
   assert.deepEqual(parsed.metricFacts, [
     { recordId: "lead-1", numerator: true },
     { recordId: "lead-2", numerator: false }

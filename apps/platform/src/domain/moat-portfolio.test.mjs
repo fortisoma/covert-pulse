@@ -251,6 +251,7 @@ test("independent reviewer can approve a maturity proposal and promote exactly o
   });
   assert.equal(pending.assessmentVersion, 1);
   const result = await service.reviewMaturityProposal(reviewerA, {
+    decisionId: "maturity-review-1",
     proposalId: pending.id,
     decision: "approve",
     rationale: "Independent review confirms the evidence supports this level.",
@@ -273,6 +274,7 @@ test("maturity proposal creator cannot approve their own proposal", async () => 
     proposal: { proposedLevel: 1, evidence: [], rationale: "Discovery evidence." }
   });
   await assert.rejects(service.reviewMaturityProposal(ownerA, {
+    decisionId: "maturity-review-2",
     proposalId: pending.id, decision: "approve",
     rationale: "Self approval.", evidence: reviewEvidence()
   }), { code: "MOAT_SELF_REVIEW_REJECTED" });
@@ -290,6 +292,7 @@ test("stale maturity proposals cannot promote a changed assessment", async () =>
     changes: { title: "Updated after proposal" }
   });
   await assert.rejects(service.reviewMaturityProposal(reviewerA, {
+    decisionId: "maturity-review-3",
     proposalId: pending.id, decision: "approve",
     rationale: "Review stale proposal.", evidence: reviewEvidence()
   }), { code: "MATURITY_PROPOSAL_STALE" });
@@ -303,12 +306,35 @@ test("independent reviewer can reject a maturity proposal without changing matur
     proposal: { proposedLevel: 1, evidence: [], rationale: "Discovery evidence." }
   });
   const result = await service.reviewMaturityProposal(reviewerA, {
+    decisionId: "maturity-review-4",
     proposalId: pending.id, decision: "reject",
     rationale: "The evidence does not yet support the proposed level."
   });
   assert.equal(result.proposal.status, "rejected");
   assert.equal(result.assessment.maturityLevel, 0);
   assert.equal(records.get(created.id).version, 1);
+});
+
+test("a repeated maturity review with the same decision ID returns the original decision", async () => {
+  const { service, events } = fixture();
+  const created = await service.create(ownerA, draft());
+  const pending = await service.proposeMaturity(ownerA, {
+    assessmentId: created.id, expectedVersion: 1,
+    proposal: { proposedLevel: 1, evidence: [], rationale: "Discovery evidence." }
+  });
+  const request = {
+    proposalId: pending.id, decisionId: "stable-review-001",
+    decision: "approve", rationale: "Independent approval.",
+    evidence: reviewEvidence()
+  };
+  const first = await service.reviewMaturityProposal(reviewerA, request);
+  const retry = await service.reviewMaturityProposal(reviewerA, request);
+  assert.equal(retry.proposal.reviewDecisionId, "stable-review-001");
+  assert.equal(retry.assessment.version, first.assessment.version);
+  assert.equal(events.filter(event => event.eventType === "moat.review_decided").length, 1);
+  await assert.rejects(service.reviewMaturityProposal(reviewerA, {
+    ...request, rationale: "Altered request."
+  }), { code: "IDEMPOTENCY_KEY_REUSE" });
 });
 
 test("a maturity proposal can be reviewed only once", async () => {
@@ -319,9 +345,11 @@ test("a maturity proposal can be reviewed only once", async () => {
     proposal: { proposedLevel: 1, evidence: [], rationale: "Discovery evidence." }
   });
   await service.reviewMaturityProposal(reviewerA, {
+    decisionId: "maturity-review-5",
     proposalId: pending.id, decision: "reject", rationale: "Not yet demonstrated."
   });
   await assert.rejects(service.reviewMaturityProposal(reviewerA, {
+    decisionId: "maturity-review-6",
     proposalId: pending.id, decision: "approve",
     rationale: "Try to change the outcome.", evidence: reviewEvidence()
   }), { code: "REVIEW_ALREADY_DECIDED" });
@@ -334,9 +362,11 @@ test("no-opportunity rationale requires an independent reviewer", async () => {
     rationale: "No credible moat opportunity.", reviewAt: "2027-01-15T12:00:00Z"
   });
   await assert.rejects(service.reviewNoMoatRationale(ownerA, {
+    reviewDecisionId: "no-moat-review-self",
     decisionId: record.id, decision: "approve", rationale: "Self review."
   }), { code: "MOAT_SELF_REVIEW_REJECTED" });
   const reviewed = await service.reviewNoMoatRationale(reviewerA, {
+    reviewDecisionId: "no-moat-review-approved",
     decisionId: record.id, decision: "approve",
     rationale: "The rationale is appropriately scoped and supported."
   });

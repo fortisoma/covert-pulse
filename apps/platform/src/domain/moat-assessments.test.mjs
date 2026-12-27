@@ -116,15 +116,17 @@ test("requires one-level-at-a-time maturity progression", () => {
   }), { code: "MATURITY_STEP_REQUIRED" });
 });
 
-test("requires evidence and an identified reviewer for operational validation", () => {
-  assert.throws(() => validateMaturityPromotion({
+test("allows a proposal without pretending its proposer is the independent reviewer", () => {
+  const result = validateMaturityPromotion({
     currentLevel: 4, proposedLevel: 5, evidence: evidence(), rationale: "Works in pilot."
-  }), { code: "MATURITY_REVIEW_REQUIRED" });
+  });
+  assert.equal(result.proposedLevel, 5);
+  assert.equal("reviewerUserId" in result, false);
 });
 
 test("requires both customer and economic evidence for commercial validation", () => {
   assert.throws(() => validateMaturityPromotion({
-    currentLevel: 5, proposedLevel: 6, evidence: evidence(), reviewerUserId: "reviewer-1",
+    currentLevel: 5, proposedLevel: 6, evidence: evidence(),
     rationale: "Commercial case.", customerEvidenceConfirmed: true
   }), { code: "ECONOMIC_EVIDENCE_REQUIRED" });
 });
@@ -153,6 +155,5 @@ test("accepts a fully evidenced one-level maturity proposal while leaving approv
     replicationEvidenceConfirmed: true, compoundingEvidenceConfirmed: true
   });
   assert.equal(result.proposedLevel, 8);
-  assert.equal(result.reviewerUserId, "reviewer-1");
   assert.ok(Object.isFrozen(result));
 });

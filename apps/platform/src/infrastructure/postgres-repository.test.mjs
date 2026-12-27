@@ -8,7 +8,7 @@ const principal = {
   role: "tenant_owner"
 };
 
-function fakePool({ failOn, membershipRole = 'tenant_owner', tenantStatus = 'active', commercialSummary = null } = {}) {
+function fakePool({ failOn, membershipRole = 'tenant_owner', tenantStatus = 'active', commercialSummary = null, paymentClaim = null, paymentSettlement = false } = {}) {
   const calls = [];
   let released = false;
   let releaseError = null;
@@ -24,6 +24,8 @@ function fakePool({ failOn, membershipRole = 'tenant_owner', tenantStatus = 'act
         return { rows: tenantStatus === "active" ? [{ status: "active" }] : [] };
       }
       if (sql.includes("AS enquiry_count") && commercialSummary) return { rows: [commercialSummary], rowCount: 1 };
+      if (sql.includes("FROM invoice_payment_idempotency") && paymentClaim) return { rows: [paymentClaim], rowCount: 1 };
+      if (sql.startsWith("UPDATE invoice_payment_idempotency") && paymentSettlement) return { rows: [{ payment_id: values[2] }], rowCount: 1 };
       return { rows: [], rowCount: 0 };
     },
     release(error) { released = true; releaseError = error ?? null; }
@@ -469,4 +471,33 @@ test("commercial summary uses one tenant-scoped aggregate across pipeline and ca
   assert.ok(query.sql.includes("entry_type='receipt'"));
   assert.ok(query.sql.includes("entry_type='refund'"));
   assert.equal(fake.calls.at(-1).sql, "COMMIT");
+});
+
+test("payment idempotency claims are tenant-scoped, locked and settled against a payment", async () => {
+  const paymentId = "aaaaaaaa-0000-4000-8000-000000000030";
+  const invoiceId = "aaaaaaaa-0000-4000-8000-000000000020";
+  const claim = { tenant_id: principal.tenantId, idempotency_key: "receipt-key-001",
+    request_hash: "a".repeat(64), invoice_id: invoiceId, entry_type: "receipt", payment_id: null };
+  const fake = fakePool({ paymentClaim: claim, paymentSettlement: true });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await repository.withTenantTransaction(principal, async tx => {
+    const result = await tx.claimInvoicePaymentIdempotency({ idempotencyKey: claim.idempotency_key,
+      requestHash: claim.request_hash, invoiceId, entryType: "receipt" });
+    assert.equal(result.tenantId, principal.tenantId);
+    assert.equal(result.paymentId, null);
+    assert.equal(result.requestHash, claim.request_hash);
+    assert.equal(await tx.completeInvoicePaymentIdempotency(claim.idempotency_key, paymentId), true);
+  });
+  const insert = fake.calls.find(call => call.sql.startsWith("INSERT INTO invoice_payment_idempotency"));
+  assert.ok(insert);
+  assert.match(insert.sql, /ON CONFLICT/);
+  assert.deepEqual(insert.values, [principal.tenantId, claim.idempotency_key, claim.request_hash, invoiceId, "receipt", principal.userId]);
+  const select = fake.calls.find(call => call.sql.startsWith("SELECT tenant_id,idempotency_key,request_hash,invoice_id,entry_type,payment_id"));
+  assert.ok(select);
+  assert.match(select.sql, /FOR UPDATE/);
+  assert.deepEqual(select.values, [principal.tenantId, claim.idempotency_key]);
+  const settle = fake.calls.find(call => call.sql.startsWith("UPDATE invoice_payment_idempotency"));
+  assert.ok(settle);
+  assert.match(settle.sql, /payment_id IS NULL RETURNING payment_id/);
+  assert.deepEqual(settle.values, [principal.tenantId, claim.idempotency_key, paymentId]);
 });

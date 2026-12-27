@@ -29,8 +29,21 @@ function parseTimestamp(value, field) {
  * proves byte-to-record derivation for this JSON profile, not vendor query
  * completeness, API snapshot semantics or source-side field meaning.
  */
-export function parseGovernedSourceExport({ contract: rawContract, bytes, integrity } = {}) {
+export function parseGovernedSourceExport({ contract: rawContract, bytes, integrity, operation } = {}) {
   const contract = validateSourceSelectionContract(rawContract);
+  const requiredFactFields = {
+    count: [],
+    percentage: ["numerator"],
+    ratio: ["numerator", "denominator"],
+    sum: ["value"],
+    average: ["value"],
+    minimum: ["value"],
+    maximum: ["value"]
+  };
+  if (!Object.hasOwn(requiredFactFields, operation) ||
+      requiredFactFields[operation].some(field => !contract.factFields[field])) {
+    fail("SOURCE_EXPORT_FACT_MAPPING_REQUIRED", "The approved source contract must map every field required by the registered metric calculation.");
+  }
   if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > 20 * 1024 * 1024) {
     fail("SOURCE_EXPORT_BYTES_INVALID", "The raw source export must be a non-empty byte array no larger than 20 MiB.");
   }
@@ -58,6 +71,7 @@ export function parseGovernedSourceExport({ contract: rawContract, bytes, integr
   }
 
   const seen = new Set();
+  const metricFacts = [];
   const records = payload.records.map((raw, index) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.getPrototypeOf(raw) !== Object.prototype) {
       fail("SOURCE_EXPORT_RECORD_INVALID", "Every source export record must be a JSON object.");
@@ -76,6 +90,15 @@ export function parseGovernedSourceExport({ contract: rawContract, bytes, integr
       ? null : parseTimestamp(deletedRaw, "records[" + index + "]." + contract.fields.deletedAt);
     const mergedInto = mergedRaw === null || mergedRaw === undefined
       ? null : requiredText(mergedRaw, "records[" + index + "]." + contract.fields.mergedInto, 200);
+    const fact = { recordId: id };
+    for (const [factField, sourceField] of Object.entries(contract.factFields)) {
+      const value = raw[sourceField];
+      if (typeof value !== "boolean" && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
+        fail("SOURCE_EXPORT_METRIC_FIELD_INVALID", "Mapped metric field " + sourceField + " must contain a boolean or finite non-negative number.");
+      }
+      fact[factField] = value;
+    }
+    metricFacts.push(Object.freeze(fact));
     return Object.freeze({
       [contract.fields.recordId]: id,
       [contract.fields.timestamp]: eventAt,
@@ -88,6 +111,7 @@ export function parseGovernedSourceExport({ contract: rawContract, bytes, integr
     exportVersion: payload.version,
     observedDigest,
     recordCount: records.length,
-    records: Object.freeze(records)
+    records: Object.freeze(records),
+    metricFacts: Object.freeze(metricFacts)
   });
 }

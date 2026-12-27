@@ -144,7 +144,7 @@ test("requires exact evidence and expected-scope object shapes and rejects acces
 
 test("does not accept invalid clocks or freshness settings", () => {
   assert.throws(() => validatePostgresPrimaryTopologyEvidence({
-    evidence: evidence(), expected: EXPECTED, now: "not-a-time"
+    evidence: evidence(), expected: EXPECTED, now: new Date(Number.NaN)
   }), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_CLOCK_INVALID");
   assert.throws(() => validatePostgresPrimaryTopologyEvidence({
     evidence: evidence(), expected: EXPECTED, now: NOW, maxAgeMs: 0

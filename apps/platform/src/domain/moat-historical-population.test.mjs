@@ -34,14 +34,27 @@ test("deletion first observed after the cutoff does not rewrite the frozen popul
   assert.equal(result.postSnapshotChanges[0].reason, "duplicate_cleanup");
 });
 
-test("deletion known at the cutoff is excluded with its effective time and reason", () => {
+test("deletion effective and known at cutoff blocks pending metric-specific policy", () => {
   const result = evaluateHistoricalPopulation({ snapshot, records: [{
     recordId: "deleted-before", eventAt: "2026-12-01T12:00:00Z",
     firstObservedAt: "2026-12-01T12:01:00Z", deletedAt: "2026-12-01T18:00:00Z",
     deletionObservedAt: "2026-12-02T09:00:00Z", deletionReason: "invalid_record"
   }] });
-  assert.equal(result.excludedRecords[0].reason, "deleted_as_of_snapshot");
+  assert.equal(result.unresolvedRecords[0].reason, "deletion_requires_metric_policy");
+  assert.equal(result.blockingIssues[0].code, "DELETION_METRIC_POLICY_REQUIRED");
   assert.equal(result.includedRecordIds.length, 0);
+  assert.equal(result.excludedRecords.length, 0);
+});
+
+test("future-effective deletion known at cutoff does not alter the frozen population", () => {
+  const result = evaluateHistoricalPopulation({ snapshot, records: [{
+    recordId: "scheduled-deletion", eventAt: "2026-12-01T12:00:00Z",
+    firstObservedAt: "2026-12-01T12:01:00Z", deletedAt: "2026-12-04T18:00:00Z",
+    deletionObservedAt: "2026-12-02T09:00:00Z", deletionReason: "scheduled_cleanup"
+  }] });
+  assert.deepEqual(result.includedRecordIds, ["scheduled-deletion"]);
+  assert.equal(result.postSnapshotChanges[0].knownAtSnapshot, true);
+  assert.equal(result.postSnapshotChanges[0].effectiveAtSnapshot, false);
 });
 
 test("merge known at the cutoff blocks completeness until metric grain is governed", () => {

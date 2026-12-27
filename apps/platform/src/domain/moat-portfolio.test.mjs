@@ -57,7 +57,25 @@ const managerA = { userId: "manager-a", tenantId: "tenant-a", role: "manager" };
 const readerA = { userId: "reader-a", tenantId: "tenant-a", role: "read_only" };
 const ownerB = { userId: "user-b", tenantId: "tenant-b", role: "tenant_owner" };
 
-function replicationTests() {
+function metricDefinitions() {
+  return [{
+    metricId: "lead-response-within-target",
+    name: "Leads responded to within target",
+    intent: "Measure timely first meaningful response.",
+    numerator: "Eligible enquiries with qualifying first response within target.",
+    denominator: "Eligible enquiries received in the measurement window.",
+    population: "New inbound enquiries for the tenant.",
+    window: { type: "rolling", length: 30, unit: "days" },
+    exclusions: ["Test enquiries", "Duplicate spam"],
+    source: "Tenant enquiry and activity records",
+    calculationVersion: "1.0.0",
+    unit: "percentage",
+    direction: "increase",
+    limitations: "Depends on complete activity capture."
+  }];
+}
+
+
   return Object.fromEntries(MOAT_REPLICATION_TESTS.map(key => [key, {
     assessment: "Not yet assessed; research required.",
     uncertainty: "Unknown",
@@ -77,6 +95,7 @@ function draft(overrides = {}) {
     assets: ["Workflow history"],
     dependencies: ["Verified contractor workspace"],
     replicationTests: replicationTests(),
+    metricDefinitions: metricDefinitions(),
     economicHypothesis: "Improved conversion may increase collected revenue.",
     investment: "Engineering and pilot time.",
     risks: ["Insufficient baseline data"],

@@ -137,6 +137,22 @@ test("a record with both effective known deletion and merge records both blocker
   assert.equal(result.includedRecordIds.length, 0);
 });
 
+test("nonblocking lifecycle changes remain visible beside another unresolved lifecycle", () => {
+  const result = evaluateHistoricalPopulation({ snapshot, records: [{
+    recordId: "deleted-with-scheduled-merge", eventAt: "2026-12-01T12:00:00Z",
+    firstObservedAt: "2026-12-01T12:01:00Z",
+    deletedAt: "2026-12-01T18:00:00Z", deletionObservedAt: "2026-12-02T09:00:00Z",
+    deletionReason: "invalid_record", mergedInto: "canonical",
+    mergeEffectiveAt: "2026-12-04T12:00:00Z", mergeObservedAt: "2026-12-02T10:00:00Z"
+  }] });
+  assert.equal(result.hasBlockingIssues, true);
+  assert.equal(result.recordLedger[0].disposition, "unresolved");
+  assert.equal(result.postSnapshotChanges.length, 1);
+  assert.equal(result.postSnapshotChanges[0].change, "merge");
+  assert.equal(result.postSnapshotChanges[0].knownAtSnapshot, true);
+  assert.equal(result.postSnapshotChanges[0].effectiveAtSnapshot, false);
+});
+
 test("partial deletion lifecycle metadata is rejected rather than ignored", () => {
   assert.throws(() => evaluateHistoricalPopulation({ snapshot, records: [{
     recordId: "partial-deletion", eventAt: "2026-12-01T12:00:00Z",

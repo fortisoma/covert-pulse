@@ -1,5 +1,8 @@
 # PostgreSQL Lifecycle Ledger — Implementation Blueprint
 
+> Primary topology and fencing requirements are specified in [the proposed PostgreSQL Primary Topology and Fencing Contract](./moat-lifecycle-primary-topology-fencing-contract.md). It is a design gate only; no provider or topology is selected, and it does not authorise implementation.
+
+
 **Status:** Engineering blueprint only; not approved DDL or implementation authority.  
 **Parent design:** [Metric Lifecycle Governance Ledger — Persistence Design Proposal](./moat-lifecycle-governance-ledger-persistence-design.md)  
 **Branch:** `feat/contractor-growth-platform-v1`  

@@ -32,8 +32,9 @@ export function calculateSourcePageChainDigest(pages) {
  * not that the vendor's API returned every record that should exist.
  */
 export function validateSourcePageChain({ pages, parsedRecordIds, snapshotId, pagination } = {}) {
-  if (!Array.isArray(pages) || pages.length === 0 || !Array.isArray(parsedRecordIds) || parsedRecordIds.length === 0) {
-    fail("SOURCE_PAGE_CHAIN_INVALID", "A non-empty page chain and parsed record-ID set are required.");
+  if (!Array.isArray(pages) || pages.length === 0 || pages.length > 10000 ||
+      !Array.isArray(parsedRecordIds) || parsedRecordIds.length === 0 || parsedRecordIds.length > 100000) {
+    fail("SOURCE_PAGE_CHAIN_INVALID", "A non-empty page chain of at most 10,000 pages and at most 100,000 record IDs is required.");
   }
   if (!pagination || pagination.complete !== true || pagination.pageCount !== pages.length ||
       typeof pagination.pageChainDigest !== "string" || !/^[a-f0-9]{64}$/i.test(pagination.pageChainDigest)) {
@@ -50,7 +51,8 @@ export function validateSourcePageChain({ pages, parsedRecordIds, snapshotId, pa
   let previousNextCursor = null;
   const canonicalPages = pages.map((page, index) => {
     if (!page || typeof page !== "object" || Array.isArray(page) || page.pageNumber !== index + 1 ||
-        page.snapshotId !== expectedSnapshotId || !Array.isArray(page.recordIds) || page.recordIds.length === 0) {
+        page.snapshotId !== expectedSnapshotId || !Array.isArray(page.recordIds) ||
+        page.recordIds.length === 0 || page.recordIds.length > 10000) {
       fail("SOURCE_PAGE_CHAIN_INVALID", "Page number, snapshot or record list is invalid at page " + (index + 1) + ".");
     }
     const requestCursor = page.requestCursor === null ? null : requiredText(page.requestCursor, "pages[" + index + "].requestCursor");

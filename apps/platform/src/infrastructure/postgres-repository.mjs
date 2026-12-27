@@ -1,3 +1,5 @@
+import { isVerifiedTenantPrincipal } from "./tenant-principal.mjs";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function requireUuid(value, field) {
@@ -85,6 +87,12 @@ export function createPostgresRepository({ pool }) {
 
   return Object.freeze({
     async withTenantTransaction(principal, work) {
+      if (!isVerifiedTenantPrincipal(principal)) {
+        const error = new Error("A verified tenant principal is required.");
+        error.code = "UNVERIFIED_TENANT_PRINCIPAL";
+        error.status = 401;
+        throw error;
+      }
       const tenantId = requireUuid(principal?.tenantId, "principal.tenantId");
       const userId = requireUuid(principal?.userId, "principal.userId");
       if (typeof work !== "function") throw new TypeError("Transaction work callback is required.");

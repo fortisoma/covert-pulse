@@ -51,8 +51,7 @@ async function cleanup() {
 
 try {
   await admin.query(
-    `CREATE ROLE "${role}" LOGIN PASSWORD $1 NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`,
-    [password]
+    `CREATE ROLE "${role}" LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`
   );
   roleCreated = true;
   await admin.query(`CREATE SCHEMA "${schema}" AUTHORIZATION postgres`);
@@ -64,8 +63,7 @@ try {
   await admin.query(`ALTER TABLE "${schema}".records FORCE ROW LEVEL SECURITY`);
   await admin.query(`INSERT INTO "${schema}".records VALUES (1, 'tenant-a', 'original-a'), (2, 'tenant-a', 'original-b')`);
   await admin.query(
-    `CREATE POLICY tenant_policy ON "${schema}".records USING (session_user = $1 AND tenant_id = 'tenant-a') WITH CHECK (session_user = $1 AND tenant_id = 'tenant-a')`,
-    [role]
+    `CREATE POLICY tenant_policy ON "${schema}".records USING (session_user = '${role}' AND tenant_id = 'tenant-a') WITH CHECK (session_user = '${role}' AND tenant_id = 'tenant-a')`
   );
   await admin.query(`GRANT SELECT, UPDATE ON "${schema}".records TO "${role}"`);
 

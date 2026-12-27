@@ -18,6 +18,7 @@ const scope = {
 };
 const selectionContract = {
   contractId: "crm-lead-response-population", version: "1.0.0", sourceSystem: "crm",
+  metricId: "lead-response",
   timezone: "Europe/London",
   fields: { recordId: "id", timestamp: "createdAt", status: "status", deletedAt: "deletedAt", mergedInto: "mergedInto" },
   intervalBoundary: "[start,end)", deletedRecordPolicy: "exclude", mergedRecordPolicy: "exclude",
@@ -28,7 +29,7 @@ const facts = [
   { recordId: "record-2", eligible: false, evidenceRef: "evidence://crm/export" }
 ];
 const manifestBase = {
-  ...scope, snapshotId: "export-2026-12-27", selectionVersion: "selection-1.0.0",
+  ...scope, snapshotId: "export-2026-12-27", selectionVersion: selectionContract.version,
   sourceRecordIdsDigest: calculateSourceRecordIdsDigest(facts.map(item => item.recordId)),
   selectionContractDigest: calculateSourceSelectionContractDigest(selectionContract),
   extractedAt: "2026-12-27T08:30:00Z", expectedRecordCount: 2,

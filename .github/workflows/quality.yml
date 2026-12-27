@@ -154,6 +154,14 @@ jobs:
           PGDATABASE: covert_pulse_test
         run: |
           node apps/platform/database/tests/isolated-identity-node-multi-pool-revocation-prototype.mjs
+      - name: Prototype transaction-scoped authority ordering (disposable semantics only; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/isolated-identity-authority-ordering-prototype.mjs
       - name: Reproduce tenant suspension ordering gap (diagnostic only; not a security pass)
         env:
           PGPASSWORD: postgres

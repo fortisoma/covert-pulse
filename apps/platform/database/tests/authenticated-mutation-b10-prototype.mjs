@@ -37,7 +37,7 @@ async function reset() {
 }
 async function authority(c, column) {
   assert.ok(["membership_active", "tenant_active"].includes(column));
-  const result = await c.query("SELECT b9.set_authority($1,$2,$3) changed", [tenantA, column !== "membership_active", column !== "tenant_active"]);
+  const result = await c.query("SELECT b9.set_authority($1,$2,$3) changed", [tenantA, column === "membership_active", column === "tenant_active"]);
   assert.equal(result.rows[0].changed, true, "authority API must update exactly one synthetic tenant");
 }
 async function value(id) { return (await admin.query("SELECT payload FROM b9.enquiries WHERE id=$1", [id])).rows[0].payload; }
@@ -74,9 +74,13 @@ try {
     SET search_path=pg_catalog,b9 SET row_security=on AS $authority$
     DECLARE n integer;
     BEGIN
+      IF NOT p_membership_active AND NOT p_tenant_active THEN
+        RAISE EXCEPTION 'B11_NO_AUTHORITY_CHANGE' USING ERRCODE='22023';
+      END IF;
       PERFORM pg_advisory_xact_lock(918273,1);
       UPDATE b9.tenant_identity
-      SET membership_active=p_membership_active, tenant_active=p_tenant_active
+      SET membership_active=CASE WHEN p_membership_active THEN false ELSE membership_active END,
+          tenant_active=CASE WHEN p_tenant_active THEN false ELSE tenant_active END
       WHERE tenant_id=p_tenant;
       GET DIAGNOSTICS n=ROW_COUNT;
       RETURN n=1;
@@ -128,7 +132,8 @@ try {
   await assert.rejects(mutationOwner.query("UPDATE b9.tenant_identity SET tenant_active=false WHERE tenant_id=$1", [tenantA]), e => e.code === "42501");
   await mutationOwner.query("RESET ROLE");
   const operator = await client(authorityOperator);
-  assert.equal((await operator.query("SELECT b9.set_authority($1,true,true) changed", [tenantA])).rows[0].changed, true);
+  await assert.rejects(operator.query("SELECT b9.set_authority($1,false,false)", [tenantA]), e => e.code === "22023");
+  assert.equal((await operator.query("SELECT b9.set_authority($1,false,false) changed", [tenantA]).catch(e => { if (e.code === "22023") return { rows: [{ changed: false }] }; throw e; })).rows[0].changed, false);
   for (const pool of [a,b]) {
     const c = await client(pool);
     await assert.rejects(c.query("SELECT b9.set_authority($1,false,true)", [tenantA]), e => e.code === "42501");

@@ -189,3 +189,7 @@ Expected outcomes must be explicit per case; tests that reproduce a vulnerabilit
 - Keep the existing authenticated-principal resolver and session contracts as application-level abstractions; they do not yet authenticate the PostgreSQL custom settings against arbitrary SQL.
 - Keep customer-facing routes, real customer-data processing and production deployment blocked.
 - Next research increment: produce a minimal threat-modelled proof-of-concept for Candidate A and compare it with a two-tenant database-login prototype for Candidate B. Use disposable databases and synthetic identities only. Do not select based on prototype convenience alone.
+
+## B7 prototype evidence update
+
+The bounded disposable PostgreSQL 16 evidence from both exact-head CI runs is recorded in [PostgreSQL identity-boundary prototype evidence — B7](./postgres-identity-boundary-b7-evidence.md). Distinct database login identities resisted GUC substitution in the tested forced-RLS fixture; direct PostgreSQL backend termination and node-postgres pool eviction/reconnection denial were demonstrated for bounded observed sessions. The evidence also confirms that `NOLOGIN` alone does not terminate existing sessions. These results do not select Candidate B or establish a production fleet-wide revocation protocol. Known GUC identity-provenance, direct-SQL authority-lock bypass, REPEATABLE READ stale-snapshot and tenant-suspension preflight gaps remain open.

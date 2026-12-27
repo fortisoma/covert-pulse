@@ -22,6 +22,137 @@ GRANT SELECT, INSERT, UPDATE ON invoices TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON invoice_payments TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE ON invoice_payment_idempotency TO covert_pulse_test_runtime;
 
+
+-- Separate LOGIN role mirrors the production runtime privilege contract.
+-- The broader NOLOGIN fixture role above exists only for isolation and
+-- append-only negative tests; it is not evidence of production grant parity.
+DO $runtime_role$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_roles WHERE rolname = 'covert_pulse_test_runtime_guard'
+  ) THEN
+    CREATE ROLE covert_pulse_test_runtime_guard
+      LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+  END IF;
+END
+$runtime_role$;
+
+GRANT USAGE ON SCHEMA public TO covert_pulse_test_runtime_guard;
+GRANT EXECUTE ON FUNCTION public.resolve_active_tenant_membership(text, text, uuid)
+  TO covert_pulse_test_runtime_guard;
+GRANT SELECT ON tenants, tenant_memberships TO covert_pulse_test_runtime_guard;
+GRANT SELECT, INSERT, UPDATE ON enquiries, follow_up_tasks, quotes, invoices
+  TO covert_pulse_test_runtime_guard;
+GRANT SELECT, INSERT ON enquiry_activities TO covert_pulse_test_runtime_guard;
+GRANT INSERT ON audit_events TO covert_pulse_test_runtime_guard;
+GRANT SELECT, INSERT ON invoice_payments TO covert_pulse_test_runtime_guard;
+GRANT SELECT, INSERT, UPDATE ON invoice_payment_idempotency
+  TO covert_pulse_test_runtime_guard;
+
+-- Assert the exact table-privilege shape expected by assertPostgresRuntimeRole.
+DO $runtime_role_check$
+DECLARE
+  role_oid oid;
+  privilege_row record;
+BEGIN
+  SELECT oid INTO role_oid
+  FROM pg_roles
+  WHERE rolname = 'covert_pulse_test_runtime_guard';
+
+  IF role_oid IS NULL THEN
+    RAISE EXCEPTION 'runtime guard fixture role is missing';
+  END IF;
+
+  IF NOT (SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls
+                 AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication
+          FROM pg_roles WHERE oid = role_oid) THEN
+    RAISE EXCEPTION 'runtime guard fixture role attributes are unsafe';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member = role_oid) THEN
+    RAISE EXCEPTION 'runtime guard fixture role has inherited role memberships';
+  END IF;
+
+  IF NOT has_schema_privilege(role_oid, 'public', 'USAGE')
+     OR has_schema_privilege(role_oid, 'public', 'CREATE') THEN
+    RAISE EXCEPTION 'runtime guard fixture schema privileges are incorrect';
+  END IF;
+
+  IF NOT has_function_privilege(
+    role_oid, 'public.resolve_active_tenant_membership(text,text,uuid)', 'EXECUTE'
+  ) THEN
+    RAISE EXCEPTION 'runtime guard fixture cannot execute the identity lookup';
+  END IF;
+
+  FOR privilege_row IN
+    SELECT * FROM (VALUES
+      ('app_users','SELECT',false), ('app_users','INSERT',false),
+      ('app_users','UPDATE',false), ('app_users','DELETE',false),
+      ('tenant_memberships','SELECT',true), ('tenant_memberships','INSERT',false),
+      ('tenant_memberships','UPDATE',false), ('tenant_memberships','DELETE',false),
+      ('tenants','SELECT',true), ('tenants','INSERT',false),
+      ('tenants','UPDATE',false), ('tenants','DELETE',false),
+      ('enquiries','SELECT',true), ('enquiries','INSERT',true),
+      ('enquiries','UPDATE',true), ('enquiries','DELETE',false),
+      ('follow_up_tasks','SELECT',true), ('follow_up_tasks','INSERT',true),
+      ('follow_up_tasks','UPDATE',true), ('follow_up_tasks','DELETE',false),
+      ('enquiry_activities','SELECT',true), ('enquiry_activities','INSERT',true),
+      ('enquiry_activities','UPDATE',false), ('enquiry_activities','DELETE',false),
+      ('audit_events','SELECT',false), ('audit_events','INSERT',true),
+      ('audit_events','UPDATE',false), ('audit_events','DELETE',false),
+      ('quotes','SELECT',true), ('quotes','INSERT',true),
+      ('quotes','UPDATE',true), ('quotes','DELETE',false),
+      ('invoices','SELECT',true), ('invoices','INSERT',true),
+      ('invoices','UPDATE',true), ('invoices','DELETE',false),
+      ('invoice_payments','SELECT',true), ('invoice_payments','INSERT',true),
+      ('invoice_payments','UPDATE',false), ('invoice_payments','DELETE',false),
+      ('invoice_payment_idempotency','SELECT',true),
+      ('invoice_payment_idempotency','INSERT',true),
+      ('invoice_payment_idempotency','UPDATE',true),
+      ('invoice_payment_idempotency','DELETE',false)
+    ) AS expected(table_name, privilege_name, expected_value)
+  LOOP
+    IF has_table_privilege(
+      role_oid,
+      format('public.%I', privilege_row.table_name),
+      privilege_row.privilege_name
+    ) IS DISTINCT FROM privilege_row.expected_value THEN
+      RAISE EXCEPTION 'runtime privilege mismatch: %.%',
+        privilege_row.table_name, privilege_row.privilege_name;
+    END IF;
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1
+    FROM (VALUES
+      ('app_users'), ('tenant_memberships'), ('tenants'), ('enquiries'),
+      ('follow_up_tasks'), ('enquiry_activities'), ('audit_events'), ('quotes'),
+      ('invoices'), ('invoice_payments'), ('invoice_payment_idempotency')
+    ) AS protected(table_name)
+    WHERE has_table_privilege(role_oid, format('public.%I', table_name), 'TRUNCATE')
+       OR has_table_privilege(role_oid, format('public.%I', table_name), 'REFERENCES')
+       OR has_table_privilege(role_oid, format('public.%I', table_name), 'TRIGGER')
+  ) THEN
+    RAISE EXCEPTION 'runtime role has an elevated protected-table privilege';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_class AS relation
+    JOIN pg_namespace AS schema ON schema.oid = relation.relnamespace
+    WHERE schema.nspname = 'public'
+      AND relation.relname = ANY(ARRAY[
+        'app_users','tenant_memberships','tenants','enquiries',
+        'follow_up_tasks','enquiry_activities','audit_events','quotes',
+        'invoices','invoice_payments','invoice_payment_idempotency'
+      ])
+      AND pg_has_role(role_oid, relation.relowner, 'MEMBER')
+  ) THEN
+    RAISE EXCEPTION 'runtime role owns or inherits ownership of a protected table';
+  END IF;
+END
+$runtime_role_check$;
+
 INSERT INTO tenants (id, name) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Tenant A'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Tenant B');

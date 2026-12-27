@@ -196,6 +196,7 @@ export function createGovernedMetricMeasurementService({
           contract: selectionContract,
           fixtures: [{
             fixtureId: sourceSystem + "-" + metricId + "-" + selectionContract.version,
+            sourceSystem,
             sourceRecords: result.selectionRecords, periodStart, periodEnd,
             adapterResult: {
               includedRecordIds: coverageManifest.includedRecordIds,

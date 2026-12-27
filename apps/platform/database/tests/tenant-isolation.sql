@@ -75,6 +75,7 @@ INSERT INTO invoice_payment_idempotency
   (tenant_id,idempotency_key,request_hash,invoice_id,entry_type,created_by)
 VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','receipt-a-001',repeat('a',64),'aaaaaaaa-0000-4000-8000-000000000020','receipt','11111111-1111-4111-8111-111111111111'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','refund-a-001',repeat('d',64),'aaaaaaaa-0000-4000-8000-000000000020','refund','11111111-1111-4111-8111-111111111111'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','receipt-b-001',repeat('b',64),'bbbbbbbb-0000-4000-8000-000000000020','receipt','22222222-2222-4222-8222-222222222222');
 
 INSERT INTO follow_up_tasks
@@ -197,8 +198,8 @@ BEGIN
   IF (SELECT count(*) FROM invoice_payments) <> 1 THEN
     RAISE EXCEPTION 'tenant A expected 1 payment ledger entry';
   END IF;
-  IF (SELECT count(*) FROM invoice_payment_idempotency) <> 1 THEN
-    RAISE EXCEPTION 'tenant A expected 1 payment idempotency claim';
+  IF (SELECT count(*) FROM invoice_payment_idempotency) <> 2 THEN
+    RAISE EXCEPTION 'tenant A expected 2 payment idempotency claims';
   END IF;
   IF (SELECT count(*) FROM enquiry_activities) <> 1 THEN
     RAISE EXCEPTION 'tenant A expected 1 enquiry activity';
@@ -354,6 +355,13 @@ BEGIN
   END;
   UPDATE invoice_payment_idempotency SET payment_id = 'aaaaaaaa-0000-4000-8000-000000000030'
   WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND idempotency_key = 'receipt-a-001';
+  BEGIN
+    UPDATE invoice_payment_idempotency SET payment_id = 'aaaaaaaa-0000-4000-8000-000000000030'
+    WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND idempotency_key = 'refund-a-001';
+    RAISE EXCEPTION 'receipt was incorrectly accepted for a refund idempotency claim';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
   BEGIN
     UPDATE invoice_payment_idempotency SET request_hash = repeat('c',64)
     WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND idempotency_key = 'receipt-a-001';

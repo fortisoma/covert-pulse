@@ -102,7 +102,8 @@ export function validateMoatEvent(input) {
       decision: requiredText(metadata.decision, "metadata.decision", 20),
       proposerUserId: requiredText(metadata.proposerUserId, "metadata.proposerUserId", 128),
       reviewerUserId: requiredText(metadata.reviewerUserId, "metadata.reviewerUserId", 128),
-      rationale: requiredText(metadata.rationale, "metadata.rationale", 2000)
+      rationale: requiredText(metadata.rationale, "metadata.rationale", 2000),
+      evidence: validateGovernedEvidenceReferences(metadata.evidence ?? [], "event.metadata.evidence")
     };
     if (!["maturity", "no_opportunity"].includes(cleanMetadata.subjectType) ||
         !["approve", "reject"].includes(cleanMetadata.decision) ||

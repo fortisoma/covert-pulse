@@ -79,19 +79,44 @@ export function createPostgresPrimaryReadBoundary({ pool, expectedDatabase } = {
 
         // The callback is trusted server-side code. Its SQL executes on the
         // same connection and transaction as the primary identity check.
-        const result = await work(Object.freeze({
+        // Close the reader when the callback settles so a retained facade
+        // cannot issue SQL after this connection has been returned to the pool.
+        let callbackActive = true;
+        const pendingQueries = new Set();
+        const reader = Object.freeze({
           async query(sql, parameters = []) {
+            if (!callbackActive) {
+              throw makeError(
+                "POSTGRES_PRIMARY_READ_SCOPE_CLOSED",
+                "The primary-read callback has completed; its reader is no longer usable."
+              );
+            }
             validateReadQuery(sql, parameters);
+            const pending = client.query(sql, parameters);
+            pendingQueries.add(pending);
             try {
-              return await client.query(sql, parameters);
+              return await pending;
             } catch (error) {
               if (!isPostgresServerError(error)) {
                 discardError = error instanceof Error ? error : new Error("PostgreSQL primary query connection failed.");
               }
               throw error;
+            } finally {
+              pendingQueries.delete(pending);
             }
           }
-        }));
+        });
+        let result;
+        try {
+          result = await work(reader);
+        } finally {
+          callbackActive = false;
+        }
+        // Also settle queries that callback code accidentally started without
+        // awaiting. Do not commit/release the connection while they are in flight.
+        if (pendingQueries.size > 0) {
+          await Promise.all([...pendingQueries]);
+        }
 
         commitAttempted = true;
         await client.query("COMMIT");

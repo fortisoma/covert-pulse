@@ -35,6 +35,8 @@ Until then, status remains **OPEN**. A proposed value, green CI run, technical f
 | SSEC-09 | MFA, step-up freshness, privileged roles and protected actions | OPEN | Product owner and security owner | SSEC-01; role inventory; workflow/data classification |
 | SSEC-10 | Audit, replay-state, session and backup retention | OPEN | Privacy/legal owner and security owner | Data classification, legal basis, incident-hold requirements |
 | SSEC-11 | Operational ownership, alerting, incident response and recovery objectives | OPEN | Platform operations owner and security owner | SSEC-02 through SSEC-10; deployment topology |
+| SSEC-12 | Authoritative membership-read consistency and failover routing | OPEN — security-critical | Data/platform architecture owner and security owner | Database topology, HA fencing evidence, membership revocation semantics |
+
 
 ## 3. Critical architecture decision: independent security control plane
 

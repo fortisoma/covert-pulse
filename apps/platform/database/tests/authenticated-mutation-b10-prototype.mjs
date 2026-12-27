@@ -101,7 +101,7 @@ try {
   for (const isolation of ["REPEATABLE READ", "SERIALIZABLE"]) {
     const c = await client(a);
     await c.query("BEGIN ISOLATION LEVEL " + isolation);
-    await c.query("SELECT 1 FROM b9.tenant_identity LIMIT 1").catch(() => {});
+    await c.query("SELECT 1");
     await assert.rejects(c.query("SELECT b9.mutate($1,'stale')", [rowA]), e => e.code === "25001");
     await c.query("ROLLBACK");
   }

@@ -42,6 +42,7 @@ export function validateSourceSelectionContract(input) {
     contractId: requiredText(input.contractId, "contractId", 200),
     version: requiredText(input.version, "version", 100),
     sourceSystem: requiredText(input.sourceSystem, "sourceSystem"),
+    metricId: requiredText(input.metricId, "metricId", 100),
     timezone: requiredText(input.timezone, "timezone", 100),
     fields: {
       recordId: requiredText(input.fields?.recordId, "fields.recordId", 100),

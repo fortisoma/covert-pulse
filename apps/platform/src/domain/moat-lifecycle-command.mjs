@@ -49,7 +49,7 @@ function canonicalValue(value, depth = 0) {
   if (Array.isArray(value)) {
     const ownKeys = Reflect.ownKeys(value);
     if (ownKeys.some(key => typeof key === "symbol" ||
-        (key !== "length" && (!/^(0|[1-9]\\d*)$/.test(key) || Number(key) >= value.length)))) {
+        (key !== "length" && (!/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length)))) {
       fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command arrays cannot contain sparse entries or custom properties.");
     }
     const output = [];
@@ -110,7 +110,7 @@ function digestCommand({ tenantId, commandType, actorUserId, canonicalPayload })
 
 function canonicalTimestamp(value, field) {
   const match = typeof value === "string"
-    ? value.match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?(Z|[+-]\\d{2}:\\d{2})$/)
+    ? value.match(/^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:[.]([0-9]{1,3}))?(Z|[+-][0-9]{2}:[0-9]{2})$/)
     : null;
   if (!match) {
     fail("MOAT_LIFECYCLE_RECEIPT_INVALID", field + " must be an ISO 8601 timestamp with explicit timezone and millisecond-or-coarser precision.");

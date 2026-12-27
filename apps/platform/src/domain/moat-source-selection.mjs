@@ -19,6 +19,25 @@ function timestamp(value, field) {
   return Date.parse(value);
 }
 
+function assertTimezoneOffset(value, field, timeZone) {
+  const instant = timestamp(value, field);
+  const match = value.match(/(Z|[+-][0-9]{2}:[0-9]{2})$/i);
+  const declaredOffset = match[1].toUpperCase() === "Z"
+    ? 0
+    : (match[1][0] === "+" ? 1 : -1) *
+      (Number(match[1].slice(1, 3)) * 60 + Number(match[1].slice(4, 6)));
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+  }).formatToParts(new Date(instant));
+  const values = Object.fromEntries(parts.filter(part => part.type !== "literal").map(part => [part.type, Number(part.value)]));
+  const localAsUtc = Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute, values.second);
+  const expectedOffset = (localAsUtc - Math.floor(instant / 1000) * 1000) / 60000;
+  if (declaredOffset !== expectedOffset) {
+    fail("SOURCE_SELECTION_PERIOD_TIMEZONE_MISMATCH", field + " offset does not match the contract's IANA timezone at that instant.");
+  }
+}
+
 function stableJson(value) {
   if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
   if (typeof value === "number" && Number.isFinite(value)) return JSON.stringify(value);
@@ -118,6 +137,8 @@ export function calculateSourceSelectionContractDigest(input) {
  */
 export function evaluateSourceSelection({ contract: rawContract, records, periodStart, periodEnd } = {}) {
   const contract = validateSourceSelectionContract(rawContract);
+  assertTimezoneOffset(periodStart, "periodStart", contract.timezone);
+  assertTimezoneOffset(periodEnd, "periodEnd", contract.timezone);
   const start = timestamp(periodStart, "periodStart");
   const end = timestamp(periodEnd, "periodEnd");
   if (end <= start) fail("SOURCE_SELECTION_PERIOD_INVALID", "periodEnd must be later than periodStart.");

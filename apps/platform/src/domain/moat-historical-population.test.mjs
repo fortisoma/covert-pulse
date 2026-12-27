@@ -118,6 +118,39 @@ test("merge first observed after cutoff preserves the frozen original identity",
   assert.equal(result.postSnapshotChanges[0].change, "merge");
 });
 
+test("a record with both effective known deletion and merge records both blockers", () => {
+  const result = evaluateHistoricalPopulation({ snapshot, records: [{
+    recordId: "deleted-and-merged", eventAt: "2026-12-01T12:00:00Z",
+    firstObservedAt: "2026-12-01T12:01:00Z",
+    deletedAt: "2026-12-01T18:00:00Z", deletionObservedAt: "2026-12-02T09:00:00Z",
+    deletionReason: "duplicate_cleanup", mergedInto: "canonical",
+    mergeEffectiveAt: "2026-12-01T19:00:00Z", mergeObservedAt: "2026-12-02T10:00:00Z"
+  }] });
+  assert.equal(result.hasBlockingIssues, true);
+  assert.deepEqual(result.blockingIssues.map(issue => issue.code), [
+    "DELETION_METRIC_POLICY_REQUIRED", "MERGE_GRAIN_POLICY_REQUIRED"
+  ]);
+  assert.deepEqual(result.unresolvedRecords.map(item => item.reason), [
+    "deletion_requires_metric_policy", "merge_requires_metric_grain_policy"
+  ]);
+  assert.equal(result.recordLedger[0].disposition, "unresolved");
+  assert.equal(result.includedRecordIds.length, 0);
+});
+
+test("partial deletion lifecycle metadata is rejected rather than ignored", () => {
+  assert.throws(() => evaluateHistoricalPopulation({ snapshot, records: [{
+    recordId: "partial-deletion", eventAt: "2026-12-01T12:00:00Z",
+    firstObservedAt: "2026-12-01T12:01:00Z", deletedAt: "2026-12-01T18:00:00Z"
+  }] }), { code: "HISTORICAL_POPULATION_DELETION_METADATA_INCOMPLETE" });
+});
+
+test("partial merge lifecycle metadata is rejected rather than ignored", () => {
+  assert.throws(() => evaluateHistoricalPopulation({ snapshot, records: [{
+    recordId: "partial-merge", eventAt: "2026-12-01T12:00:00Z",
+    firstObservedAt: "2026-12-01T12:01:00Z", mergedInto: "canonical"
+  }] }), { code: "HISTORICAL_POPULATION_MERGE_METADATA_INCOMPLETE" });
+});
+
 test("reporting boundaries must use the declared IANA timezone offset", () => {
   assert.throws(() => evaluateHistoricalPopulation({ snapshot: { ...snapshot, periodStart: "2026-12-01T00:00:00+01:00" }, records: [
     { recordId: "one", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" }

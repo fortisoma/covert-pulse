@@ -69,9 +69,12 @@ export function parseGovernedSourceExport({ contract: rawContract, bytes, integr
     const eventAt = parseTimestamp(raw[contract.fields.timestamp], "records[" + index + "]." + contract.fields.timestamp);
     const deletedRaw = raw[contract.fields.deletedAt];
     const mergedRaw = raw[contract.fields.mergedInto];
-    const deletedAt = deletedRaw === null || deletedRaw === undefined || deletedRaw === ""
+    if (deletedRaw === "" || mergedRaw === "") {
+      fail("SOURCE_EXPORT_NORMALIZATION_INVALID", "Empty strings are not accepted as null deletion or merge markers.");
+    }
+    const deletedAt = deletedRaw === null || deletedRaw === undefined
       ? null : parseTimestamp(deletedRaw, "records[" + index + "]." + contract.fields.deletedAt);
-    const mergedInto = mergedRaw === null || mergedRaw === undefined || mergedRaw === ""
+    const mergedInto = mergedRaw === null || mergedRaw === undefined
       ? null : requiredText(mergedRaw, "records[" + index + "]." + contract.fields.mergedInto, 200);
     return Object.freeze({
       [contract.fields.recordId]: id,

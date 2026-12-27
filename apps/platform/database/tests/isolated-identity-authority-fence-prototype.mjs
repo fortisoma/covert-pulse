@@ -232,7 +232,7 @@ try {
   // Positive control: active tenant + active membership permit the RLS path.
   const positive = await runtimeClient();
   const positiveRead = await positive.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);
-  assert.deepEqual(positiveRead.rows, [{ value: "original" }]);
+  assert.deepEqual(positiveRead.rows, [{ value: "tenant-a-original" }]);
   await finishTransaction(positive);
 
   // Identity-provenance negative control: transaction-local custom GUCs are

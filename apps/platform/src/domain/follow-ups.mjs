@@ -137,6 +137,41 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
       });
     },
 
+    async cancelTask(principal, { taskId, expectedVersion } = {}) {
+      principalFor(principal, WRITE_ROLES);
+      const id = text(taskId, "taskId", 128);
+      if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+        throw new DomainError("VERSION_REQUIRED", "expectedVersion is required for safe updates.");
+      }
+      return repository.withTenantTransaction(principal, async tx => {
+        const current = await tx.getFollowUpTask(id);
+        if (!current) throw new DomainError("NOT_FOUND", "Follow-up task not found.", 404);
+        if (current.status !== "pending") throw new DomainError("TASK_NOT_OPEN", "Only open tasks can be cancelled.");
+        if (current.version !== expectedVersion) throw new DomainError("VERSION_CONFLICT", "This task changed elsewhere. Refresh before retrying.", 409);
+        if (current.assignedToUserId !== principal.userId) {
+          throw new DomainError("FORBIDDEN", "Tasks can only be cancelled by their assigned member in this release.", 403);
+        }
+        const now = clock().toISOString();
+        const updated = await tx.cancelFollowUpTask(id, expectedVersion, {
+          status: "cancelled", completedAt: null,
+          updatedAt: now, version: expectedVersion + 1
+        });
+        if (!updated) throw new DomainError("VERSION_CONFLICT", "This task changed elsewhere. Refresh before retrying.", 409);
+        await tx.appendActivity({
+          id: idFactory(), tenantId: principal.tenantId, enquiryId: current.enquiryId,
+          actorUserId: principal.userId, eventType: "follow_up_task.cancelled",
+          summary: "Follow-up task cancelled: " + current.title, occurredAt: now,
+          metadata: { taskId: id, version: updated.version }
+        });
+        await tx.appendAudit({
+          id: idFactory(), tenantId: principal.tenantId, actorUserId: principal.userId,
+          entityType: "follow_up_task", entityId: id, action: "follow_up_task.cancelled",
+          occurredAt: now, metadata: { enquiryId: current.enquiryId, version: updated.version }
+        });
+        return immutable(updated);
+      });
+    },
+
     async listActivity(principal, { enquiryId, limit = 100 } = {}) {
       principalFor(principal, READ_ROLES);
       const id = text(enquiryId, "enquiryId", 128);

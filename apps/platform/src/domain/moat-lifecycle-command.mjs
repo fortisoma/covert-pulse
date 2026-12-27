@@ -120,7 +120,8 @@ function canonicalTimestamp(value, field) {
   if (calendar.getUTCFullYear() !== Number(year) || calendar.getUTCMonth() !== Number(month) - 1 ||
       calendar.getUTCDate() !== Number(day) || Number(hour) > 23 || Number(minute) > 59 ||
       Number(second) > 59 || (offset !== "Z" &&
-        (Number(offset.slice(1, 3)) > 14 || Number(offset.slice(4, 6)) > 59 ||\n          (Number(offset.slice(1, 3)) === 14 && Number(offset.slice(4, 6)) !== 0))) ||
+        (Number(offset.slice(1, 3)) > 14 || Number(offset.slice(4, 6)) > 59 ||
+          (Number(offset.slice(1, 3)) === 14 && Number(offset.slice(4, 6)) !== 0))) ||
       !Number.isFinite(Date.parse(value))) {
     fail("MOAT_LIFECYCLE_RECEIPT_INVALID", field + " contains an invalid calendar date, clock time or UTC offset.");
   }

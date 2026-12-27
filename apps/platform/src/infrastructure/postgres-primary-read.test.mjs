@@ -227,3 +227,38 @@ test("waits for an accidentally unawaited callback query before committing", asy
   assert.deepEqual(sql.slice(-2), ["SELECT 1", "COMMIT"]);
   assert.equal(fixture.state.releases, 1);
 });
+
+
+test("propagates a failed unawaited query that settles before the callback returns", async () => {
+  const fixture = fakePool();
+  const originalConnect = fixture.pool.connect;
+  fixture.pool.connect = async () => {
+    const client = await originalConnect();
+    const originalQuery = client.query.bind(client);
+    client.query = async (sql, parameters = []) => {
+      if (sql.trim() === "SELECT 1") {
+        const error = new Error("primary read connection failed");
+        error.code = "ECONNRESET";
+        throw error;
+      }
+      return originalQuery(sql, parameters);
+    };
+    return client;
+  };
+  const boundary = createPostgresPrimaryReadBoundary({
+    pool: fixture.pool,
+    expectedDatabase: "covert_pulse"
+  });
+
+  await assert.rejects(
+    boundary.withVerifiedPrimaryRead(reader => {
+      void reader.query("SELECT 1");
+    }),
+    error => error.code === "ECONNRESET"
+  );
+
+  const sql = fixture.calls.map(call => call.sql);
+  assert.equal(sql.includes("COMMIT"), false);
+  assert.equal(sql.at(-1), "ROLLBACK");
+  assert.ok(fixture.state.releaseError);
+});

@@ -111,7 +111,7 @@ test("validates a pending proposal submission as a one-event hash chain", () => 
   assert.equal(result.eventCount, 1);
 });
 
-test("validates approval and a separately authorised revocation event", () => {
+test("validates approval and a distinct-actor revocation event", () => {
   const fixture = historyFixture("approve", true);
   const result = validateMetricLifecyclePolicyHistory(fixture);
   assert.equal(result.status, "revoked");

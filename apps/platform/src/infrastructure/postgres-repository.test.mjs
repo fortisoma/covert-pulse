@@ -396,7 +396,7 @@ test("invoice and payment repository methods are tenant-scoped and lock invoices
   for (const call of invoiceCalls) {
     assert.match(call.sql, /tenant_id/);
     if (call.sql.startsWith("INSERT INTO invoices")) assert.equal(call.values[1], principal.tenantId);
-    else assert.match(call.sql, /tenant_id=\\$1/);
+    else assert.match(call.sql, /tenant_id=\$1/);
   }
   assert.ok(invoiceCalls.some(call => call.sql.includes("FOR UPDATE")));
   const paymentCalls = fake.calls.filter(call => call.sql.includes("invoice_payments"));
@@ -404,7 +404,7 @@ test("invoice and payment repository methods are tenant-scoped and lock invoices
   for (const call of paymentCalls) {
     assert.match(call.sql, /tenant_id/);
     if (call.sql.startsWith("INSERT INTO invoice_payments")) assert.equal(call.values[1], principal.tenantId);
-    else assert.match(call.sql, /tenant_id=\\$1/);
+    else assert.match(call.sql, /tenant_id=\$1/);
   }
   assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO invoice_payments")));
   assert.equal(fake.calls.at(-1).sql, "COMMIT");

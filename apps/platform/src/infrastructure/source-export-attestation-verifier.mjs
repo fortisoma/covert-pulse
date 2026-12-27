@@ -49,9 +49,6 @@ export function buildSourceExportAttestationPayload({ manifest, scope, attestati
   if (!scope || typeof scope !== "object" || Array.isArray(scope)) {
     fail("SOURCE_ATTESTATION_INVALID", "A verified measurement scope is required.");
   }
-  if (!Array.isArray(manifest.includedRecordIds) || !Array.isArray(manifest.excludedRecords)) {
-    fail("SOURCE_ATTESTATION_INVALID", "The signed population ledger is required.");
-  }
   const sourceRecordIdsDigest = requiredText(manifest.sourceRecordIdsDigest, "manifest.sourceRecordIdsDigest", 64).toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(sourceRecordIdsDigest)) {
     fail("SOURCE_ATTESTATION_INVALID", "A SHA-256 digest of the complete source record-ID set is required.");

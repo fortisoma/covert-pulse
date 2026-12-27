@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createTenantPrincipalResolver } from "./tenant-principal.mjs";
 import { createGovernedMetricMeasurementService } from "./governed-metric-measurement-service.mjs";
+import { calculateSourceSelectionContractDigest } from "../domain/moat-source-selection.mjs";
+import { calculateSourceRecordIdsDigest } from "./source-export-attestation-verifier.mjs";
 
 const tenantId = "11111111-1111-4111-8111-111111111111";
 const userId = "22222222-2222-4222-8222-222222222222";
@@ -39,15 +41,37 @@ function evidence(sourceSystem) {
     integrity: { algorithm: "sha256", digest }
   };
 }
+function selectionContract(sourceSystem) {
+  return {
+    contractId: sourceSystem + "-lead-response-population",
+    version: "1.0.0",
+    sourceSystem,
+    metricId: "lead-response",
+    timezone: "Europe/London",
+    fields: { recordId: "id", timestamp: "createdAt", status: "status", deletedAt: "deletedAt", mergedInto: "mergedInto" },
+    intervalBoundary: "[start,end)",
+    deletedRecordPolicy: "exclude",
+    mergedRecordPolicy: "exclude",
+    duplicateRecordPolicy: "reject",
+    includedStatuses: ["included"],
+    excludedStatuses: []
+  };
+}
 function sourceResult(sourceSystem, overrides = {}) {
   const facts = [
     { recordId: sourceSystem + "-1", eligible: true, numerator: true, evidenceRef: "evidence://" + sourceSystem + "/response-events" },
     { recordId: sourceSystem + "-2", eligible: true, numerator: false, evidenceRef: "evidence://" + sourceSystem + "/response-events" }
   ];
+  const contract = selectionContract(sourceSystem);
+  const selectionRecords = facts.map(item => ({
+    id: item.recordId, createdAt: periodStart, status: "included", deletedAt: null, mergedInto: null
+  }));
   const manifest = {
     tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",
     periodStart, periodEnd, snapshotId: "snapshot-" + sourceSystem,
-    selectionVersion: "lead-response-selection-1.0.0", selectionContractDigest: "b".repeat(64), extractedAt: "2026-12-27T08:30:00Z",
+    selectionVersion: contract.version, selectionContractDigest: calculateSourceSelectionContractDigest(contract),
+    sourceRecordIdsDigest: calculateSourceRecordIdsDigest(facts.map(item => item.recordId)),
+    extractedAt: "2026-12-27T08:30:00Z",
     expectedRecordCount: facts.length, evidenceRef: "evidence://" + sourceSystem + "/response-events", includedRecordIds: facts.map(item => item.recordId),
     excludedRecords: [], pagination: { complete: true, pageCount: 1, terminalCursor: null },
     integrity: { algorithm: "sha256", digest }
@@ -55,7 +79,7 @@ function sourceResult(sourceSystem, overrides = {}) {
   return {
     available: true, tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",
     periodStart, periodEnd, measuredAt: "2026-12-27T08:30:00Z", facts,
-    coverageManifest: manifest, evidence: [evidence(sourceSystem)],
+    coverageManifest: manifest, selectionRecords, evidence: [evidence(sourceSystem)],
     populationAssessment: { status: "complete" },
     limitations: "Synthetic source fixture.",
     ...overrides
@@ -81,6 +105,7 @@ function dependencies({ adapterOverrides = {}, evidenceVerifier = verifier(), ex
     calculationRegistry: { getMetricCalculation: async () => ({ operation: "percentage", version: "1.0.0" }) },
     reconciliationPolicyRegistry: { getReconciliationPolicy: async () => ({ ...policy, expectedSourceSystems }) },
     sourceAdapters, sourceAccessPolicy: { authorizeMetricRead: async () => ({ allowed: true, policyVersion: "metric-access-1.0.0", decisionId: "metric-access-decision" }) },
+    sourceSelectionContractRegistry: { getApprovedSourceSelectionContract: async ({ sourceSystem }) => selectionContract(sourceSystem) },
     evidenceVerifier,
     sourceCoverageVerifier: { verifyCoverage: async ({ manifest, scope, facts }) => ({
       outcome: "verified", independentSourceControlVerified: true,

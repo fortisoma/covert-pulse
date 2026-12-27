@@ -189,3 +189,41 @@ test("requires an expected database and trusted callback", async () => {
     /trusted primary-read callback/
   );
 });
+
+
+test("closes a retained reader after the callback and prevents use after pool release", async () => {
+  const fixture = fakePool();
+  const boundary = createPostgresPrimaryReadBoundary({
+    pool: fixture.pool,
+    expectedDatabase: "covert_pulse"
+  });
+  let retainedReader;
+  await boundary.withVerifiedPrimaryRead(async reader => {
+    retainedReader = reader;
+    await reader.query("SELECT 1");
+  });
+
+  const queryCountAfterCommit = fixture.calls.length;
+  await assert.rejects(
+    retainedReader.query("SELECT 2"),
+    error => error.code === "POSTGRES_PRIMARY_READ_SCOPE_CLOSED"
+  );
+  assert.equal(fixture.calls.length, queryCountAfterCommit);
+  assert.equal(fixture.calls.at(-1).sql, "COMMIT");
+  assert.equal(fixture.state.releases, 1);
+});
+
+test("waits for an accidentally unawaited callback query before committing", async () => {
+  const fixture = fakePool();
+  const boundary = createPostgresPrimaryReadBoundary({
+    pool: fixture.pool,
+    expectedDatabase: "covert_pulse"
+  });
+  await boundary.withVerifiedPrimaryRead(reader => {
+    void reader.query("SELECT 1");
+  });
+
+  const sql = fixture.calls.map(call => call.sql);
+  assert.deepEqual(sql.slice(-2), ["SELECT 1", "COMMIT"]);
+  assert.equal(fixture.state.releases, 1);
+});

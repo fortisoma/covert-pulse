@@ -73,7 +73,13 @@ For each path, evidence must show the same authoritative tenant/principal, autho
 
 A code search or checklist is not proof of runtime enforcement. Required evidence includes negative integration tests that deliberately attempt to bypass the common boundary, concurrent revocation/suspension tests, least-privilege role tests, and coverage of every supported transaction/pool mode.
 
-## 5. Explicitly unresolved
+## 5. Direct-SQL authority-lock bypass evidence
+
+A disposable negative control now exercises the key gap in the proposed ordering mechanism. A non-owner, `NOBYPASSRLS` runtime role with direct SELECT/UPDATE grants updates a forced-RLS business table while a separate revocation transaction holds the exclusive advisory lock. The runtime SQL follows the current GUC + active-membership RLS pattern but does not acquire the shared advisory lock. The write is expected to commit before revocation commits because PostgreSQL advisory locks are cooperative and the RLS policy does not acquire one.
+
+The test is intentionally a vulnerability reproduction. It is wired into the PostgreSQL CI job, but its result is not verified until the exact branch head's workflow completes. A successful negative-control test means the bypass was reproduced as expected; it does not mean the authorization boundary passed.
+
+## 6. Explicitly unresolved
 
 - The current GUC identity context is caller-settable under the shared runtime credential.
 - Current RLS policies do not uniformly enforce active tenant status.
@@ -83,7 +89,7 @@ A code search or checklist is not proof of runtime enforcement. Required evidenc
 - External poolers, multi-process fleet revocation, and connection-creation races remain unproven.
 - Runtime grants must be inspected from the actual deployment role manifest; migrations intentionally do not create or grant the production runtime role.
 
-## 6. Acceptance rule
+## 7. Acceptance rule
 
 Do not describe tenant isolation, suspension, revocation, or authority ordering as production-secure until the identified gaps are closed and the complete acceptance suite is verified against the exact candidate commit. This inventory authorizes documentation and disposable experiments only. It does not authorize production schema changes, role changes, credentials, deployment, or customer-data processing.
 

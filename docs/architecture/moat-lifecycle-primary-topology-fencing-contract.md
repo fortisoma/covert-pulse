@@ -8,7 +8,7 @@ Define the evidence required before the lifecycle command resolver may treat an 
 
 The existing `pg_is_in_recovery() = false` check establishes only that the connected PostgreSQL server reported that it was not in recovery at the time of the query. It does not establish unique leadership, split-brain prevention, quorum, fencing, failover routing correctness, or restore-epoch continuity. A database name, DNS name, proxy endpoint, writable connection, or successful query is not sufficient proof of authoritative-primary status.
 
-Until every mandatory requirement below is satisfied by a selected and independently reviewed topology implementation, receipt absence MUST NOT resolve to `primaryReadAuthoritative: true`.
+Until every mandatory requirement below is satisfied by a selected and independently reviewed topology implementation, receipt absence MUST NOT resolve to `an authoritative-absence capability`.
 
 ## 2. Security properties
 
@@ -141,6 +141,6 @@ No vendor, topology, control plane, witness, credential, production database, mi
 
 The current `postgres-primary-read.mjs` module remains a narrow transaction primitive. It checks the connected server's recovery state, database name, and read-only transaction mode, and constrains the trusted callback to one read query. It does not implement this topology contract, query a receipt table, authenticate a witness, verify fencing, or prove authoritative absence.
 
-The next implementation step is **not** to set `primaryReadAuthoritative: true` from that primitive. First select and review a topology whose documented guarantees satisfy this contract; then implement a provider adapter and real failover/fencing acceptance tests. Only after those pass may a receipt resolver consume the evidence. Until then, the lifecycle command blueprint's uncertain-outcome path remains the safe behaviour.
+The next implementation step is **not** to set `an authoritative-absence capability` from that primitive. First select and review a topology whose documented guarantees satisfy this contract; then implement a provider adapter and real failover/fencing acceptance tests. Only after those pass may a receipt resolver consume the evidence. Until then, the lifecycle command blueprint's uncertain-outcome path remains the safe behaviour.
 
 **Status summary:** proposed contract documented; provider semantics unverified; no implementation or activation authority; lifecycle command resolver remains unwired; production/customer-data use remains prohibited.

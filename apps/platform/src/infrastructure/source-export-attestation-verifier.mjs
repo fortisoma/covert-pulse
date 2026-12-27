@@ -50,7 +50,8 @@ export function buildSourceExportAttestationPayload({ manifest, scope, attestati
     fail("SOURCE_ATTESTATION_INVALID", "A verified measurement scope is required.");
   }
   const sourceRecordIdsDigest = requiredText(manifest.sourceRecordIdsDigest, "manifest.sourceRecordIdsDigest", 64).toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(sourceRecordIdsDigest)) {
+  const selectionContractDigest = requiredText(manifest.selectionContractDigest, "manifest.selectionContractDigest", 64).toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(sourceRecordIdsDigest) || !/^[a-f0-9]{64}$/.test(selectionContractDigest)) {
     fail("SOURCE_ATTESTATION_INVALID", "A SHA-256 digest of the complete source record-ID set is required.");
   }
   const integrity = manifest.integrity;
@@ -91,6 +92,7 @@ export function buildSourceExportAttestationPayload({ manifest, scope, attestati
     manifestDigestAlgorithm: integrity.algorithm,
     manifestDigest: integrity.digest.toLowerCase(),
     sourceRecordIdsDigest,
+    selectionContractDigest,
     paginationComplete: pagination.complete,
     pageCount: pagination.pageCount,
     terminalCursor: pagination.terminalCursor === null ? null : requiredText(pagination.terminalCursor, "manifest.pagination.terminalCursor", 500)
@@ -248,6 +250,7 @@ export function createSourceExportAttestationVerifier({
         outcome: "verified", independentSourceControlVerified: true,
         manifestDigest: payload.manifestDigest, manifestDigestAlgorithm: payload.manifestDigestAlgorithm,
         snapshotId: payload.snapshotId, evidenceRef: payload.evidenceRef,
+        selectionContractDigest: payload.selectionContractDigest,
         tenantId: payload.tenantId, sourceSystem: payload.sourceSystem, metricId: payload.metricId,
         calculationVersion: payload.calculationVersion, periodStart: payload.periodStart, periodEnd: payload.periodEnd,
         expectedRecordCount: payload.expectedRecordCount,

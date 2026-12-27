@@ -64,7 +64,7 @@ function evidenceList(value, field = "evidence") {
     return Object.freeze({
       ref: requiredText(item.ref, field + "[" + index + "].ref", 500),
       evidenceType: requiredText(item.evidenceType, field + "[" + index + "].evidenceType", 80),
-      capturedAt: requiredText(item.capturedAt, field + "[" + index + "].capturedAt", 40),
+      capturedAt: validDateTime(item.capturedAt, field + "[" + index + "].capturedAt"),
       limitation: item.limitation == null ? null : requiredText(item.limitation, field + "[" + index + "].limitation", 500)
     });
   });

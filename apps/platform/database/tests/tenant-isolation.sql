@@ -232,6 +232,59 @@ VALUES
    'note.added', 'Initial contact recorded');
 
 
+-- The production-shaped runtime role cannot grant, revoke or suspend authority.
+-- Authority changes belong to a separately governed administrative path.
+SET ROLE covert_pulse_test_runtime_guard;
+BEGIN;
+SELECT set_config('app.tenant_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
+SELECT set_config('app.user_id', '11111111-1111-4111-8111-111111111111', true);
+DO $runtime_authority_write_check$
+BEGIN
+  BEGIN
+    UPDATE tenant_memberships
+    SET status = 'revoked'
+    WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      AND user_id = '11111111-1111-4111-8111-111111111111';
+    RAISE EXCEPTION 'runtime role unexpectedly revoked a membership';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    UPDATE tenant_memberships
+    SET role = 'team_member'
+    WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      AND user_id = '11111111-1111-4111-8111-111111111111';
+    RAISE EXCEPTION 'runtime role unexpectedly changed a membership role';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    UPDATE tenants
+    SET status = 'suspended'
+    WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    RAISE EXCEPTION 'runtime role unexpectedly suspended a tenant';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO tenant_memberships (tenant_id, user_id, role)
+    VALUES (
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      '22222222-2222-4222-8222-222222222222',
+      'team_member'
+    );
+    RAISE EXCEPTION 'runtime role unexpectedly created a membership';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$runtime_authority_write_check$;
+ROLLBACK;
+RESET ROLE;
+
 -- The application role can resolve only the requested active identity membership
 -- through the fixed, read-only SECURITY DEFINER function; it cannot bypass RLS.
 DO $identity_check$

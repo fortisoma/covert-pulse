@@ -47,6 +47,13 @@ BEGIN
     'invoice_payments',
     'invoice_payment_idempotency'
   ] LOOP
+    -- A missing SQL grant is a separate, valid denial layer. In particular,
+    -- the runtime role intentionally has no SELECT on audit_events.
+    IF NOT has_table_privilege(current_user, format('public.%I', relation_name), 'SELECT') THEN
+      RAISE NOTICE 'PRIVILEGE DENIAL: runtime role has no SELECT on %', relation_name;
+      CONTINUE;
+    END IF;
+
     EXECUTE format('SELECT count(*) FROM public.%I', relation_name)
       INTO visible_rows;
     IF visible_rows = 0 THEN

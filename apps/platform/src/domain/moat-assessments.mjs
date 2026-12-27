@@ -85,10 +85,25 @@ function replicationTests(value) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       throw new DomainError("VALIDATION_ERROR", "replicationTests." + test + " is required.");
     }
-    const assessment = requiredText(entry.assessment, "replicationTests." + test + ".assessment", 1000);
-    const uncertainty = entry.uncertainty == null ? null : requiredText(entry.uncertainty, "replicationTests." + test + ".uncertainty", 1000);
-    const evidence = validateGovernedEvidenceReferences(entry.evidence ?? [], "replicationTests." + test + ".evidence");
-    result[test] = Object.freeze({ assessment, uncertainty, evidence });
+    const field = "replicationTests." + test;
+    const status = requiredText(entry.status, field + ".status", 40);
+    if (!["known", "unknown", "not_applicable"].includes(status)) {
+      throw new DomainError("REPLICATION_STATUS_INVALID", field + ".status must be known, unknown or not_applicable.");
+    }
+    const researchQuestion = requiredText(entry.researchQuestion, field + ".researchQuestion", 1000);
+    const subject = entry.subject == null ? null : requiredText(entry.subject, field + ".subject", 500);
+    const assessment = requiredText(entry.assessment, field + ".assessment", 1000);
+    const uncertainty = entry.uncertainty == null ? null : requiredText(entry.uncertainty, field + ".uncertainty", 1000);
+    const evidence = validateGovernedEvidenceReferences(entry.evidence ?? [], field + ".evidence");
+    const nextAction = requiredText(entry.nextAction, field + ".nextAction", 1000);
+    const reviewerUserId = entry.reviewerUserId == null ? null : requiredText(entry.reviewerUserId, field + ".reviewerUserId", 128);
+    if (status === "unknown" && !uncertainty) {
+      throw new DomainError("REPLICATION_UNCERTAINTY_REQUIRED", field + ".uncertainty is required when status is unknown.");
+    }
+    if (status === "not_applicable" && !uncertainty) {
+      throw new DomainError("REPLICATION_RATIONALE_REQUIRED", field + ".uncertainty must explain why the test is not applicable.");
+    }
+    result[test] = Object.freeze({ status, researchQuestion, subject, assessment, uncertainty, evidence, nextAction, reviewerUserId });
   }
   return Object.freeze(result);
 }
@@ -126,6 +141,16 @@ export function validateMoatAssessment(input) {
     throw new DomainError("MATURITY_EVIDENCE_REQUIRED", "Prototype maturity and above require evidence references.");
   }
   const replication = replicationTests(input.replicationTests);
+  const evidencePlan = input.evidencePlan;
+  if (!evidencePlan || typeof evidencePlan !== "object" || Array.isArray(evidencePlan)) {
+    throw new DomainError("EVIDENCE_PLAN_REQUIRED", "evidencePlan must define required evidence, gaps, an accountable collector and a target review time.");
+  }
+  const cleanEvidencePlan = Object.freeze({
+    required: textList(evidencePlan.required, "evidencePlan.required", { min: 1, max: 30, itemMax: 500 }),
+    gaps: textList(evidencePlan.gaps ?? [], "evidencePlan.gaps", { max: 30, itemMax: 500 }),
+    collectorUserId: requiredText(evidencePlan.collectorUserId, "evidencePlan.collectorUserId", 128),
+    targetReviewAt: validDateTime(evidencePlan.targetReviewAt, "evidencePlan.targetReviewAt")
+  });
   const metricDefinitions = validateMetricDefinitions(input.metricDefinitions);
   return Object.freeze({
     id: requiredText(input.id, "id", 128),
@@ -141,6 +166,7 @@ export function validateMoatAssessment(input) {
     assets: textList(input.assets ?? [], "assets", { max: 50 }),
     dependencies: textList(input.dependencies ?? [], "dependencies", { max: 50 }),
     replicationTests: replication,
+    evidencePlan: cleanEvidencePlan,
     metricDefinitions,
     economicHypothesis: requiredText(input.economicHypothesis, "economicHypothesis", MAX_TEXT),
     investment: requiredText(input.investment, "investment", 1000),

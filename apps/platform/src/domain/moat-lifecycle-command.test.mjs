@@ -253,6 +253,47 @@ test("accepts valid early-year ISO calendar dates without JavaScript year remapp
   assert.equal(result.result.recordedAt, "0001-01-01T00:00:00.000Z");
 });
 
+test("rejects Proxy-backed inputs and nested payload values without invoking traps", () => {
+  let trapCalled = false;
+  const proxyInput = new Proxy(base(), {
+    ownKeys() {
+      trapCalled = true;
+      return Reflect.ownKeys(base());
+    },
+    get() {
+      trapCalled = true;
+      return "tenant-1";
+    }
+  });
+  assert.throws(() => createMetricLifecycleCommandEnvelope(proxyInput), {
+    code: "MOAT_LIFECYCLE_COMMAND_INVALID"
+  });
+  assert.equal(trapCalled, false);
+
+  const proxyPayload = new Proxy({ decision: "approve" }, {
+    ownKeys() {
+      trapCalled = true;
+      return ["decision"];
+    }
+  });
+  assert.throws(() => createMetricLifecycleCommandEnvelope({
+    ...base(), payload: { nested: proxyPayload }
+  }), { code: "MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID" });
+  assert.equal(trapCalled, false);
+
+  const command = createMetricLifecycleCommandEnvelope(base());
+  const proxyOptions = new Proxy({ command }, {
+    get() {
+      trapCalled = true;
+      return command;
+    }
+  });
+  assert.throws(() => resolveMetricLifecycleCommandReceipt(proxyOptions), {
+    code: "MOAT_LIFECYCLE_COMMAND_INVALID"
+  });
+  assert.equal(trapCalled, false);
+});
+
 test("rejects accessor-backed factory and receipt-resolver inputs before reading them", () => {
   let factoryGetterCalled = false;
   const factoryInput = { ...base() };

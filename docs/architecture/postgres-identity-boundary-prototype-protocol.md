@@ -203,6 +203,17 @@ Until those gates are met, this protocol authorises documentation and disposable
 
 ## 10. Current baseline
 
+### Prototype B — first disposable PostgreSQL 16 evidence
+
+At commit `a24292ab2018f7f71e244c200aa7038d9f0f12d4`, the PostgreSQL CI job for pull-request run `52142239941` completed successfully on PostgreSQL 16. The disposable Prototype B harness now has two complementary checks:
+
+- A `SET SESSION AUTHORIZATION` harness confirms that database session identity, rather than caller-controlled `app.tenant_id` / `app.user_id` settings, determines row visibility and mutation authority.
+- A real-login harness creates two temporary `LOGIN` roles with independently generated passwords, opens separate TCP-authenticated PostgreSQL connections, and verifies each identity can read/update only its own fixture row. It also verifies GUC substitution does not alter access and that neither login can `SET ROLE` to the other identity. The test removes its disposable schema and roles on exit.
+
+The real-login test is stronger evidence than the simulated session-authorization harness for PostgreSQL authentication and role-assumption semantics. It remains a narrow prototype, not a selected or approved production topology. It does not yet test tenant-to-connection routing, pooled connection reuse/reset, transaction pooling, reconnect behaviour, credential rotation, revocation of existing sessions, authority-change concurrency, role-count scalability, operational recovery or comparable performance. Those remain explicit Prototype B acceptance work.
+
+This result does not resolve Prototype A's signed-proof requirements or Prototype C's restricted-API requirements. In particular, it does not prove that the current shared runtime database credential is safe against arbitrary SQL or that the current tenant-suspension and authority-concurrency gaps are closed. The successful CI job is test evidence for this disposable fixture only, not a security audit or production approval.
+
 The existing known-boundary diagnostics demonstrate that caller-settable custom GUCs can be replaced by the runtime role and that current RLS policies do not uniformly enforce active tenant status. Separate concurrency diagnostics demonstrate the current suspension race. Those are vulnerability reproductions, not successful security controls.
 
 The current system therefore remains below the acceptance threshold. No candidate pattern is selected by this protocol.

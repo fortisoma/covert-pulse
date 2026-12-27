@@ -335,3 +335,10 @@ The authority-fence prototype has been extended with an explicit REPEATABLE READ
 This is deliberately an expected vulnerability reproduction, not a desired passing security outcome. It tests whether transaction snapshot semantics defeat the otherwise-correct lock ordering. If reproduced, the tested design must be limited to READ COMMITTED or redesigned so that authority validation is not based on a caller transaction's stale snapshot. SERIALIZABLE behaviour remains untested. Exact-head CI is pending.
 
 The prototype cleanup was also reordered to drop the disposable schema and its dependent policy/trigger functions before clearing remaining role-owned grants, eliminating the dependency warning observed in the previous successful run.
+
+
+### 1.2 Paired-GUC identity substitution negative control (exact-head CI pending)
+
+The RLS authority-fence prototype now mirrors the application's two-part context more closely: the policy requires both `app.tenant_id` to match the protected row and `app.user_id` to have active membership for that tenant. The runtime test role starts as Tenant A / User A, then attempts tenant-only substitution and user-only substitution; both must return no rows. It then changes both caller-settable settings to the valid Tenant B / User B pair and directly reads Tenant B's record. The expected negative-control outcome is that the complete substitution succeeds.
+
+This is an intentional vulnerability reproduction, not a security pass. It demonstrates that checking the tenant GUC against the row and checking the user GUC against membership does not authenticate who supplied either setting when arbitrary SQL is available under the shared runtime credential. The advisory-lock authority-freshness experiment does not solve identity provenance. Exact-head CI must complete before this expanded test is recorded as verified.

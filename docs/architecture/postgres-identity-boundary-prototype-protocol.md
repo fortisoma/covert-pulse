@@ -217,3 +217,21 @@ This result does not resolve Prototype A's signed-proof requirements or Prototyp
 The existing known-boundary diagnostics demonstrate that caller-settable custom GUCs can be replaced by the runtime role and that current RLS policies do not uniformly enforce active tenant status. Separate concurrency diagnostics demonstrate the current suspension race. Those are vulnerability reproductions, not successful security controls.
 
 The current system therefore remains below the acceptance threshold. No candidate pattern is selected by this protocol.
+
+
+### Prototype B — single-backend termination experiment (CI pending)
+
+Added `apps/platform/database/tests/isolated-identity-revocation-prototype.sh` and wired it into the PostgreSQL 16 CI job. The disposable harness creates a temporary login identity, starts an authenticated session with an uncommitted row update and a long-running statement, then uses the disposable database administrator to set the role `NOLOGIN` and terminate the observed backend.
+
+The harness requires all of the following before it reports success:
+
+- the backend was observed by its unique application name while executing the test statement;
+- the administrative termination command reports success;
+- the client session exits unsuccessfully rather than continuing;
+- no backend matching the probe identity/application name remains in `pg_stat_activity`;
+- the uncommitted row update is absent, demonstrating transaction rollback;
+- a fresh login using the same credential is rejected after `NOLOGIN`.
+
+This is intentionally a one-backend proof of PostgreSQL mechanics. It uses disposable superuser authority and does not establish that a production control can safely enumerate and terminate every backend across application instances, poolers or transaction-pooling modes. It does not close races with concurrent connection creation, prove a pool invalidation protocol, establish a least-privilege termination capability, or serialize revocation against all protected transactions. The script is added to CI, but no pass is claimed until the workflow for the exact resulting commit completes.
+
+Even if this test passes, Prototype B remains incomplete and no identity topology is selected. The next acceptance work remains fleet-wide backend discovery/fencing, pool-held connection invalidation, reconnect and credential rotation, authority-change concurrency, and least-privilege operational recovery.

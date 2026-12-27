@@ -79,10 +79,10 @@ Each fixture needs authenticated or independently controlled provenance. A query
 
 ## 9. Current implementation boundary
 
-- The current evaluator applies a fixed half-open event-time period, explicit included/excluded statuses, deletion exclusion, merge exclusion and duplicate rejection.
-- It does **not** model per-record first-observed time, snapshot as-of cutoffs, tombstone history, merge effective/observed time, restatement lineage or privacy-erasure workflows.
-- Existing golden-fixture provenance fields do not authenticate source-side query semantics or population completeness.
-- No vendor-specific source contract, production connector or source-native historical fixture has been approved.
-- This proposal is not implemented and does not authorise production data processing.
+A pure-domain evaluator now consumes a normalised snapshot descriptor and records with event time, first-observed time, deletion effective/observed time and reason, and merge effective/observed time. It applies a half-open reporting interval and a separate snapshot knowledge-time cutoff; excludes late arrivals; preserves original identities for changes first observed after the cutoff; and checks reporting-boundary offsets against the declared IANA timezone.
 
-**Acceptance consequence:** Until a vendor-specific contract and fixtures demonstrate these semantics, historical population coverage and restatement correctness remain open M1 acceptance blockers. Do not describe current source-selection logic as historically complete.
+Deletion or merge changes that are both effective and known by the cutoff are **unresolved**, not automatically excluded. The evaluator emits a blocking issue until the metric-specific deletion rule or merge unit-of-analysis rule is governed. Future-effective changes known at cutoff are recorded without changing the frozen population.
+
+This remains a deterministic domain contract only. It does not authenticate timestamps, prove source snapshot completeness, establish provider change-feed semantics, resolve metric-specific lifecycle policy, execute durable restatements, enforce privacy erasure or persist immutable runs. Existing golden-fixture provenance fields do not authenticate source-side query semantics or population completeness. No vendor-specific source contract, production connector or source-native historical fixture has been approved.
+
+**Acceptance consequence:** Until a vendor-specific contract, metric-specific lifecycle rules and source-native fixtures demonstrate these semantics, historical population coverage and restatement correctness remain open M1 acceptance blockers. Do not describe current source-selection logic as historically complete.

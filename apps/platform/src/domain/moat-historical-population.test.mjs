@@ -64,6 +64,12 @@ test("merge first observed after cutoff preserves the frozen original identity",
   assert.equal(result.postSnapshotChanges[0].change, "merge");
 });
 
+test("snapshot cutoff cannot precede the reporting period end", () => {
+  assert.throws(() => evaluateHistoricalPopulation({ snapshot: { ...snapshot, asOf: "2026-12-01T12:00:00Z" }, records: [
+    { recordId: "one", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" }
+  ] }), { code: "HISTORICAL_POPULATION_SNAPSHOT_INVALID" });
+});
+
 test("duplicate IDs and invalid timestamp semantics fail closed", () => {
   const duplicate = { recordId: "same", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" };
   assert.throws(() => evaluateHistoricalPopulation({ snapshot, records: [duplicate, duplicate] }), { code: "HISTORICAL_POPULATION_DUPLICATE_RECORD" });

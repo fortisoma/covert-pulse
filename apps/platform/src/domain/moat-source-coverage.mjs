@@ -49,6 +49,8 @@ export function validateSourcePopulationCoverage({
   const snapshotId = text(manifest.snapshotId, "manifest.snapshotId", 300);
   const manifestEvidenceRef = text(manifest.evidenceRef, "manifest.evidenceRef", 500);
   text(manifest.selectionVersion, "manifest.selectionVersion", 100);
+  const selectionContractDigest = text(manifest.selectionContractDigest, "manifest.selectionContractDigest", 64).toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(selectionContractDigest)) fail("METRIC_COVERAGE_INVALID", "A SHA-256 source selection contract digest is required.");
   timestamp(manifest.extractedAt, "manifest.extractedAt");
   const expectedRecordCount = nonNegativeInteger(manifest.expectedRecordCount, "manifest.expectedRecordCount", 1);
   const pagination = manifest.pagination;
@@ -107,6 +109,7 @@ export function validateSourcePopulationCoverage({
   }
   const verified = verification && verification.outcome === "verified" &&
     verification.evidenceRef === manifestEvidenceRef &&
+    verification.selectionContractDigest === selectionContractDigest &&
     verification.independentSourceControlVerified === true &&
     verification.manifestDigest === integrity.digest &&
     verification.manifestDigestAlgorithm === integrity.algorithm &&
@@ -128,7 +131,7 @@ export function validateSourcePopulationCoverage({
   return Object.freeze({
     snapshotId, evidenceRef: manifestEvidenceRef, expectedRecordCount, includedRecordCount: included.length,
     excludedRecordCount: excluded.length, pageCount: pagination.pageCount,
-    terminalCursor, selectionVersion: manifest.selectionVersion.trim(),
+    terminalCursor, selectionVersion: manifest.selectionVersion.trim(), selectionContractDigest,
     manifestDigest: integrity.digest.toLowerCase(),
     verificationId: text(verification.verificationId, "verification.verificationId", 200),
     verifierId: verification.verifierId.trim()

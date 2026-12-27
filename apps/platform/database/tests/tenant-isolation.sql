@@ -20,6 +20,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO covert_pulse_test_runtim
 GRANT SELECT, INSERT, UPDATE ON quotes TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE ON invoices TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON invoice_payments TO covert_pulse_test_runtime;
+GRANT SELECT, INSERT, UPDATE ON invoice_payment_idempotency TO covert_pulse_test_runtime;
 
 INSERT INTO tenants (id, name) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Tenant A'),
@@ -69,6 +70,12 @@ VALUES
   ('bbbbbbbb-0000-4000-8000-000000000030','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
    'bbbbbbbb-0000-4000-8000-000000000020','receipt',10000,'BANK-B-001',
    '22222222-2222-4222-8222-222222222222','2026-12-27T13:00:00Z');
+
+INSERT INTO invoice_payment_idempotency
+  (tenant_id,idempotency_key,request_hash,invoice_id,entry_type,created_by)
+VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','receipt-a-001',repeat('a',64),'aaaaaaaa-0000-4000-8000-000000000020','receipt','11111111-1111-4111-8111-111111111111'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','receipt-b-001',repeat('b',64),'bbbbbbbb-0000-4000-8000-000000000020','receipt','22222222-2222-4222-8222-222222222222');
 
 INSERT INTO follow_up_tasks
   (id, tenant_id, enquiry_id, title, assigned_to_user_id, due_at, created_by)
@@ -189,6 +196,9 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM invoice_payments) <> 1 THEN
     RAISE EXCEPTION 'tenant A expected 1 payment ledger entry';
+  END IF;
+  IF (SELECT count(*) FROM invoice_payment_idempotency) <> 1 THEN
+    RAISE EXCEPTION 'tenant A expected 1 payment idempotency claim';
   END IF;
   IF (SELECT count(*) FROM enquiry_activities) <> 1 THEN
     RAISE EXCEPTION 'tenant A expected 1 enquiry activity';

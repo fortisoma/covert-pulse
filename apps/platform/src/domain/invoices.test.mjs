@@ -8,6 +8,7 @@ const reader = { ...owner, role: "read_only" };
 function fixture() {
   const invoices = new Map();
   const payments = new Map();
+  const claims = new Map();
   const activities = [];
   const audits = [];
   const enquiry = { id: "enquiry-a" };
@@ -30,6 +31,23 @@ function fixture() {
           const updated = { ...current, ...patch };
           invoices.set(id, updated);
           return { ...updated };
+        },
+        async claimInvoicePaymentIdempotency(value) {
+          const existing = claims.get(value.idempotencyKey);
+          if (existing) return { ...existing };
+          const claim = { ...value, paymentId: null, tenantId: p.tenantId };
+          claims.set(value.idempotencyKey, claim);
+          return { ...claim };
+        },
+        async completeInvoicePaymentIdempotency(key, paymentId) {
+          const claim = claims.get(key);
+          if (!claim || claim.paymentId) return false;
+          claim.paymentId = paymentId;
+          return true;
+        },
+        async getInvoicePayment(paymentId) {
+          const value = payments.get(paymentId);
+          return value?.tenantId === p.tenantId ? { ...value } : null;
         },
         async listInvoicePayments(invoiceId) {
           return [...payments.values()].filter(v => v.tenantId === p.tenantId && v.invoiceId === invoiceId).map(v => ({ ...v }));
@@ -100,14 +118,14 @@ test("issues an invoice with optimistic version protection", async () => {
 test("records partial and final receipts, and refuses overpayment", async () => {
   const f = fixture();
   const invoice = await issuedInvoice(f);
-  const first = await f.service.recordReceipt(owner, {
+  const first = await f.service.recordReceipt(owner, { idempotencyKey: "receipt-test-1",
     invoiceId: invoice.id, amountMinor: 5000, reference: "BANK-001", paymentMethod: "bank_transfer"
   });
   assert.equal(first.invoice.status, "partially_paid");
   assert.equal(first.netReceivedMinor, 5000);
   assert.equal(first.outstandingMinor, 7000);
-  await assert.rejects(f.service.recordReceipt(owner, { invoiceId: invoice.id, amountMinor: 7001 }), /exceeds the outstanding/);
-  const final = await f.service.recordReceipt(owner, { invoiceId: invoice.id, amountMinor: 7000 });
+  await assert.rejects(f.service.recordReceipt(owner, { idempotencyKey: "receipt-test-2", invoiceId: invoice.id, amountMinor: 7001 }), /exceeds the outstanding/);
+  const final = await f.service.recordReceipt(owner, { idempotencyKey: "receipt-test-3", invoiceId: invoice.id, amountMinor: 7000 });
   assert.equal(final.invoice.status, "paid");
   assert.equal(final.netReceivedMinor, 12000);
   assert.equal(final.outstandingMinor, 0);
@@ -119,20 +137,20 @@ test("records partial and final receipts, and refuses overpayment", async () => 
 test("refunds are linked to receipts and cannot exceed original or net collected amounts", async () => {
   const f = fixture();
   const invoice = await issuedInvoice(f);
-  const receipt = await f.service.recordReceipt(owner, { invoiceId: invoice.id, amountMinor: 12000 });
-  const refund = await f.service.refundReceipt(owner, {
+  const receipt = await f.service.recordReceipt(owner, { idempotencyKey: "receipt-test-4", invoiceId: invoice.id, amountMinor: 12000 });
+  const refund = await f.service.refundReceipt(owner, { idempotencyKey: "refund-test-1",
     invoiceId: invoice.id, receiptId: receipt.payment.id, amountMinor: 2000, reference: "REF-001"
   });
   assert.equal(refund.invoice.status, "partially_paid");
   assert.equal(refund.netReceivedMinor, 10000);
   assert.equal(refund.outstandingMinor, 2000);
-  await assert.rejects(f.service.refundReceipt(owner, {
+  await assert.rejects(f.service.refundReceipt(owner, { idempotencyKey: "refund-test-2",
     invoiceId: invoice.id, receiptId: receipt.payment.id, amountMinor: 10001
   }), /unrefunded amount/);
-  await assert.rejects(f.service.refundReceipt(owner, {
+  await assert.rejects(f.service.refundReceipt(owner, { idempotencyKey: "refund-test-3",
     invoiceId: invoice.id, receiptId: "missing", amountMinor: 100
   }), /Original receipt not found/);
-  const finalRefund = await f.service.refundReceipt(owner, {
+  const finalRefund = await f.service.refundReceipt(owner, { idempotencyKey: "refund-test-4",
     invoiceId: invoice.id, receiptId: receipt.payment.id, amountMinor: 10000
   });
   assert.equal(finalRefund.invoice.status, "issued");
@@ -146,11 +164,11 @@ test("refunds are linked to receipts and cannot exceed original or net collected
 test("prevents refunding beyond net collected when multiple receipt reversals are involved", async () => {
   const f = fixture();
   const invoice = await issuedInvoice(f);
-  const receiptA = await f.service.recordReceipt(owner, { invoiceId: invoice.id, amountMinor: 4000 });
-  await f.service.recordReceipt(owner, { invoiceId: invoice.id, amountMinor: 4000 });
-  await f.service.refundReceipt(owner, { invoiceId: invoice.id, receiptId: receiptA.payment.id, amountMinor: 4000 });
+  const receiptA = await f.service.recordReceipt(owner, { idempotencyKey: "receipt-test-5", invoiceId: invoice.id, amountMinor: 4000 });
+  await f.service.recordReceipt(owner, { idempotencyKey: "receipt-test-6", invoiceId: invoice.id, amountMinor: 4000 });
+  await f.service.refundReceipt(owner, { idempotencyKey: "refund-test-5", invoiceId: invoice.id, receiptId: receiptA.payment.id, amountMinor: 4000 });
   const secondReceipt = [...f.payments.values()].find(v => v.entryType === "receipt" && v.id !== receiptA.payment.id);
-  await assert.rejects(f.service.refundReceipt(owner, {
+  await assert.rejects(f.service.refundReceipt(owner, { idempotencyKey: "refund-test-6",
     invoiceId: invoice.id, receiptId: secondReceipt.id, amountMinor: 4001
   }), /exceeds the unrefunded amount/);
 });

@@ -67,3 +67,60 @@ test("rejects missing snapshot identity and oversized page-chain inputs", () => 
     parsedRecordIds: ids, snapshotId, pagination: { ...pagination(), pageCount: 10001 }
   }), { code: "SOURCE_PAGE_CHAIN_INVALID" });
 });
+
+
+test("rejects Proxy-backed page-chain inputs before invoking traps", () => {
+  let trapCount = 0;
+  const hostile = new Proxy({}, {
+    getPrototypeOf() { trapCount += 1; throw new Error("prototype trap"); },
+    ownKeys() { trapCount += 1; throw new Error("keys trap"); },
+    get() { trapCount += 1; throw new Error("get trap"); }
+  });
+  assert.throws(() => validateSourcePageChain({
+    pages: hostile, parsedRecordIds: ids, snapshotId, pagination: pagination()
+  }), { code: "SOURCE_PAGE_CHAIN_INVALID" });
+  assert.throws(() => validateSourcePageChain({
+    pages, parsedRecordIds: ids, snapshotId, pagination: hostile
+  }), { code: "SOURCE_PAGE_CHAIN_INVALID" });
+  assert.throws(() => calculateSourcePageChainDigest(hostile), { code: "SOURCE_PAGE_CHAIN_INVALID" });
+  assert.equal(trapCount, 0);
+});
+
+test("rejects accessor-backed and unknown page-chain properties without invoking getters", () => {
+  let getterCalls = 0;
+  const hostilePage = {
+    pageNumber: 1, snapshotId, requestCursor: null, nextCursor: null,
+    recordIds: ["lead-1"]
+  };
+  Object.defineProperty(hostilePage, "recordIds", {
+    enumerable: true, get() { getterCalls += 1; return ["lead-1"]; }
+  });
+  const onePage = [hostilePage];
+  const onePagePagination = {
+    complete: true, pageCount: 1, terminalCursor: null,
+    pageChainDigest: "a".repeat(64)
+  };
+  assert.throws(() => validateSourcePageChain({
+    pages: onePage, parsedRecordIds: ["lead-1"], snapshotId, pagination: onePagePagination
+  }), { code: "SOURCE_PAGE_CHAIN_INVALID" });
+  assert.equal(getterCalls, 0);
+
+  const extraPage = { ...pages[0], unreviewed: true };
+  assert.throws(() => validateSourcePageChain({
+    pages: [extraPage], parsedRecordIds: extraPage.recordIds, snapshotId,
+    pagination: { complete: true, pageCount: 1, terminalCursor: null, pageChainDigest: "a".repeat(64) }
+  }), { code: "SOURCE_PAGE_CHAIN_INVALID" });
+});
+
+test("rejects sparse arrays and custom array properties in page-chain claims", () => {
+  const sparse = [];
+  sparse.length = 1;
+  assert.throws(() => validateSourcePageChain({
+    pages, parsedRecordIds: sparse, snapshotId, pagination: pagination()
+  }), { code: "SOURCE_PAGE_CHAIN_INVALID" });
+  const custom = [...ids];
+  custom.unreviewed = true;
+  assert.throws(() => validateSourcePageChain({
+    pages, parsedRecordIds: custom, snapshotId, pagination: pagination()
+  }), { code: "SOURCE_PAGE_CHAIN_INVALID" });
+});

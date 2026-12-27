@@ -115,10 +115,11 @@ test("classifies uncertain commit outcomes without retrying under a new key", ()
   const replay = resolveMetricLifecycleCommandReceipt({ command, receipt: receipt(command) });
   assert.equal(resolveMetricLifecycleCommitOutcome({ receiptResolution: replay }).outcome, "committed");
   assert.equal(resolveMetricLifecycleCommitOutcome({
-    receiptResolution: { outcome: "absent" }, primaryReadAuthoritative: true
-  }).outcome, "retry_same_key");
+    receiptResolution: { outcome: "absent" }
+  }).outcome, "unknown_do_not_retry_with_new_key");
+  // An arbitrary caller-supplied flag must never promote absence to authority.
   assert.equal(resolveMetricLifecycleCommitOutcome({
-    receiptResolution: { outcome: "absent" }, primaryReadAuthoritative: false
+    receiptResolution: { outcome: "absent" }, primaryReadAuthoritative: true
   }).outcome, "unknown_do_not_retry_with_new_key");
   assert.equal(resolveMetricLifecycleCommitOutcome({
     receiptResolution: { outcome: "conflict" }
@@ -216,10 +217,9 @@ test("rejects malformed or extended commit-resolution and replay-result objects"
   assert.throws(() => resolveMetricLifecycleCommitOutcome({
     receiptResolution: { outcome: "replay", result: hiddenResult }
   }), { code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID" });
-  assert.throws(() => resolveMetricLifecycleCommitOutcome({
-    receiptResolution: { outcome: "replay", result: valid.result },
-    primaryReadAuthoritative: "yes"
-  }), { code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID" });
+  assert.equal(resolveMetricLifecycleCommitOutcome({
+    receiptResolution: { outcome: "absent" }, primaryReadAuthoritative: "yes"
+  }).outcome, "unknown_do_not_retry_with_new_key");
 });
 
 

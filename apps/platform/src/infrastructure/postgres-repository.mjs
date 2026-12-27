@@ -43,6 +43,20 @@ function mapQuote(row) {
     expiresAt:iso(row.expires_at), decidedAt:iso(row.decided_at), createdBy:row.created_by,
     createdAt:iso(row.created_at), updatedAt:iso(row.updated_at), version:row.version };
 }
+function mapInvoice(row) {
+  if (!row) return null;
+  return { id:row.id, tenantId:row.tenant_id, enquiryId:row.enquiry_id, quoteId:row.quote_id,
+    reference:row.reference, description:row.description, amountMinor:Number(row.amount_minor),
+    currency:row.currency, status:row.status, issuedAt:iso(row.issued_at), dueAt:iso(row.due_at),
+    createdBy:row.created_by, createdAt:iso(row.created_at), updatedAt:iso(row.updated_at), version:row.version };
+}
+function mapInvoicePayment(row) {
+  if (!row) return null;
+  return { id:row.id, tenantId:row.tenant_id, invoiceId:row.invoice_id, entryType:row.entry_type,
+    amountMinor:Number(row.amount_minor), reference:row.reference, paymentMethod:row.payment_method,
+    reversalOfPaymentId:row.reversal_of_payment_id, recordedBy:row.recorded_by,
+    receivedAt:iso(row.received_at), createdAt:iso(row.created_at) };
+}
 function mapActivity(row) {
   return {
     id: row.id, tenantId: row.tenant_id, enquiryId: row.enquiry_id,
@@ -61,6 +75,10 @@ const ACTIVITY_COLUMNS = `id, tenant_id, enquiry_id, actor_user_id, activity_typ
 const QUOTE_COLUMNS = `id, tenant_id, enquiry_id, reference, description, amount_minor,
   currency, status, issued_at, expires_at, decided_at, created_by, created_at,
   updated_at, version`;
+const INVOICE_COLUMNS = `id, tenant_id, enquiry_id, quote_id, reference, description, amount_minor,
+  currency, status, issued_at, due_at, created_by, created_at, updated_at, version`;
+const INVOICE_PAYMENT_COLUMNS = `id, tenant_id, invoice_id, entry_type, amount_minor, reference,
+  payment_method, reversal_of_payment_id, recorded_by, received_at, created_at`;
 
 export function createPostgresRepository({ pool }) {
   if (!pool || typeof pool.connect !== "function") throw new TypeError("A PostgreSQL-compatible pool with connect() is required.");
@@ -231,6 +249,51 @@ export function createPostgresRepository({ pool }) {
               WHERE tenant_id=$1 AND id=$2 AND version=$3 RETURNING ${QUOTE_COLUMNS}`,
               [tenantId,requireUuid(id,"quoteId"),expectedVersion,patch.status,patch.issuedAt,patch.decidedAt,patch.updatedAt,patch.version]);
             return mapQuote(r.rows[0]);
+          },
+          async insertInvoice(invoice) {
+            const r = await client.query(`INSERT INTO invoices
+              (id,tenant_id,enquiry_id,quote_id,reference,description,amount_minor,currency,status,issued_at,due_at,created_by,created_at,updated_at,version)
+              VALUES ($1,$2,$3,$4,$5,$6,$7,'GBP','draft',NULL,$8,$9,$10,$11,1)
+              RETURNING ${INVOICE_COLUMNS}`,
+              [requireUuid(invoice.id,"invoice.id"),tenantId,requireUuid(invoice.enquiryId,"invoice.enquiryId"),
+                invoice.quoteId ? requireUuid(invoice.quoteId,"invoice.quoteId") : null,invoice.reference,
+                invoice.description,invoice.amountMinor,invoice.dueAt,userId,invoice.createdAt,invoice.updatedAt]);
+            return mapInvoice(r.rows[0]);
+          },
+          async getInvoice(id, { forUpdate = false } = {}) {
+            const r = await client.query(`SELECT ${INVOICE_COLUMNS} FROM invoices
+              WHERE tenant_id=$1 AND id=$2 LIMIT 1${forUpdate ? " FOR UPDATE" : ""}`,
+              [tenantId,requireUuid(id,"invoiceId")]);
+            return mapInvoice(r.rows[0]);
+          },
+          async listInvoices({ enquiryId, status, limit }) {
+            const r = await client.query(`SELECT ${INVOICE_COLUMNS} FROM invoices WHERE tenant_id=$1
+              AND ($2::uuid IS NULL OR enquiry_id=$2) AND ($3::text IS NULL OR status=$3)
+              ORDER BY created_at DESC,id ASC LIMIT $4`,
+              [tenantId,enquiryId ? requireUuid(enquiryId,"enquiryId") : null,status ?? null,limit]);
+            return r.rows.map(mapInvoice);
+          },
+          async updateInvoice(id, expectedVersion, patch) {
+            const r = await client.query(`UPDATE invoices SET status=$4,issued_at=$5,updated_at=$6,version=$7
+              WHERE tenant_id=$1 AND id=$2 AND version=$3 RETURNING ${INVOICE_COLUMNS}`,
+              [tenantId,requireUuid(id,"invoiceId"),expectedVersion,patch.status,patch.issuedAt,patch.updatedAt,patch.version]);
+            return mapInvoice(r.rows[0]);
+          },
+          async listInvoicePayments(invoiceId) {
+            const r = await client.query(`SELECT ${INVOICE_PAYMENT_COLUMNS} FROM invoice_payments
+              WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY received_at ASC,id ASC`,
+              [tenantId,requireUuid(invoiceId,"invoiceId")]);
+            return r.rows.map(mapInvoicePayment);
+          },
+          async insertInvoicePayment(payment) {
+            const r = await client.query(`INSERT INTO invoice_payments
+              (id,tenant_id,invoice_id,entry_type,amount_minor,reference,payment_method,reversal_of_payment_id,recorded_by,received_at)
+              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${INVOICE_PAYMENT_COLUMNS}`,
+              [requireUuid(payment.id,"payment.id"),tenantId,requireUuid(payment.invoiceId,"payment.invoiceId"),
+                payment.entryType,payment.amountMinor,payment.reference,payment.paymentMethod,
+                payment.reversalOfPaymentId ? requireUuid(payment.reversalOfPaymentId,"payment.reversalOfPaymentId") : null,
+                userId,payment.receivedAt]);
+            return mapInvoicePayment(r.rows[0]);
           },
           async appendActivity(event) {
             await client.query(

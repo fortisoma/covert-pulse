@@ -57,7 +57,10 @@ test("rejects duplicate fact IDs and duplicate ledger IDs", () => {
 
 test("requires explicit boolean eligibility for every fact", () => {
   assert.throws(() => validateSourcePopulationCoverage({
-    manifest, facts: [{ recordId: "record-1" }], verification: verification(), expectedScope: scope
+    manifest: { ...manifest, expectedRecordCount: 1, includedRecordIds: ["record-1"], excludedRecords: [] },
+    facts: [{ recordId: "record-1" }], verification: verification({
+      expectedRecordCount: 1, includedRecordCount: 1, excludedRecordCount: 0
+    }), evidenceReferences, expectedScope: scope
   }), { code: "METRIC_COVERAGE_INVALID" });
 });
 

@@ -304,3 +304,40 @@ test("rejects enumerable getters in object and array payloads without invoking t
   assert.equal(arrayGetterCalled, false);
 });
 
+test("rejects accessor-backed commit resolution options and outcomes without invoking getters", () => {
+  let optionGetterCalled = false;
+  const options = {};
+  Object.defineProperty(options, "receiptResolution", {
+    enumerable: true,
+    get() {
+      optionGetterCalled = true;
+      return { outcome: "absent" };
+    }
+  });
+  assert.throws(() => resolveMetricLifecycleCommitOutcome(options), {
+    code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID"
+  });
+  assert.equal(optionGetterCalled, false);
+
+  let outcomeGetterCalled = false;
+  const receiptResolution = {};
+  Object.defineProperty(receiptResolution, "outcome", {
+    enumerable: true,
+    get() {
+      outcomeGetterCalled = true;
+      return "absent";
+    }
+  });
+  assert.throws(() => resolveMetricLifecycleCommitOutcome({ receiptResolution }), {
+    code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID"
+  });
+  assert.equal(outcomeGetterCalled, false);
+});
+
+test("rejects unknown commit resolver options instead of accepting authority hints", () => {
+  assert.throws(() => resolveMetricLifecycleCommitOutcome({
+    receiptResolution: { outcome: "absent" },
+    primaryReadAuthoritative: true
+  }), { code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID" });
+});
+

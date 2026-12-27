@@ -201,11 +201,18 @@ export function createGovernedMetricMeasurementService({
           fail("METRIC_SOURCE_EXPORT_BYTES_REQUIRED", "Raw source-export bytes linked to the governed export evidence are required.", 409);
         }
         const parsedSourceExport = parseGovernedSourceExport({
-          contract: selectionContract, bytes: result.rawExport.bytes, integrity: coverageManifest.integrity
+          contract: selectionContract, bytes: result.rawExport.bytes, integrity: coverageManifest.integrity,
+          operation: calculation.operation
         });
         const expectedSelection = evaluateSourceSelection({
           contract: selectionContract, records: parsedSourceExport.records, periodStart, periodEnd
         });
+        const includedRecordIds = new Set(expectedSelection.includedRecordIds);
+        const metricFacts = parsedSourceExport.metricFacts.map(fact => Object.freeze({
+          ...fact,
+          eligible: includedRecordIds.has(fact.recordId),
+          evidenceRef: exportEvidence.ref
+        }));
         validateSourceSelectionConformance({
           contract: selectionContract,
           fixtures: [{
@@ -226,17 +233,7 @@ export function createGovernedMetricMeasurementService({
         if (selectionRecordIdsDigest !== coverageManifest.sourceRecordIdsDigest) {
           fail("METRIC_SOURCE_SELECTION_RECORD_SET_MISMATCH", "The selection records do not match the signed source export record-ID set.", 403);
         }
-        const factsById = new Map();
-        for (const [index, fact] of (Array.isArray(result.facts) ? result.facts : []).entries()) {
-          const recordId = requiredText(fact?.recordId, "facts[" + index + "].recordId", 200);
-          if (factsById.has(recordId)) fail("METRIC_SOURCE_SELECTION_DUPLICATE_FACT", "The metric adapter returned duplicate fact IDs.", 409);
-          factsById.set(recordId, fact);
-        }
-        if (factsById.size !== expectedSelection.sourceRecordCount ||
-            expectedSelection.includedRecordIds.some(id => factsById.get(id)?.eligible !== true) ||
-            expectedSelection.excludedRecords.some(item => factsById.get(item.recordId)?.eligible !== false)) {
-          fail("METRIC_SOURCE_SELECTION_FACT_MISMATCH", "Metric fact eligibility does not match the independently evaluated source-selection contract.", 403);
-        }
+
 
         const population = result.populationAssessment;
         if (!population || !["complete", "partial"].includes(population.status) ||
@@ -246,7 +243,7 @@ export function createGovernedMetricMeasurementService({
         let coverageVerification;
         try {
           coverageVerification = await sourceCoverageVerifier.verifyCoverage({
-            principal, manifest: result.coverageManifest, facts: result.facts,
+            principal, manifest: result.coverageManifest, facts: metricFacts,
             scope: {
               tenantId: principal.tenantId, sourceSystem, metricId,
               calculationVersion: definition.calculationVersion, periodStart, periodEnd
@@ -256,7 +253,7 @@ export function createGovernedMetricMeasurementService({
           fail("METRIC_COVERAGE_VERIFIER_UNAVAILABLE", "Independent source coverage verification is unavailable; no metric calculation was performed.", 503);
         }
         const coverage = validateSourcePopulationCoverage({
-          manifest: result.coverageManifest, facts: result.facts,
+          manifest: result.coverageManifest, facts: metricFacts,
           verification: coverageVerification, evidenceReferences: evidence,
           expectedScope: {
             tenantId: principal.tenantId, sourceSystem, metricId,
@@ -288,7 +285,7 @@ export function createGovernedMetricMeasurementService({
           continue;
         }
 
-        const calculated = calculateMetric({ definition, calculation, facts: result.facts });
+        const calculated = calculateMetric({ definition, calculation, facts: metricFacts });
         const measuredAt = timestamp(result.measuredAt, "source.measuredAt");
         const rationale = population.status === "partial" ? population.rationale.trim() : null;
         observations.push({

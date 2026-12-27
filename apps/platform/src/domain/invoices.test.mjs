@@ -188,6 +188,7 @@ test("retries a receipt with the same idempotency key without creating a second 
   const input = { idempotencyKey: "receipt-retry-001", invoiceId: invoice.id, amountMinor: 3000,
     reference: "BANK-RETRY", paymentMethod: "bank_transfer" };
   const first = await f.service.recordReceipt(owner, input);
+  f.setNow("2026-12-28T12:00:00.000Z");
   const retry = await f.service.recordReceipt(owner, input);
   assert.equal(first.replayed, false);
   assert.equal(retry.replayed, true);

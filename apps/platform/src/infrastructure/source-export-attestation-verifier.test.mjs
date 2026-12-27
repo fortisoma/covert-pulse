@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createTenantPrincipalResolver } from "./tenant-principal.mjs";
 import {
+  calculateSourceRecordIdsDigest,
   serializeSourceExportAttestationPayload,
   createSourceExportAttestationVerifier
 } from "./source-export-attestation-verifier.mjs";
@@ -20,6 +21,7 @@ const facts = [
 ];
 const manifestBase = {
   ...scope, snapshotId: "export-2026-12-27", selectionVersion: "selection-1.0.0",
+  sourceRecordIdsDigest: calculateSourceRecordIdsDigest(facts.map(item => item.recordId)),
   extractedAt: "2026-12-27T08:30:00Z", expectedRecordCount: 2,
   evidenceRef: "evidence://crm/export",
   includedRecordIds: ["record-1"],
@@ -110,7 +112,7 @@ test("rejects tampering with signed snapshot, scope, digest, record ledger or pa
     { snapshotId: "other-snapshot" },
     { metricId: "other-metric" },
     { integrity: { algorithm: "sha256", digest: "b".repeat(64) } },
-    { includedRecordIds: ["record-2"] },
+    { sourceRecordIdsDigest: "b".repeat(64) },
     { pagination: { complete: false, pageCount: 3, terminalCursor: null } },
     { sourceAttestation: { ...original.sourceAttestation, attestationId: "attacker-replay-id" } }
   ]) {
@@ -119,6 +121,22 @@ test("rejects tampering with signed snapshot, scope, digest, record ledger or pa
       principal: trustedPrincipal, manifest: changed, facts, scope
     }), { code: "SOURCE_ATTESTATION_SIGNATURE_INVALID" });
   }
+});
+
+test("rejects a returned record set that differs from the signed source export", async () => {
+  const trustedPrincipal = await principal();
+  await assert.rejects(() => verifier().verifyCoverage({
+    principal: trustedPrincipal, manifest: signedManifest(),
+    facts: [{ ...facts[0], recordId: "record-3" }, facts[1]], scope
+  }), { code: "SOURCE_ATTESTATION_RECORD_SET_MISMATCH" });
+});
+
+test("keeps source-export authenticity separate from the platform inclusion/exclusion ledger", async () => {
+  const trustedPrincipal = await principal();
+  const manifest = signedManifest({ includedRecordIds: ["record-2"] });
+  const result = await verifier().verifyCoverage({ principal: trustedPrincipal, manifest, facts, scope });
+  assert.equal(result.outcome, "verified");
+  assert.equal(result.expectedRecordCount, facts.length);
 });
 
 test("rejects a validly signed export whose declared metric scope differs from the request", async () => {

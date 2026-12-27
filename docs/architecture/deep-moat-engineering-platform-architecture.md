@@ -206,7 +206,7 @@ No moat register, evidence store or customer-context feature may bypass the plat
 - Cross-tenant aggregates require a separately authorised, reviewed pipeline; ordinary tenant queries must never gain cross-tenant access.
 - Enforce least-privilege database grants and forced RLS for tenant-owned data.
 - Append-only audit records capture assessment creation, version changes, approvals, maturity decisions, evidence attachment/removal, exports and privileged access.
-- Evidence references must identify source, provenance, timestamp, owner, rights/purpose, integrity metadata and retention policy. Do not copy raw customer records into a moat dossier when a permission-checked reference and derived aggregate suffice.
+- Governed evidence references must identify source system, source owner, capture timestamp, declared rights basis, permitted purpose, retention class, optional retention deadline and an integrity digest. The current validator checks metadata shape and digest format only; a future trusted adapter must verify the digest against retrieved source bytes and enforce access, purpose, retention, deletion and legal holds. Do not copy raw customer records into a moat dossier when a permission-checked reference and derived aggregate suffice.
 - Secrets, credentials and unnecessary personal data must never be embedded in assessment text, logs or model prompts.
 - Retention, deletion, export, backup/restore and legal hold behaviour must be defined before production use.
 
@@ -223,7 +223,8 @@ The current platform remains unauthenticated and is not approved for real custom
 - Define versioned assessment, mechanism, evidence-reference, metric, replication-test, lifecycle-event and maturity-decision contracts.
 - Add deterministic validation and transition rules.
 - Unit-test required fields, invalid transitions, unsupported maturity jumps, unknown evidence and tenant boundary assumptions.
-- Initial implementation now includes assessment validation and a repository-agnostic portfolio service. M1 remains incomplete until metric definitions, full evidence rights/provenance metadata, event schemas and review decision contracts are completed.
+- Initial implementation now includes assessment validation, a repository-agnostic portfolio service, governed evidence-reference metadata and versioned metric-definition contracts (`src/domain/moat-measurements.mjs`). Assessments require at least one explicit metric definition. Evidence references require source system/owner, rights basis, permitted purpose, retention class and a format-validated SHA-256/384/512 digest. Metric definitions require numerator, denominator where applicable, population, window, exclusions, source, calculation version, unit, direction and limitations.
+- These validators do not prove that a source exists, verify the digest against source bytes, decide whether a rights basis is legally sufficient, enforce retention/deletion, calculate metrics or reconcile source systems. M1 remains incomplete until event schemas, review decision contracts, metric calculation/reconciliation boundaries and evidence-source verification contracts are completed.
 
 **M2 — Persistence and audit**
 - Only after the authentication/session and data-governance gates are approved, add tenant-scoped persistence, append-only assessment history and evidence metadata.
@@ -271,10 +272,10 @@ The capability is not ready for operational use until all applicable criteria pa
 
 - Strategic doctrine supplied: **Proposed — awaiting formal approval**.
 - Platform interpretation in this document: **Designed — proposed, pending review/approval**.
-- Domain validation: **Implemented** as a pure assessment/maturity contract with unit tests (`src/domain/moat-assessments.mjs`).
+- Domain validation: **Implemented** as pure assessment/maturity, governed evidence and metric-definition contracts with unit tests (`src/domain/moat-assessments.mjs`, `src/domain/moat-measurements.mjs`).
 - Portfolio domain service: **Implemented as a repository-agnostic service contract** (`src/domain/moat-portfolio.mjs`) for tenant-scoped create/list/read, optimistic updates, lifecycle events, no-opportunity rationale proposals and pending maturity proposals, both held for independent review. Test repository is in-memory only.
 - Persistence adapter, database migrations, append-only database audit and RLS for moat records: **Not implemented**.
-- Authenticated route, reviewer approval workflow, evidence-source verification and UI: **Not implemented**.
+- Metric calculation/reconciliation, source-byte integrity verification, retention enforcement, authenticated route, reviewer approval workflow, evidence-source verification and UI: **Not implemented**.
 - Operational or commercial moat: **Not demonstrated**.
 
 This architecture document does not authorise production data processing, cross-tenant data use, deployment or a claim that COVERT PULSE has a proven moat.

@@ -55,3 +55,15 @@ test("rejects a changed page transcript or terminal cursor", () => {
   assert.throws(() => validateSourcePageChain({ pages: changed, parsedRecordIds: ids, snapshotId, pagination: pagination() }), { code: "SOURCE_PAGE_CHAIN_RECORD_SET_MISMATCH" });
   assert.throws(() => validateSourcePageChain({ pages, parsedRecordIds: ids, snapshotId, pagination: pagination({ terminalCursor: "wrong" }) }), { code: "SOURCE_PAGE_CHAIN_TERMINAL_INVALID" });
 });
+
+test("rejects missing snapshot identity and oversized page-chain inputs", () => {
+  assert.throws(() => validateSourcePageChain({ pages, parsedRecordIds: ids, snapshotId: "", pagination: pagination() }), {
+    code: "SOURCE_PAGE_CHAIN_INVALID"
+  });
+  assert.throws(() => validateSourcePageChain({
+    pages: Array.from({ length: 10001 }, (_, index) => ({
+      pageNumber: index + 1, snapshotId, requestCursor: null, nextCursor: null, recordIds: ["x"]
+    })),
+    parsedRecordIds: ids, snapshotId, pagination: { ...pagination(), pageCount: 10001 }
+  }), { code: "SOURCE_PAGE_CHAIN_INVALID" });
+});

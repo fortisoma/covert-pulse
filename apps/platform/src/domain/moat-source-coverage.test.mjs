@@ -18,11 +18,12 @@ const manifest = {
   pagination: { complete: true, pageCount: 3, terminalCursor: "cursor-final" },
   integrity: { algorithm: "sha256", digest: "a".repeat(64) }
 };
+const evidenceReferences = [{ ref: manifest.evidenceRef, sourceSystem: "crm", integrity: manifest.integrity }];
 function verification(overrides = {}) {
   return {
     outcome: "verified", independentSourceControlVerified: true,
     manifestDigest: manifest.integrity.digest, manifestDigestAlgorithm: "sha256",
-    snapshotId: manifest.snapshotId, ...scope, expectedRecordCount: 2,
+    snapshotId: manifest.snapshotId, evidenceRef: manifest.evidenceRef, ...scope, expectedRecordCount: 2,
     includedRecordCount: 1, excludedRecordCount: 1, paginationComplete: true,
     verifierId: "independent-export-verifier", verificationId: "verification-1",
     checkedAt: "2026-12-27T08:45:00Z", ...overrides
@@ -30,7 +31,7 @@ function verification(overrides = {}) {
 }
 
 test("accepts exact record-level inclusion and exclusion ledger bound to verified source snapshot", () => {
-  const result = validateSourcePopulationCoverage({ manifest, facts, verification: verification(), expectedScope: scope });
+  const result = validateSourcePopulationCoverage({ manifest, facts, verification: verification(), evidenceReferences, expectedScope: scope });
   assert.equal(result.snapshotId, manifest.snapshotId);
   assert.equal(result.includedRecordCount, 1);
   assert.equal(result.excludedRecordCount, 1);
@@ -63,7 +64,7 @@ test("requires explicit boolean eligibility for every fact", () => {
 test("rejects included and excluded ledger entries that contradict fact eligibility", () => {
   assert.throws(() => validateSourcePopulationCoverage({
     manifest: { ...manifest, includedRecordIds: ["record-2"], excludedRecords: [{ recordId: "record-1", reason: "Test" }] },
-    facts, verification: verification({ includedRecordCount: 1, excludedRecordCount: 1 }), expectedScope: scope
+    facts, verification: verification({ includedRecordCount: 1, excludedRecordCount: 1 }), evidenceReferences, expectedScope: scope
   }), { code: "METRIC_COVERAGE_ELIGIBILITY_MISMATCH" });
 });
 
@@ -89,12 +90,20 @@ test("rejects source snapshot scope, count and digest mismatches", () => {
     manifest: { ...manifest, expectedRecordCount: 3 }, facts, verification: verification(), expectedScope: scope
   }), { code: "METRIC_COVERAGE_COUNT_MISMATCH" });
   assert.throws(() => validateSourcePopulationCoverage({
-    manifest, facts, verification: verification({ manifestDigest: "b".repeat(64) }), expectedScope: scope
+    manifest, facts, verification: verification({ manifestDigest: "b".repeat(64) }), evidenceReferences, expectedScope: scope
   }), { code: "METRIC_COVERAGE_UNVERIFIED" });
 });
 
 test("does not accept adapter metadata without independent source-control verification", () => {
   assert.throws(() => validateSourcePopulationCoverage({
-    manifest, facts, verification: { ...verification(), independentSourceControlVerified: false }, expectedScope: scope
+    manifest, facts, verification: { ...verification(), independentSourceControlVerified: false }, evidenceReferences, expectedScope: scope
   }), { code: "METRIC_COVERAGE_UNVERIFIED" });
+});
+
+test("requires the manifest digest to be bound to governed evidence from the same source", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest, facts, verification: verification(),
+    evidenceReferences: [{ ...evidenceReferences[0], integrity: { algorithm: "sha256", digest: "b".repeat(64) } }],
+    expectedScope: scope
+  }), { code: "METRIC_COVERAGE_EVIDENCE_BINDING_MISMATCH" });
 });

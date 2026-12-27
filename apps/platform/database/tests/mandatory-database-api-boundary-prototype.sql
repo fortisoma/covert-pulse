@@ -21,27 +21,27 @@ GRANT SELECT ON public.enquiries, public.tenant_memberships TO b8_api_owner;
 
 INSERT INTO public.tenants (id, name, status)
 VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'B8 synthetic tenant A', 'active'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'B8 synthetic tenant B', 'active')
+  ('c8b80000-0000-4000-8000-000000000001', 'B8 synthetic tenant A', 'active'),
+  ('c8b80000-0000-4000-8000-000000000002', 'B8 synthetic tenant B', 'active')
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, status = EXCLUDED.status;
 
 INSERT INTO public.app_users (id, auth_subject, email, display_name)
 VALUES
-  ('11111111-1111-4111-8111-111111111111', 'b8-user-a', 'b8-a@example.invalid', 'B8 User A'),
-  ('22222222-2222-4222-8222-222222222222', 'b8-user-b', 'b8-b@example.invalid', 'B8 User B')
+  ('c8b80000-0000-4000-8000-000000000011', 'b8-user-a', 'b8-a@example.invalid', 'B8 User A'),
+  ('c8b80000-0000-4000-8000-000000000012', 'b8-user-b', 'b8-b@example.invalid', 'B8 User B')
 ON CONFLICT (id) DO UPDATE SET auth_subject = EXCLUDED.auth_subject,
   email = EXCLUDED.email, display_name = EXCLUDED.display_name;
 
 INSERT INTO public.tenant_memberships (tenant_id, user_id, role, status)
 VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', 'tenant_owner', 'active'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '22222222-2222-4222-8222-222222222222', 'tenant_owner', 'active')
+  ('c8b80000-0000-4000-8000-000000000001', 'c8b80000-0000-4000-8000-000000000011', 'tenant_owner', 'active'),
+  ('c8b80000-0000-4000-8000-000000000002', 'c8b80000-0000-4000-8000-000000000012', 'tenant_owner', 'active')
 ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = EXCLUDED.role, status = EXCLUDED.status;
 
 INSERT INTO public.enquiries (id, tenant_id, contact_name, phone, created_by)
 VALUES
-  ('eaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'B8 Enquiry A', '00000000001', '11111111-1111-4111-8111-111111111111'),
-  ('ebbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'B8 Enquiry B', '00000000002', '22222222-2222-4222-8222-222222222222')
+  ('c8b80000-0000-4000-8000-000000000021', 'c8b80000-0000-4000-8000-000000000001', 'B8 Enquiry A', '00000000001', 'c8b80000-0000-4000-8000-000000000011'),
+  ('c8b80000-0000-4000-8000-000000000022', 'c8b80000-0000-4000-8000-000000000002', 'B8 Enquiry B', '00000000002', 'c8b80000-0000-4000-8000-000000000012')
 ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id,
   contact_name = EXCLUDED.contact_name, phone = EXCLUDED.phone, created_by = EXCLUDED.created_by;
 
@@ -66,8 +66,8 @@ REVOKE ALL PRIVILEGES ON TABLE public.tenants FROM b8_runtime;
 REVOKE ALL PRIVILEGES ON TABLE public.app_users FROM b8_runtime;
 
 SET ROLE b8_runtime;
-SET app.tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-SET app.user_id = '11111111-1111-4111-8111-111111111111';
+SET app.tenant_id = 'c8b80000-0000-4000-8000-000000000001';
+SET app.user_id = 'c8b80000-0000-4000-8000-000000000011';
 
 DO $direct_sql_denied$
 BEGIN
@@ -78,13 +78,13 @@ BEGIN
     RAISE NOTICE 'B8 PASS: direct SELECT denied';
   END;
   BEGIN
-    EXECUTE 'UPDATE public.enquiries SET contact_name = contact_name WHERE id = ''eaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa''';
+    EXECUTE 'UPDATE public.enquiries SET contact_name = contact_name WHERE id = ''c8b80000-0000-4000-8000-000000000021''';
     RAISE EXCEPTION 'B8 failure: direct UPDATE unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN
     RAISE NOTICE 'B8 PASS: direct UPDATE denied';
   END;
   BEGIN
-    EXECUTE 'DELETE FROM public.enquiries WHERE id = ''eaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa''';
+    EXECUTE 'DELETE FROM public.enquiries WHERE id = ''c8b80000-0000-4000-8000-000000000021''';
     RAISE EXCEPTION 'B8 failure: direct DELETE unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN
     RAISE NOTICE 'B8 PASS: direct DELETE denied';
@@ -103,7 +103,7 @@ DECLARE
   visible_count integer;
 BEGIN
   SELECT count(*) INTO visible_count
-  FROM public.b8_read_enquiry('eaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+  FROM public.b8_read_enquiry('c8b80000-0000-4000-8000-000000000021');
   IF visible_count <> 1 THEN
     RAISE EXCEPTION 'B8 failure: granted database API did not return the caller tenant row';
   END IF;
@@ -113,15 +113,15 @@ $api_positive$;
 
 -- Expected negative control: the API still trusts caller-settable GUCs.
 -- This proves the procedure boundary is not, by itself, identity provenance.
-SET app.tenant_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-SET app.user_id = '22222222-2222-4222-8222-222222222222';
+SET app.tenant_id = 'c8b80000-0000-4000-8000-000000000002';
+SET app.user_id = 'c8b80000-0000-4000-8000-000000000012';
 
 DO $guc_negative_control$
 DECLARE
   visible_count integer;
 BEGIN
   SELECT count(*) INTO visible_count
-  FROM public.b8_read_enquiry('ebbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+  FROM public.b8_read_enquiry('c8b80000-0000-4000-8000-000000000022');
   IF visible_count <> 1 THEN
     RAISE EXCEPTION 'B8 diagnostic changed: expected GUC substitution to reproduce the known identity gap';
   END IF;
@@ -136,20 +136,20 @@ DROP OWNED BY b8_api_owner;
 DROP ROLE b8_runtime;
 DROP ROLE b8_api_owner;
 DELETE FROM public.enquiries WHERE id IN (
-  'eaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  'ebbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  'c8b80000-0000-4000-8000-000000000021',
+  'c8b80000-0000-4000-8000-000000000022'
 );
 DELETE FROM public.tenant_memberships WHERE user_id IN (
-  '11111111-1111-4111-8111-111111111111',
-  '22222222-2222-4222-8222-222222222222'
+  'c8b80000-0000-4000-8000-000000000011',
+  'c8b80000-0000-4000-8000-000000000012'
 );
 DELETE FROM public.app_users WHERE id IN (
-  '11111111-1111-4111-8111-111111111111',
-  '22222222-2222-4222-8222-222222222222'
+  'c8b80000-0000-4000-8000-000000000011',
+  'c8b80000-0000-4000-8000-000000000012'
 );
 DELETE FROM public.tenants WHERE id IN (
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  'c8b80000-0000-4000-8000-000000000001',
+  'c8b80000-0000-4000-8000-000000000002'
 );
 
 DO $complete$ BEGIN RAISE NOTICE 'B8 disposable database-API boundary prototype completed'; END $complete$;

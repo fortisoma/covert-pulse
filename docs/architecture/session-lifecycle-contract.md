@@ -13,6 +13,8 @@ The existing request boundary accepts an opaque session cookie and delegates ver
 
 A valid identity session is not tenant authority. Every request still requires active membership for the selected tenant, and the database repository independently rechecks membership and role inside tenant transactions.
 
+That transaction check must also be concurrency-safe against membership revocation, role downgrade and tenant suspension. A plain initial read followed by business work is not sufficient: a concurrent authority change must not take effect while an already-authorised transaction continues on stale authority without a defined ordering. The implementation must establish a serialisation boundary shared by protected tenant transactions and the corresponding authority-change operations (for example, a narrowly scoped row-locking protocol or an equivalently proven database mechanism). The exact mechanism must respect least-privilege grants; do not grant broad membership-table write privileges merely to obtain row locks. If the required lock cannot be acquired or its outcome is uncertain, the business transaction must fail closed. The acceptance test must demonstrate both orderings: an in-flight transaction that has acquired authority first completes before revocation commits, while a revocation that commits first causes the subsequent transaction to reject.
+
 The request-boundary resolver must also re-check the verifier-returned effective expiry after the membership lookup and immediately before returning a trusted principal. This prevents a slow membership query from carrying a session past its expiry into the protected route. The expiry boundary is exclusive: `expiresAt <= trustedNow` is expired. A clock failure or invalid clock reading at either check fails closed as an authentication-service availability error. The second trusted-time reading must not be earlier than the first; a backwards clock movement during principal resolution is treated as unavailable rather than allowing time validity to be extended.
 
 ## 2. Security invariants
@@ -151,6 +153,7 @@ Automated tests must prove:
 - Store outage and uncertain transaction outcomes fail closed.
 - Cookie attributes and exact-Origin/Fetch-Metadata protections are enforced.
 - Session identity still requires current active tenant membership and database-authoritative role on every request.
+- Concurrent membership revocation, role downgrade and tenant suspension are serialised against protected business transactions; tests prove the operation-before-revocation and revocation-before-operation orderings, including lock timeout/failure behaviour.
 - Full platform and PostgreSQL tenant-isolation CI pass, followed by independent security review.
 
 **Status rule:** Proposed contract only. It does not implement authentication, select a provider, create a session store, enable routes, authorise production access or permit customer data. Proposed ≠ Approved ≠ Implemented ≠ Verified ≠ Operational.

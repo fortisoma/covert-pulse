@@ -89,6 +89,15 @@ An adapter must not infer rollback from a failed `COMMIT` call. It must not issu
 
 The repository API should make primary authority structural rather than caller asserted. A boolean supplied by an arbitrary caller is not evidence that the query used the primary. The deployment must provide a dedicated primary-only resolver (or a connection/pool whose topology is verified and fixed), and the adapter should own the receipt lookup. The domain classifier remains a pure validation helper, not the source of database authority.
 
+
+### 4.1 Implemented primary-read boundary — infrastructure primitive only
+
+A provider-neutral infrastructure primitive now exists at `apps/platform/src/infrastructure/postgres-primary-read.mjs`. It opens a `BEGIN READ ONLY` transaction, checks `pg_is_in_recovery()`, `current_database()` and `transaction_read_only` on that connection, and only then invokes a trusted server-side callback on the same connection and transaction. It rejects a standby, unexpected database, missing/invalid identity result or non-read-only transaction before the callback can issue its receipt query. It never falls back to another pool or endpoint. Broken/uncertain connections are discarded; an indeterminate read-transaction commit is surfaced as `POSTGRES_PRIMARY_READ_OUTCOME_UNKNOWN`.
+
+Regression tests are in `apps/platform/src/infrastructure/postgres-primary-read.test.mjs`. They cover primary success and same-transaction query ordering, standby rejection before receipt lookup, wrong database, read-write transaction rejection, missing identity evidence, uncertain commit acknowledgement and failed rollback cleanup.
+
+**Important limitation:** `pg_is_in_recovery() = false` proves only that this connection reports a non-recovery server at the time of the check. It does not prove that the deployment has a single fenced primary, quorum agreement, absence of split brain, correct failover routing, or an independently trusted topology epoch. The callback is trusted internal code, not an untrusted SQL interface. This primitive is not wired to the lifecycle command domain, does not query a receipt table, and does not by itself make receipt absence authoritative. Before that claim is permitted, deployment topology must supply independently reviewed fencing/leader authority and restore-epoch controls, and the adapter must bind those controls to the same resolution decision. A replica, failover proxy or DNS alias must not be assumed safe merely because the check passed once.
+
 ## 5. Transaction-local identity and authority
 
 The current repository pattern sets `app.tenant_id` and `app.user_id` transaction-locally, then rechecks active membership and role. A lifecycle implementation may reuse the pattern only after resolving these open points:

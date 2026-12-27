@@ -139,6 +139,30 @@ test("review requires an unchanged validated proposal digest", () => {
   }), { code: "MOAT_LIFECYCLE_POLICY_DIGEST_MISMATCH" });
 });
 
+test("review revalidates proposal semantics rather than trusting a caller-supplied digest", () => {
+  const clean = validateMetricLifecyclePolicyProposal(proposal());
+  const forged = {
+    ...clean,
+    deletionRules: { ...clean.deletionRules, unknown: "preserve_event" }
+  };
+  assert.throws(() => validateMetricLifecyclePolicyReview({
+    proposal: forged, proposalDigest: clean.proposalDigest, reviewerUserId: "reviewer-2",
+    decision: "reject", rationale: "Forged proposal.", decidedAt: "2026-12-27T13:00:00Z"
+  }), { code: "MOAT_LIFECYCLE_POLICY_UNKNOWN_REASON" });
+});
+
+test("approval evidence must match the proposal tenant and source system", () => {
+  const clean = validateMetricLifecyclePolicyProposal(proposal());
+  const wrongScope = governedEvidence().map(item => ({
+    ...item, sourceOwner: "tenant-2", sourceSystem: "another-crm"
+  }));
+  assert.throws(() => validateMetricLifecyclePolicyReview({
+    proposal: clean, proposalDigest: clean.proposalDigest, reviewerUserId: "reviewer-2",
+    decision: "approve", rationale: "Wrong tenant evidence.", evidence: wrongScope,
+    decidedAt: "2026-12-27T13:00:00Z"
+  }), { code: "MOAT_LIFECYCLE_POLICY_EVIDENCE_SCOPE_MISMATCH" });
+});
+
 test("proposer cannot review the proposal", () => {
   const clean = validateMetricLifecyclePolicyProposal(proposal());
   assert.throws(() => validateMetricLifecyclePolicyReview({

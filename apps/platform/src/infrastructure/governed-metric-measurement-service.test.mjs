@@ -72,7 +72,8 @@ function dependencies({ adapterOverrides = {}, evidenceVerifier = verifier(), ex
     metricRegistry: { getMetricDefinition: async () => definition },
     calculationRegistry: { getMetricCalculation: async () => ({ operation: "percentage", version: "1.0.0" }) },
     reconciliationPolicyRegistry: { getReconciliationPolicy: async () => ({ ...policy, expectedSourceSystems }) },
-    sourceAdapters, evidenceVerifier, observationIdFactory: (() => { let id = 0; return () => "observation-" + (++id); })(),
+    sourceAdapters, sourceAccessPolicy: { authorizeMetricRead: async () => ({ allowed: true, policyVersion: "metric-access-1.0.0", decisionId: "metric-access-decision" }) },
+    evidenceVerifier, observationIdFactory: (() => { let id = 0; return () => "observation-" + (++id); })(),
     clock: () => new Date("2026-12-27T09:00:00Z")
   };
 }
@@ -142,4 +143,19 @@ test("requires a verified tenant principal and an explicit period", async () => 
   const service = createGovernedMetricMeasurementService(dependencies());
   await assert.rejects(() => service.measure({ principal: { tenantId, userId }, ...request }), { code: "AUTHENTICATION_REQUIRED" });
   await assert.rejects(() => service.measure({ principal: await principal(), ...request, periodEnd: "2026-11-30T00:00:00Z" }), { code: "METRIC_PERIOD_INVALID" });
+});
+
+test("does not access metric source facts until source-access policy preflight authorises the request", async () => {
+  const deps = dependencies();
+  let reads = 0;
+  for (const adapter of Object.values(deps.sourceAdapters)) {
+    const original = adapter.readMetricFacts;
+    adapter.readMetricFacts = async (...args) => { reads++; return original(...args); };
+  }
+  deps.sourceAccessPolicy.authorizeMetricRead = async () => ({
+    allowed: false, policyVersion: "metric-access-1.0.0", decisionId: "denied-decision"
+  });
+  const service = createGovernedMetricMeasurementService(deps);
+  await assert.rejects(() => service.measure({ principal: await principal(), ...request }), { code: "METRIC_SOURCE_ACCESS_DENIED" });
+  assert.equal(reads, 0);
 });

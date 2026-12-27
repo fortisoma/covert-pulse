@@ -24,7 +24,7 @@ function text(value, field, max = 200) {
 
 function timestamp(value, field) {
   const match = typeof value === "string"
-    ? value.match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$/)
+    ? value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/)
     : null;
   if (!match) {
     fail("MOAT_LIFECYCLE_HISTORY_INVALID", field + " must be a valid ISO 8601 timestamp with millisecond-or-coarser precision.");
@@ -90,7 +90,28 @@ export function calculateMetricLifecycleHistoryEventDigest(event) {
  * can be verified as one linked history rather than a caller-supplied pointer.
  */
 export function validateMetricLifecyclePolicyHistory({ proposal: rawProposal, review: rawReview = null, events } = {}) {
-  const proposal = validateMetricLifecyclePolicyProposal(rawProposal);
+  if (!rawProposal || typeof rawProposal !== "object" || Array.isArray(rawProposal)) {
+    fail("MOAT_LIFECYCLE_HISTORY_INVALID", "A lifecycle policy proposal is required.");
+  }
+  // Revalidate the canonical proposal fields while excluding derived fields
+  // (status and proposalDigest) added by the proposal validator itself.
+  const proposal = validateMetricLifecyclePolicyProposal({
+    proposalId: rawProposal.proposalId,
+    policyId: rawProposal.policyId,
+    version: rawProposal.version,
+    tenantId: rawProposal.tenantId,
+    metricId: rawProposal.metricId,
+    calculationVersion: rawProposal.calculationVersion,
+    sourceSystem: rawProposal.sourceSystem,
+    contractId: rawProposal.contractId,
+    contractVersion: rawProposal.contractVersion,
+    proposerUserId: rawProposal.proposerUserId,
+    proposedAt: rawProposal.proposedAt,
+    rationale: rawProposal.rationale,
+    deletionRules: rawProposal.deletionRules,
+    deletionRationales: rawProposal.deletionRationales,
+    mergeRule: rawProposal.mergeRule
+  });
   if (!Array.isArray(events) || events.length < 1 || events.length > 3) {
     fail("MOAT_LIFECYCLE_HISTORY_INVALID", "A policy history must contain one to three ordered events.");
   }

@@ -106,8 +106,11 @@ try {
     const c = await client(a);
     await c.query("BEGIN ISOLATION LEVEL " + isolation);
     await c.query("SELECT pg_current_snapshot()");
+    await admin.query("UPDATE b9.tenant_identity SET membership_active=false WHERE tenant_id=$1", [tenantA]);
     await assert.rejects(c.query("SELECT b9.mutate($1,'stale')", [rowA]), e => e.code === "25001");
     await c.query("ROLLBACK");
+    assert.equal(await value(rowA), "tenant-a-record");
+    await reset();
   }
   const rollback = await client(a);
   await rollback.query("BEGIN");

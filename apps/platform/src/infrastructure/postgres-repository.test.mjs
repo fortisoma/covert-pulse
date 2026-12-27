@@ -1,12 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createPostgresRepository } from "./postgres-repository.mjs";
+import { createTenantPrincipalResolver } from "./tenant-principal.mjs";
 
-const principal = {
-  tenantId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-  userId: "11111111-1111-4111-8111-111111111111",
-  role: "tenant_owner"
-};
+const principal = await createTenantPrincipalResolver({
+  sessionVerifier: { async verify() {
+    return { issuer: "https://identity.example.test", subject: "repository-test",
+      expiresAt: Date.now() + 60_000 };
+  } },
+  membershipDirectory: { async resolveActiveMembership() {
+    return { tenantId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      userId: "11111111-1111-4111-8111-111111111111", role: "tenant_owner" };
+  } }
+}).resolve({
+  sessionToken: "verified-test-session",
+  requestedTenantId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+});
 
 function fakePool({ failOn, membershipRole = 'tenant_owner', tenantStatus = 'active', commercialSummary = null, paymentClaim = null, paymentSettlement = false } = {}) {
   const calls = [];
@@ -37,6 +46,20 @@ function fakePool({ failOn, membershipRole = 'tenant_owner', tenantStatus = 'act
     pool: { async connect() { return client; } }
   };
 }
+
+test("rejects a caller-constructed principal before opening a database connection", async () => {
+  let connectCalls = 0;
+  const repository = createPostgresRepository({ pool: {
+    async connect() { connectCalls += 1; throw new Error("must not connect"); }
+  } });
+  await assert.rejects(
+    repository.withTenantTransaction({
+      tenantId: principal.tenantId, userId: principal.userId, role: principal.role
+    }, async () => {}),
+    error => error.code === "UNVERIFIED_TENANT_PRINCIPAL" && error.status === 401
+  );
+  assert.equal(connectCalls, 0);
+});
 
 test("starts a transaction and binds verified tenant and user context as parameters", async () => {
   const fake = fakePool();

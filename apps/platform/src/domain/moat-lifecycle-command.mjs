@@ -23,7 +23,7 @@ function requiredText(value, field, min = 1, max = 160) {
   return value.trim();
 }
 
-function exactKeys(value, expected, code, field) {
+function exactKeysOneOf(value, expectedSets, code, field) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     fail(code, field + " must be a plain object.");
@@ -36,11 +36,16 @@ function exactKeys(value, expected, code, field) {
   })) {
     fail(code, field + " cannot contain symbols, accessors or non-enumerable properties.");
   }
-  const actual = ownKeys.sort();
-  const wanted = [...expected].sort();
-  if (actual.length !== wanted.length || actual.some((key, index) => key !== wanted[index])) {
-    fail(code, field + " must contain exactly the governed fields.");
-  }
+  const actual = [...ownKeys].sort();
+  const matches = expectedSets.some(expected => {
+    const wanted = [...expected].sort();
+    return actual.length === wanted.length && actual.every((key, index) => key === wanted[index]);
+  });
+  if (!matches) fail(code, field + " must contain exactly the governed fields.");
+}
+
+function exactKeys(value, expected, code, field) {
+  exactKeysOneOf(value, [expected], code, field);
 }
 
 function canonicalValue(value, depth = 0) {
@@ -147,9 +152,10 @@ function canonicalTimestamp(value, field) {
  * Authentication, authority checks and durable idempotency are separate
  * boundaries; this helper does not perform them.
  */
-export function createMetricLifecycleCommandEnvelope({
-  tenantId, commandType, idempotencyKey, actorUserId, payload
-} = {}) {
+export function createMetricLifecycleCommandEnvelope(input = {}) {
+  exactKeys(input, ["tenantId", "commandType", "idempotencyKey", "actorUserId", "payload"],
+    "MOAT_LIFECYCLE_COMMAND_INVALID", "command input");
+  const { tenantId, commandType, idempotencyKey, actorUserId, payload } = input;
   const tenant = requiredText(tenantId, "tenantId", 1, 128);
   const type = requiredText(commandType, "commandType", 1, 40);
   if (!COMMAND_TYPES.has(type)) {
@@ -202,7 +208,11 @@ function revalidateEnvelope(command) {
 }
 
 /** Resolve an authoritative command receipt against a revalidated envelope. */
-export function resolveMetricLifecycleCommandReceipt({ command, receipt = null } = {}) {
+export function resolveMetricLifecycleCommandReceipt(options = {}) {
+  exactKeysOneOf(options, [["command"], ["command", "receipt"]],
+    "MOAT_LIFECYCLE_COMMAND_INVALID", "receipt resolution options");
+  const command = options.command;
+  const receipt = Object.hasOwn(options, "receipt") ? options.receipt : null;
   const verifiedCommand = revalidateEnvelope(command);
   if (receipt === null) return Object.freeze({ outcome: "absent" });
   exactKeys(receipt, RECEIPT_KEYS, "MOAT_LIFECYCLE_RECEIPT_INVALID", "command receipt");

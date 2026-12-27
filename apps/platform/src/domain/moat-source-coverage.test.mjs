@@ -15,7 +15,7 @@ const manifest = {
   ...scope, snapshotId: "export-2026-12-27", selectionVersion: "selection-1.0.0",
   extractedAt: "2026-12-27T08:30:00Z", expectedRecordCount: 2, evidenceRef: "evidence://crm/export",
   includedRecordIds: ["record-1"], excludedRecords: [{ recordId: "record-2", reason: "Test record." }],
-  pagination: { complete: true, pageCount: 3, terminalCursor: "cursor-final" },
+  pagination: { complete: true, pageCount: 3, terminalCursor: "cursor-final", pageChainDigest: "d".repeat(64) },
   selectionContractDigest: "b".repeat(64),
   integrity: { algorithm: "sha256", digest: "a".repeat(64) }
 };
@@ -26,7 +26,7 @@ function verification(overrides = {}) {
     manifestDigest: manifest.integrity.digest, manifestDigestAlgorithm: "sha256",
     selectionContractDigest: manifest.selectionContractDigest,
     snapshotId: manifest.snapshotId, evidenceRef: manifest.evidenceRef, ...scope, expectedRecordCount: 2,
-    includedRecordCount: 1, excludedRecordCount: 1, paginationComplete: true,
+    includedRecordCount: 1, excludedRecordCount: 1, paginationComplete: true, pageChainDigest: manifest.pagination.pageChainDigest,
     verifierId: "independent-export-verifier", verificationId: "verification-1",
     checkedAt: "2026-12-27T08:45:00Z", ...overrides
   };

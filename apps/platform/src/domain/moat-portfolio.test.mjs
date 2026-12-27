@@ -89,9 +89,14 @@ function metricDefinitions() {
 
 function replicationTests() {
   return Object.fromEntries(MOAT_REPLICATION_TESTS.map(key => [key, {
+    status: "unknown",
+    researchQuestion: "Can a competitor or substitute reproduce this dimension?",
+    subject: "Competitors and substitutes not yet researched.",
     assessment: "Not yet assessed; research required.",
     uncertainty: "Unknown",
-    evidence: []
+    evidence: [],
+    nextAction: "Complete competitor and substitute research.",
+    reviewerUserId: null
   }]));
 }
 
@@ -122,6 +127,12 @@ function draft(overrides = {}) {
     assets: ["Workflow history"],
     dependencies: ["Verified contractor workspace"],
     replicationTests: replicationTests(),
+    evidencePlan: {
+      required: ["Pilot response-time baseline", "Customer-confirmed outcome sample"],
+      gaps: ["No verified pilot cohort yet."],
+      collectorUserId: "user-a",
+      targetReviewAt: "2027-01-15T12:00:00Z"
+    },
     metricDefinitions: metricDefinitions(),
     economicHypothesis: "Improved conversion may increase collected revenue.",
     investment: "Engineering and pilot time.",

@@ -231,16 +231,14 @@ export function resolveMetricLifecycleCommandReceipt({ command, receipt = null }
 }
 
 /**
- * Classifies an uncertain COMMIT result. Only an authoritative primary read
- * may prove absence; an unavailable or replica-backed lookup stays unknown.
+ * Classifies an uncertain COMMIT result. Receipt absence always remains
+ * indeterminate until a future provider-authenticated topology capability is
+ * implemented; a caller-supplied boolean is not an authority proof.
  */
-export function resolveMetricLifecycleCommitOutcome({ receiptResolution, primaryReadAuthoritative = false } = {}) {
+export function resolveMetricLifecycleCommitOutcome({ receiptResolution } = {}) {
   if (!receiptResolution || typeof receiptResolution !== "object" ||
       !["replay", "conflict", "absent"].includes(receiptResolution.outcome)) {
     fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "A valid command receipt resolution is required.");
-  }
-  if (typeof primaryReadAuthoritative !== "boolean") {
-    fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "Primary-read authority must be explicit.");
   }
   exactKeys(
     receiptResolution,
@@ -265,9 +263,6 @@ export function resolveMetricLifecycleCommitOutcome({ receiptResolution, primary
   }
   if (receiptResolution.outcome === "conflict") {
     return Object.freeze({ outcome: "idempotency_conflict" });
-  }
-  if (primaryReadAuthoritative === true) {
-    return Object.freeze({ outcome: "retry_same_key" });
   }
   return Object.freeze({ outcome: "unknown_do_not_retry_with_new_key" });
 }

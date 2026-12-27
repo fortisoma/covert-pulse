@@ -13,6 +13,7 @@ import { DomainError } from "./enquiries.mjs";
 import {
   MOAT_LIFECYCLE_STAGES,
   validateMoatAssessment,
+  validateEvidenceReferences,
   validateMaturityPromotion
 } from "./moat-assessments.mjs";
 
@@ -137,6 +138,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
       if (Number.isNaN(parsedReviewAt.valueOf()) || !/[zZ]|[+-][0-9]{2}:[0-9]{2}$/.test(record.reviewAt)) {
         throw new DomainError("VALIDATION_ERROR", "reviewAt must be an ISO date-time with an explicit timezone.");
       }
+      record.reviewAt = parsedReviewAt.toISOString();
       return transaction(principal, async tx => {
         await tx.insertMoatAssessment(record);
         await appendEvent(tx, principal, record.id, "moat.no_opportunity_recorded", now, {
@@ -206,9 +208,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
       const id = requiredText(assessmentId, "assessmentId", 128);
       expectedVersion(version);
       const cleanRationale = requiredText(rationale, "rationale", 2000);
-      if (!Array.isArray(evidence) || evidence.length > 100) {
-        throw new DomainError("VALIDATION_ERROR", "evidence must contain at most 100 references.");
-      }
+      const cleanEvidence = validateEvidenceReferences(evidence, "lifecycleEvidence");
       return transaction(principal, async tx => {
         const current = await tx.getMoatAssessment(id);
         if (!current) throw new DomainError("NOT_FOUND", "Moat assessment not found.", 404);
@@ -230,7 +230,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
         if (!updated) throw new DomainError("VERSION_CONFLICT", "This assessment changed elsewhere. Refresh before retrying.", 409);
         await appendEvent(tx, principal, id, "moat.lifecycle_advanced", now, {
           from: current.lifecycleStage, to: nextStage, rationale: cleanRationale,
-          evidence: structuredClone(evidence), maturityLevelUnchanged: current.maturityLevel
+          evidence: cleanEvidence, maturityLevelUnchanged: current.maturityLevel
         });
         return snapshot(updated);
       });
@@ -264,6 +264,10 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           proposedBy: principal.userId,
           rationale: decision.rationale,
           evidence: decision.evidence,
+          customerEvidenceConfirmed: decision.customerEvidenceConfirmed,
+          economicEvidenceConfirmed: decision.economicEvidenceConfirmed,
+          replicationEvidenceConfirmed: decision.replicationEvidenceConfirmed,
+          compoundingEvidenceConfirmed: decision.compoundingEvidenceConfirmed,
           status: "pending_review",
           createdAt: now
         });

@@ -42,6 +42,7 @@ try {
   execFileSync("psql", ["-v", "ON_ERROR_STOP=1", "-X", "-f", "apps/platform/database/tests/authenticated-login-api-b9-setup.sql"], { stdio: "inherit" });
   await admin.query("ALTER TABLE b9.tenant_identity ADD COLUMN membership_active boolean NOT NULL DEFAULT true, ADD COLUMN tenant_active boolean NOT NULL DEFAULT true");
   await admin.query("GRANT UPDATE(payload) ON b9.enquiries TO b9_api_owner");
+  await admin.query("GRANT CREATE ON SCHEMA b9 TO b9_api_owner");
   await admin.query(`CREATE FUNCTION b9.mutate(p_id uuid, p_value text) RETURNS boolean
     LANGUAGE plpgsql VOLATILE SECURITY DEFINER
     SET search_path=pg_catalog,b9 SET row_security=on AS $fn$
@@ -60,7 +61,8 @@ try {
     END $fn$;
     ALTER FUNCTION b9.mutate(uuid,text) OWNER TO b9_api_owner;
     REVOKE ALL ON FUNCTION b9.mutate(uuid,text) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION b9.mutate(uuid,text) TO b9_tenant_a,b9_tenant_b;`);
+    GRANT EXECUTE ON FUNCTION b9.mutate(uuid,text) TO b9_tenant_a,b9_tenant_b;
+    REVOKE CREATE ON SCHEMA b9 FROM b9_api_owner;`);
   await a.query("SELECT set_config('app.tenant_id',$1,false), set_config('app.user_id','forged',false)", [tenantB]);
   assert.equal((await a.query("SELECT b9.mutate($1,'foreign') ok", [rowB])).rows[0].ok, false);
   assert.equal(await value(rowB), "tenant-b-record");
@@ -101,7 +103,7 @@ try {
   for (const isolation of ["REPEATABLE READ", "SERIALIZABLE"]) {
     const c = await client(a);
     await c.query("BEGIN ISOLATION LEVEL " + isolation);
-    await c.query("SELECT 1");
+    await c.query("SELECT pg_current_snapshot()");
     await assert.rejects(c.query("SELECT b9.mutate($1,'stale')", [rowA]), e => e.code === "25001");
     await c.query("ROLLBACK");
   }

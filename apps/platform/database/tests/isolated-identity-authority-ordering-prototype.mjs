@@ -15,7 +15,7 @@ const lockClass = Number.parseInt(randomBytes(4).toString("hex"), 16) & 0x7fffff
 const lockObject = Number.parseInt(randomBytes(4).toString("hex"), 16) & 0x7fffffff;
 const pool = new Pool({
   host: PGHOST, user: PGUSER, password: PGPASSWORD, database: PGDATABASE,
-  max: 4, application_name: applicationName
+  max: 8, application_name: applicationName
 });
 const clients = [];
 let schemaCreated = false;
@@ -68,7 +68,6 @@ try {
   const revokeSecond = await pool.connect();
   clients.push(revokeSecond);
   await protectedFirst.query("BEGIN");
-  const protectedFirstPid = await backendPid(protectedFirst);
   await protectedFirst.query(
     "SELECT pg_advisory_xact_lock_shared($1, $2)", [lockClass, lockObject]
   );

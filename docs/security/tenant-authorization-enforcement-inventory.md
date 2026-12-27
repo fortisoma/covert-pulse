@@ -86,3 +86,42 @@ A code search or checklist is not proof of runtime enforcement. Required evidenc
 ## 6. Acceptance rule
 
 Do not describe tenant isolation, suspension, revocation, or authority ordering as production-secure until the identified gaps are closed and the complete acceptance suite is verified against the exact candidate commit. This inventory authorizes documentation and disposable experiments only. It does not authorize production schema changes, role changes, credentials, deployment, or customer-data processing.
+
+## 7. Concrete repository entry-point map (current branch)
+
+The following map is derived from `apps/platform/src/infrastructure/postgres-repository.mjs`. Every method below runs on the same checked-out transaction client created by `withTenantTransaction`; none currently acquires the advisory lock used by the disposable ordering prototype.
+
+| Repository entry point | Protected relations / operation | Current tenant boundary | Authority-fence status |
+|---|---|---|---|
+| `insertEnquiry` | `enquiries` INSERT | GUC + RLS + repository preflight | No common lock |
+| `getEnquiry`, `listEnquiries` | `enquiries` SELECT | GUC + RLS + tenant predicate | No common lock |
+| `updateEnquiry` | `enquiries` UPDATE | GUC + RLS + tenant predicate/version | No common lock |
+| `insertFollowUpTask` | `follow_up_tasks` INSERT | GUC + RLS + tenant predicate | No common lock |
+| `getFollowUpTask`, `listFollowUpTasks` | `follow_up_tasks` SELECT | GUC + RLS + tenant predicate | No common lock |
+| `completeFollowUpTask`, `cancelFollowUpTask` | `follow_up_tasks` UPDATE | GUC + RLS + tenant predicate/version | No common lock |
+| `insertQuote` | `quotes` INSERT | GUC + RLS + tenant predicate | No common lock |
+| `getQuote`, `listQuotes` | `quotes` SELECT | GUC + RLS + tenant predicate | No common lock |
+| `listDueQuotes` | `quotes` SELECT FOR UPDATE | GUC + RLS + tenant predicate | No common lock |
+| `updateQuote` | `quotes` UPDATE | GUC + RLS + tenant predicate/version | No common lock |
+| `insertInvoice` | `invoices` INSERT | GUC + RLS + tenant predicate | No common lock |
+| `getInvoice`, `listInvoices` | `invoices` SELECT (optional invoice row lock) | GUC + RLS + tenant predicate | No common lock |
+| `updateInvoice` | `invoices` UPDATE | GUC + RLS + tenant predicate/version | No common lock |
+| `getCommercialSummary` | Aggregate SELECT over enquiries, quotes, invoices and invoice payments | GUC + RLS + tenant predicates in aggregates | No common lock |
+| `claimInvoicePaymentIdempotency` | `invoice_payment_idempotency` INSERT/SELECT FOR UPDATE | GUC + RLS + tenant predicate | No common lock |
+| `completeInvoicePaymentIdempotency` | `invoice_payment_idempotency` UPDATE | GUC + RLS + tenant predicate | No common lock |
+| `getInvoicePayment`, `listInvoicePayments` | `invoice_payments` SELECT | GUC + RLS + tenant predicate | No common lock |
+| `insertInvoicePayment` | `invoice_payments` INSERT; invokes invoice invariant trigger | GUC + RLS + trigger; invoice row lock for payment arithmetic only | No common lock |
+| `appendActivity`, `listActivity` | `enquiry_activities` INSERT/SELECT | GUC + RLS + append-only trigger | No common lock |
+| `appendAudit` | `audit_events` INSERT | GUC + RLS + append-only trigger | No common lock |
+
+### Shared transaction wrapper
+
+`withTenantTransaction` is the only connection acquisition point in this repository factory. Its current order is: validate principal UUID syntax; acquire a pool client; BEGIN; set transaction-local tenant/user GUCs; read active membership and compare role; read active tenant status; run the callback; COMMIT. There is no authority lock before the checks or protected work, no database-issued proof validation, and no shared lock protocol enforced by RLS or triggers. The constrained callback does not prevent other code holding the pool or another database client from creating a separate SQL entry point.
+
+### Authority mutation paths still requiring a writer audit
+
+The migrations define membership/tenant relations and the restricted pre-authentication identity lookup, but this repository factory contains no corresponding authority-mutation API. The complete application, operational scripts and deployment control plane must locate (or explicitly establish the absence of) membership activation/invitation, suspension/revocation, role change/deletion; tenant suspension/closure/reactivation; user disablement/identity-link changes; support/repair/migration paths; and background jobs, scheduled work, webhooks and retry handlers. Every discovered writer must acquire the matching exclusive boundary. Unenumerated writers are blockers, not assumed compliant.
+
+### Negative-control bypass cases to add
+
+Hold an exclusive authority lock in one session and attempt protected work through: (1) direct SELECT/INSERT/UPDATE/DELETE on every RLS relation; (2) every granted SECURITY DEFINER function; (3) trigger-invoking writes and cascades; (4) repository reads, writes and aggregates; (5) a separate pool/client that never acquired the lock; (6) missing, malformed, mismatched and substituted GUC context; and (7) every discovered membership/tenant writer. A successful protected operation while the lock is held demonstrates a bypass. Positive controls after release are mandatory. The current implementation is expected to fail these negative controls; they characterize the gap and are not a security pass.

@@ -17,9 +17,12 @@ function exactObject(value, expectedKeys, field) {
     fail("POSTGRES_TOPOLOGY_EVIDENCE_INVALID", field + " must be a plain object.");
   }
   const keys = Reflect.ownKeys(value);
-  if (keys.some(key => typeof key !== "string" ||
-      !Object.prototype.propertyIsEnumerable.call(value, key))) {
-    fail("POSTGRES_TOPOLOGY_EVIDENCE_INVALID", field + " cannot contain symbols or non-enumerable properties.");
+  if (keys.some(key => {
+    if (typeof key !== "string") return true;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return !descriptor || descriptor.enumerable !== true || !Object.hasOwn(descriptor, "value");
+  })) {
+    fail("POSTGRES_TOPOLOGY_EVIDENCE_INVALID", field + " cannot contain symbols, accessors or non-enumerable properties.");
   }
   const actual = keys.sort();
   const expected = [...expectedKeys].sort();
@@ -103,7 +106,9 @@ export function validatePostgresPrimaryTopologyEvidence({
 
   const issuedAt = timestamp(evidence.issuedAt, "issuedAt");
   const expiresAt = timestamp(evidence.expiresAt, "expiresAt");
-  const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+  const nowMs = now instanceof Date
+    ? now.getTime()
+    : typeof now === "string" ? timestamp(now, "now") : Number.NaN;
   if (!Number.isFinite(nowMs) || !Number.isSafeInteger(maxAgeMs) || maxAgeMs < 1 ||
       !Number.isSafeInteger(allowedClockSkewMs) || allowedClockSkewMs < 0) {
     fail("POSTGRES_TOPOLOGY_EVIDENCE_CLOCK_INVALID", "Valid time and freshness settings are required.", 503);

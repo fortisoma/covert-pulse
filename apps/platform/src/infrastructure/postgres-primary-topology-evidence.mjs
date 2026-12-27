@@ -134,7 +134,7 @@ export function validatePostgresPrimaryTopologyEvidence(options = {}) {
   }
   let nowMs = Number.NaN;
   if (typeof now === "string") nowMs = timestamp(now, "now");
-  else if (now instanceof Date) {
+  else if (now && typeof now === "object") {
     try { nowMs = Date.prototype.getTime.call(now); }
     catch { fail("POSTGRES_TOPOLOGY_EVIDENCE_CLOCK_INVALID", "now must be a valid Date or explicit-timezone timestamp.", 503); }
   }

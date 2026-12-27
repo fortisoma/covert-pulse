@@ -124,6 +124,14 @@ jobs:
           PGDATABASE: covert_pulse_test
         run: |
           bash apps/platform/database/tests/isolated-identity-revocation-prototype.sh
+      - name: Prototype multi-session PostgreSQL revocation (disposable superuser authority; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-multi-session-revocation-prototype.sh
       - name: Reproduce tenant suspension ordering gap (diagnostic only; not a security pass)
         env:
           PGPASSWORD: postgres

@@ -214,7 +214,7 @@ function revalidateEnvelope(command) {
   return rebuilt;
 }
 
-/** Resolve an authoritative command receipt against a revalidated envelope. */
+/** Validate a receipt returned by a trusted persistence adapter against a revalidated envelope. */
 export function resolveMetricLifecycleCommandReceipt(options = {}) {
   exactKeysOneOf(options, [["command"], ["command", "receipt"]],
     "MOAT_LIFECYCLE_COMMAND_INVALID", "receipt resolution options");
@@ -248,9 +248,11 @@ export function resolveMetricLifecycleCommandReceipt(options = {}) {
 }
 
 /**
- * Classifies an uncertain COMMIT result. Receipt absence always remains
- * indeterminate until a future provider-authenticated topology capability is
- * implemented; a caller-supplied boolean is not an authority proof.
+ * Classifies a persistence adapter's receipt-resolution result after an
+ * uncertain COMMIT. The caller must obtain that result from a trusted adapter;
+ * this pure function does not authenticate the adapter or receipt. Receipt
+ * absence always remains indeterminate until a provider-authenticated topology
+ * capability is implemented; a caller-supplied boolean is not authority proof.
  */
 export function resolveMetricLifecycleCommitOutcome(options = {}) {
   exactKeys(options, ["receiptResolution"],

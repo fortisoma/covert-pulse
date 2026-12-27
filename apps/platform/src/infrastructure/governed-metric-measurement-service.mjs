@@ -9,7 +9,6 @@ import {
   calculateSourceSelectionContractDigest,
   evaluateSourceSelection,
   validateSourceSelectionContract,
-  validateSourceSelectionConformance
 } from "../domain/moat-source-selection.mjs";
 import { calculateSourceRecordIdsDigest } from "./source-export-attestation-verifier.mjs";
 import { parseGovernedSourceExport } from "./moat-source-export-parser.mjs";
@@ -220,18 +219,25 @@ export function createGovernedMetricMeasurementService({
           eligible: includedRecordIds.has(fact.recordId),
           evidenceRef: exportEvidence.ref
         }));
-        validateSourceSelectionConformance({
-          contract: selectionContract,
-          fixtures: [{
-            fixtureId: sourceSystem + "-" + metricId + "-" + selectionContract.version,
-            sourceSystem,
-            sourceRecords: parsedSourceExport.records, periodStart, periodEnd,
-            adapterResult: {
-              includedRecordIds: coverageManifest.includedRecordIds,
-              excludedRecords: coverageManifest.excludedRecords
-            }
-          }]
-        });
+        const manifestIncludedIds = Array.isArray(coverageManifest.includedRecordIds)
+          ? coverageManifest.includedRecordIds.slice().sort() : null;
+        const manifestExcluded = Array.isArray(coverageManifest.excludedRecords)
+          ? coverageManifest.excludedRecords.map(item => ({
+            recordId: item?.recordId, reason: item?.reason
+          })).sort((a, b) => String(a.recordId).localeCompare(String(b.recordId))) : null;
+        const expectedExcluded = expectedSelection.excludedRecords.map(item => ({
+          recordId: item.recordId, reason: item.reason
+        }));
+        if (!manifestIncludedIds || !manifestExcluded ||
+            manifestIncludedIds.length !== expectedSelection.includedRecordIds.length ||
+            manifestExcluded.length !== expectedExcluded.length ||
+            manifestIncludedIds.some((id, index) => id !== expectedSelection.includedRecordIds[index]) ||
+            manifestExcluded.some((item, index) =>
+              item.recordId !== expectedExcluded[index].recordId ||
+              item.reason !== expectedExcluded[index].reason
+            )) {
+          fail("SOURCE_SELECTION_CONFORMANCE_FAILED", "The signed source coverage ledger differs from the independently evaluated raw export population.", 409);
+        }
         const selectionRecordIdsDigest = calculateSourceRecordIdsDigest(
           parsedSourceExport.records.map((record, index) => requiredText(
             record?.[selectionContract.fields.recordId], "selectionRecords[" + index + "].recordId", 200

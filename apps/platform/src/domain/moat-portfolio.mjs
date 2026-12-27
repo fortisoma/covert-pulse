@@ -58,7 +58,7 @@ function assertRepository(repository) {
 function assertTransaction(tx) {
   const methods = [
     "insertMoatAssessment", "getMoatAssessment", "listMoatAssessments",
-    "updateMoatAssessment", "appendMoatEvent", "appendMaturityProposal"
+    "updateMoatAssessment", "appendMoatEvent", "appendMaturityProposal", "getMaturityProposal", "resolveMaturityProposal"
   ];
   for (const method of methods) {
     if (typeof tx?.[method] !== "function") {
@@ -240,6 +240,110 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
       });
     },
 
+    async reviewMaturityProposal(principal, { proposalId, decision, rationale, evidence = [] }) {
+      requirePrincipal(principal, REVIEW_ROLES);
+      const id = requiredText(proposalId, "proposalId", 128);
+      return transaction(principal, async tx => {
+        const pending = await tx.getMaturityProposal(id);
+        if (!pending) throw new DomainError("NOT_FOUND", "Maturity proposal not found.", 404);
+        if (pending.status !== "pending_review") {
+          throw new DomainError("REVIEW_ALREADY_DECIDED", "This maturity proposal is no longer pending review.", 409);
+        }
+        const now = timestamp();
+        const reviewed = validateIndependentReviewDecision({
+          subjectType: "maturity",
+          subjectId: id,
+          decision,
+          proposerUserId: pending.proposedBy,
+          reviewerUserId: principal.userId,
+          rationale,
+          evidence,
+          decidedAt: now
+        });
+        const assessment = await tx.getMoatAssessment(pending.assessmentId);
+        if (!assessment) throw new DomainError("NOT_FOUND", "Moat assessment not found.", 404);
+        if (reviewed.decision === "approve" &&
+            (assessment.version !== pending.assessmentVersion || assessment.maturityLevel !== pending.fromLevel)) {
+          throw new DomainError("MATURITY_PROPOSAL_STALE", "The assessment changed after this proposal was submitted; create a new proposal.", 409);
+        }
+        let updatedAssessment = assessment;
+        if (reviewed.decision === "approve") {
+          updatedAssessment = await tx.updateMoatAssessment(assessment.id, assessment.version, {
+            ...assessment,
+            maturityLevel: pending.proposedLevel,
+            maturityRationale: pending.rationale,
+            version: assessment.version + 1,
+            updatedAt: now
+          });
+          if (!updatedAssessment) throw new DomainError("VERSION_CONFLICT", "The assessment changed while the review was being recorded.", 409);
+        }
+        const resolved = await tx.resolveMaturityProposal(id, "pending_review", {
+          status: reviewed.decision === "approve" ? "approved" : "rejected",
+          reviewedBy: principal.userId,
+          reviewedAt: now,
+          reviewRationale: reviewed.rationale,
+          reviewEvidence: reviewed.evidence
+        });
+        if (!resolved) throw new DomainError("REVIEW_ALREADY_DECIDED", "This maturity proposal is no longer pending review.", 409);
+        await appendEvent(tx, principal, pending.assessmentId, "moat.review_decided", now, {
+          subjectType: "maturity",
+          subjectId: id,
+          decision: reviewed.decision,
+          proposerUserId: pending.proposedBy,
+          reviewerUserId: principal.userId,
+          rationale: reviewed.rationale,
+          evidence: reviewed.evidence
+        });
+        return snapshot({ proposal: resolved, assessment: updatedAssessment });
+      });
+    },
+
+    async reviewNoMoatRationale(principal, { decisionId, decision, rationale, evidence = [] }) {
+      requirePrincipal(principal, REVIEW_ROLES);
+      const id = requiredText(decisionId, "decisionId", 128);
+      return transaction(principal, async tx => {
+        const record = await tx.getMoatAssessment(id);
+        if (!record || record.disposition !== "no_credible_moat_opportunity") {
+          throw new DomainError("NOT_FOUND", "No-opportunity rationale not found.", 404);
+        }
+        if (record.status !== "pending_review") {
+          throw new DomainError("REVIEW_ALREADY_DECIDED", "This no-opportunity rationale is no longer pending review.", 409);
+        }
+        const now = timestamp();
+        const reviewed = validateIndependentReviewDecision({
+          subjectType: "no_opportunity",
+          subjectId: id,
+          decision,
+          proposerUserId: record.recordedBy,
+          reviewerUserId: principal.userId,
+          rationale,
+          evidence,
+          decidedAt: now
+        });
+        const updated = await tx.updateMoatAssessment(id, record.version, {
+          ...record,
+          status: reviewed.decision === "approve" ? "approved" : "rejected",
+          reviewedBy: principal.userId,
+          reviewedAt: now,
+          reviewRationale: reviewed.rationale,
+          reviewEvidence: reviewed.evidence,
+          version: record.version + 1,
+          updatedAt: now
+        });
+        if (!updated) throw new DomainError("VERSION_CONFLICT", "The no-opportunity rationale changed while the review was being recorded.", 409);
+        await appendEvent(tx, principal, id, "moat.review_decided", now, {
+          subjectType: "no_opportunity",
+          subjectId: id,
+          decision: reviewed.decision,
+          proposerUserId: record.recordedBy,
+          reviewerUserId: principal.userId,
+          rationale: reviewed.rationale,
+          evidence: reviewed.evidence
+        });
+        return snapshot(updated);
+      });
+    },
+
     async proposeMaturity(principal, { assessmentId, expectedVersion: version, proposal }) {
       requirePrincipal(principal, REVIEW_ROLES);
       const id = requiredText(assessmentId, "assessmentId", 128);
@@ -263,6 +367,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           tenantId: principal.tenantId,
           assessmentId: id,
           fromLevel: current.maturityLevel,
+          assessmentVersion: current.version,
           proposedLevel: decision.proposedLevel,
           proposedBy: principal.userId,
           rationale: decision.rationale,

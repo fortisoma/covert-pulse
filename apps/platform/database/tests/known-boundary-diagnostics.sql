@@ -78,11 +78,45 @@ BEGIN
 END
 $suspension_gap$;
 
--- Diagnostic B: demonstrate that the database role itself can replace both
--- custom context settings with another valid tenant/user pair. RLS then treats
--- those caller-supplied values as the context. This does not establish that
--- an external HTTP caller can reach the database; it demonstrates that GUCs
--- alone are not a database-authenticated principal.
+-- Diagnostic B: isolate the two caller-controlled identity components.
+-- Each one-sided substitution deliberately combines a tenant and user that
+-- do not have an active membership together. The current membership predicate
+-- should therefore return no business rows. This is a diagnostic control, not
+-- proof that either GUC is authenticated.
+SELECT set_config('app.tenant_id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true);
+DO $tenant_only_substitution$
+DECLARE visible_rows bigint;
+BEGIN
+  SELECT count(*) INTO visible_rows FROM public.enquiries;
+  IF visible_rows <> 0 THEN
+    RAISE EXCEPTION
+      'one-sided tenant substitution unexpectedly exposed % Tenant B enquiry row(s) for Tenant A user context',
+      visible_rows;
+  END IF;
+  RAISE NOTICE
+    'CONTROL CONFIRMED: changing only tenant context to Tenant B does not expose Tenant B enquiries for Tenant A user';
+END
+$tenant_only_substitution$;
+
+SELECT set_config('app.tenant_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
+SELECT set_config('app.user_id', '22222222-2222-4222-8222-222222222222', true);
+DO $user_only_substitution$
+DECLARE visible_rows bigint;
+BEGIN
+  SELECT count(*) INTO visible_rows FROM public.enquiries;
+  IF visible_rows <> 0 THEN
+    RAISE EXCEPTION
+      'one-sided user substitution unexpectedly exposed % Tenant A enquiry row(s) for Tenant B user context',
+      visible_rows;
+  END IF;
+  RAISE NOTICE
+    'CONTROL CONFIRMED: changing only user context to Tenant B user does not expose Tenant A enquiries for Tenant A tenant';
+END
+$user_only_substitution$;
+
+-- Replacing both components with a valid pair demonstrates the actual
+-- weakness: the shared runtime role can choose a different valid principal
+-- context when it controls both custom settings.
 SELECT set_config('app.tenant_id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true);
 SELECT set_config('app.user_id', '22222222-2222-4222-8222-222222222222', true);
 

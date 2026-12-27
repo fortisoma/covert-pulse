@@ -142,7 +142,7 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
       const received = date(receivedAt ?? clock().toISOString(), "receivedAt");
       const key = paymentKey(idempotencyKey);
       const requestHash = paymentRequestHash({ invoiceId: id, entryType: "receipt", amountMinor: receivedMinor,
-        reference: cleanReference, paymentMethod: cleanMethod, receivedAt: received });
+        reference: cleanReference, paymentMethod: cleanMethod, receivedAt: receivedAt == null ? null : received });
       return repository.withTenantTransaction(p, async tx => {
         const current = await tx.getInvoice(id, { forUpdate: true });
         if (!current) throw new DomainError("NOT_FOUND", "Invoice not found.", 404);
@@ -198,7 +198,7 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
       const received = date(receivedAt ?? clock().toISOString(), "receivedAt");
       const key = paymentKey(idempotencyKey);
       const requestHash = paymentRequestHash({ invoiceId: id, entryType: "refund", receiptId: originalId,
-        amountMinor: refundMinor, reference: cleanReference, receivedAt: received });
+        amountMinor: refundMinor, reference: cleanReference, receivedAt: receivedAt == null ? null : received });
       return repository.withTenantTransaction(p, async tx => {
         const current = await tx.getInvoice(id, { forUpdate: true });
         if (!current) throw new DomainError("NOT_FOUND", "Invoice not found.", 404);

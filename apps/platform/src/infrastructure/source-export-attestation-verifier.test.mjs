@@ -36,7 +36,7 @@ const manifestBase = {
   evidenceRef: "evidence://crm/export",
   includedRecordIds: ["record-1"],
   excludedRecords: [{ recordId: "record-2", reason: "Outside the approved population." }],
-  pagination: { complete: true, pageCount: 3, terminalCursor: "cursor-final" },
+  pagination: { complete: true, pageCount: 3, terminalCursor: "cursor-final", pageChainDigest: "c".repeat(64) },
   integrity: { algorithm: "sha256", digest: "a".repeat(64) }
 };
 const now = new Date("2026-12-27T09:00:00Z");

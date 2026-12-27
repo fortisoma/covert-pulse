@@ -26,8 +26,12 @@ const REVIEW_ROLES = new Set(["tenant_owner", "administrator"]);
 
 function requirePrincipal(principal, roles) {
   if (!principal || typeof principal.userId !== "string" ||
-      typeof principal.tenantId !== "string" || typeof principal.role !== "string") {
-    throw new DomainError("AUTHENTICATION_REQUIRED", "A verified tenant principal is required.", 401);
+      typeof principal.tenantId !== "string" || typeof principal.role !== "string" ||
+      typeof principal.actorType !== "string") {
+    throw new DomainError("AUTHENTICATION_REQUIRED", "A verified tenant principal with an explicit actor type is required.", 401);
+  }
+  if (principal.actorType !== "human") {
+    throw new DomainError("MOAT_HUMAN_ACTOR_REQUIRED", "Deep Moat Portfolio actions are restricted to explicitly identified human actors.", 403);
   }
   if (!roles.has(principal.role)) {
     throw new DomainError("FORBIDDEN", "Your role cannot perform this action.", 403);

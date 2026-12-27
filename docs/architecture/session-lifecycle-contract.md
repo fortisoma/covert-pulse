@@ -311,3 +311,12 @@ suspension isolation or authenticated identity provenance has passed. The
 diagnostic transaction rolls back its tenant-status change and does not modify
 the application schema or runtime role. It does not replace the acceptance
 matrix or the required two-connection concurrency proof.
+
+#### Diagnostic write-path coverage
+
+The diagnostic harness also attempts two rollback-only writes through the production-shaped runtime fixture role:
+
+- While Tenant A is suspended, it updates Tenant A's existing enquiry directly. This tests whether the incomplete active-tenant predicate affects writes as well as reads.
+- After replacing both caller-set context GUCs with Tenant B's valid fixture pair, it updates Tenant B's existing enquiry while the connection began the diagnostic under Tenant A's context. This demonstrates whether the same identity-substitution weakness crosses the write boundary.
+
+Each update must affect the expected fixture row or the diagnostic fails. The enclosing transaction is rolled back, so the test does not persist fixture changes. These are deliberately expected reproductions of the current weakness, not desired behaviour and not passing security assertions. The acceptance matrix remains unchanged: the future security proof must instead assert that these writes are rejected for the correct reason while active-tenant positive controls continue to work.

@@ -312,6 +312,16 @@ diagnostic transaction rolls back its tenant-status change and does not modify
 the application schema or runtime role. It does not replace the acceptance
 matrix or the required two-connection concurrency proof.
 
+The identity-substitution diagnostic now separates the two context dimensions
+before testing a complete alternate identity. It first changes only
+`app.tenant_id` while retaining Tenant A's user, then changes only
+`app.user_id` while retaining Tenant A's tenant. Each mixed pair has no active
+membership and is expected to expose zero enquiry rows. It then changes both
+settings to Tenant B's valid fixture pair and expects Tenant B records to
+become visible and writable. These one-sided checks are negative controls for
+the current membership predicate; they do not make either custom setting an
+authenticated identity claim.
+
 #### Diagnostic write-path coverage
 
 The diagnostic harness also attempts two rollback-only writes through the production-shaped runtime fixture role:

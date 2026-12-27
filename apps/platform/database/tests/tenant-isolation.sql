@@ -353,6 +353,13 @@ BEGIN
     NULL;
   END;
   BEGIN
+    UPDATE invoice_payment_idempotency SET request_hash = repeat('c',64)
+    WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND idempotency_key = 'receipt-a-001';
+    RAISE EXCEPTION 'payment idempotency payload mutation unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
+  BEGIN
     UPDATE audit_events SET action = 'tampered' WHERE action = 'test.created';
     RAISE EXCEPTION 'audit update unexpectedly succeeded';
   EXCEPTION WHEN SQLSTATE '55000' THEN
@@ -395,7 +402,8 @@ BEGIN
   IF EXISTS (SELECT 1 FROM quotes) THEN
     RAISE EXCEPTION 'mismatched tenant/user context exposed quotations';
   END IF;
-  IF EXISTS (SELECT 1 FROM invoices) OR EXISTS (SELECT 1 FROM invoice_payments) THEN
+  IF EXISTS (SELECT 1 FROM invoices) OR EXISTS (SELECT 1 FROM invoice_payments)
+     OR EXISTS (SELECT 1 FROM invoice_payment_idempotency) THEN
     RAISE EXCEPTION 'mismatched tenant/user context exposed commercial records';
   END IF;
 END
@@ -432,7 +440,8 @@ BEGIN
   IF EXISTS (SELECT 1 FROM quotes) THEN
     RAISE EXCEPTION 'quotations visible without tenant context';
   END IF;
-  IF EXISTS (SELECT 1 FROM invoices) OR EXISTS (SELECT 1 FROM invoice_payments) THEN
+  IF EXISTS (SELECT 1 FROM invoices) OR EXISTS (SELECT 1 FROM invoice_payments)
+     OR EXISTS (SELECT 1 FROM invoice_payment_idempotency) THEN
     RAISE EXCEPTION 'commercial records visible without tenant context';
   END IF;
 END
@@ -471,7 +480,8 @@ BEGIN
   IF EXISTS (SELECT 1 FROM quotes) THEN
     RAISE EXCEPTION 'revoked member can still read quotations';
   END IF;
-  IF EXISTS (SELECT 1 FROM invoices) OR EXISTS (SELECT 1 FROM invoice_payments) THEN
+  IF EXISTS (SELECT 1 FROM invoices) OR EXISTS (SELECT 1 FROM invoice_payments)
+     OR EXISTS (SELECT 1 FROM invoice_payment_idempotency) THEN
     RAISE EXCEPTION 'revoked member can still read commercial records';
   END IF;
 END

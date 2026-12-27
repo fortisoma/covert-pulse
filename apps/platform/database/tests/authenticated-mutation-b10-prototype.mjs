@@ -11,6 +11,7 @@ const config = { host: env.PGHOST, database: env.PGDATABASE, statement_timeout: 
 const admin = new Pool({ ...config, user: env.PGUSER, password: env.PGPASSWORD });
 const a = new Pool({ ...config, user: "b9_tenant_a", password: "b9_ci_tenant_a_only" });
 const b = new Pool({ ...config, user: "b9_tenant_b", password: "b9_ci_tenant_b_only" });
+const authorityOperator = new Pool({ ...config, user: "b9_authority_operator", password: "b9_ci_authority_operator_only" });
 const clients = [];
 const tenantA = "b9b90000-0000-4000-8000-000000000001";
 const tenantB = "b9b90000-0000-4000-8000-000000000002";
@@ -36,8 +37,8 @@ async function reset() {
 }
 async function authority(c, column) {
   assert.ok(["membership_active", "tenant_active"].includes(column));
-  await c.query("SELECT pg_advisory_xact_lock($1,$2)", [lockClass, lockObject]);
-  await c.query("UPDATE b9.tenant_identity SET " + column + "=false WHERE tenant_id=$1", [tenantA]);
+  const result = await c.query("SELECT b9.set_authority($1,$2,$3) changed", [tenantA, column !== "membership_active", column !== "tenant_active"]);
+  assert.equal(result.rows[0].changed, true, "authority API must update exactly one synthetic tenant");
 }
 async function value(id) { return (await admin.query("SELECT payload FROM b9.enquiries WHERE id=$1", [id])).rows[0].payload; }
 try {
@@ -64,7 +65,26 @@ try {
     ALTER FUNCTION b9.mutate(uuid,text) OWNER TO b9_api_owner;
     REVOKE ALL ON FUNCTION b9.mutate(uuid,text) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION b9.mutate(uuid,text) TO b9_tenant_a,b9_tenant_b;
-    REVOKE CREATE ON SCHEMA b9 FROM b9_api_owner;`);
+    CREATE ROLE b9_authority_owner NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+    CREATE ROLE b9_authority_operator LOGIN PASSWORD 'b9_ci_authority_operator_only' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+    GRANT USAGE ON SCHEMA b9 TO b9_authority_owner,b9_authority_operator;
+    GRANT SELECT(tenant_id), UPDATE(membership_active,tenant_active) ON b9.tenant_identity TO b9_authority_owner;
+    CREATE FUNCTION b9.set_authority(p_tenant uuid, p_membership_active boolean, p_tenant_active boolean)
+    RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+    SET search_path=pg_catalog,b9 SET row_security=on AS $authority$
+    DECLARE n integer;
+    BEGIN
+      PERFORM pg_advisory_xact_lock(918273,1);
+      UPDATE b9.tenant_identity
+      SET membership_active=p_membership_active, tenant_active=p_tenant_active
+      WHERE tenant_id=p_tenant;
+      GET DIAGNOSTICS n=ROW_COUNT;
+      RETURN n=1;
+    END $authority$;
+    ALTER FUNCTION b9.set_authority(uuid,boolean,boolean) OWNER TO b9_authority_owner;
+    REVOKE ALL ON FUNCTION b9.set_authority(uuid,boolean,boolean) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION b9.set_authority(uuid,boolean,boolean) TO b9_authority_operator;
+    REVOKE CREATE ON SCHEMA b9 FROM b9_api_owner,b9_authority_owner;`);
   const owner = (await admin.query("SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication FROM pg_roles WHERE rolname='b9_api_owner'")).rows[0];
   assert.deepEqual(owner, { rolcanlogin: false, rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false });
   assert.equal((await admin.query("SELECT count(*)::int n FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname='b9_api_owner')")).rows[0].n, 0);
@@ -82,6 +102,37 @@ try {
   const publicExec = await admin.query("SELECT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(COALESCE(p.proacl, acldefault('f',p.proowner))) a WHERE p.oid='b9.mutate(uuid,text)'::regprocedure AND a.grantee=0 AND a.privilege_type='EXECUTE') allowed");
   assert.equal(publicExec.rows[0].allowed, false, "PUBLIC must not execute mutation API");
   assert.equal((await admin.query("SELECT pg_get_userbyid(proowner) owner FROM pg_proc WHERE oid='b9.mutate(uuid,text)'::regprocedure")).rows[0].owner, "b9_api_owner");
+  const authorityOwner = (await admin.query("SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication FROM pg_roles WHERE rolname='b9_authority_owner'")).rows[0];
+  assert.deepEqual(authorityOwner, { rolcanlogin: false, rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false });
+  assert.equal((await admin.query("SELECT count(*)::int n FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname='b9_authority_owner')")).rows[0].n, 0);
+  assert.notEqual((await admin.query("SELECT pg_get_userbyid(relowner) owner FROM pg_class WHERE oid='b9.tenant_identity'::regclass")).rows[0].owner, "b9_authority_owner");
+  const authorityOwnerGrants = (await admin.query("SELECT has_column_privilege('b9_authority_owner','b9.tenant_identity','tenant_id','SELECT') s, has_column_privilege('b9_authority_owner','b9.tenant_identity','membership_active','UPDATE') m, has_column_privilege('b9_authority_owner','b9.tenant_identity','tenant_active','UPDATE') t, has_table_privilege('b9_authority_owner','b9.tenant_identity','UPDATE') broad")).rows[0];
+  assert.deepEqual(authorityOwnerGrants, { s: true, m: true, t: true, broad: false });
+  for (const role of ["b9_api_owner","b9_tenant_a","b9_tenant_b","b9_authority_operator"]) {
+    const grants = (await admin.query("SELECT has_column_privilege($1,'b9.tenant_identity','membership_active','UPDATE') m, has_column_privilege($1,'b9.tenant_identity','tenant_active','UPDATE') t, has_function_privilege($1,'b9.set_authority(uuid,boolean,boolean)','EXECUTE') execute", [role])).rows[0];
+    assert.deepEqual(grants, { m: false, t: false, execute: role === "b9_authority_operator" }, role + " authority grants mismatch");
+  }
+  const authorityPublic = await admin.query("SELECT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(COALESCE(p.proacl, acldefault('f',p.proowner))) a WHERE p.oid='b9.set_authority(uuid,boolean,boolean)'::regprocedure AND a.grantee=0 AND a.privilege_type='EXECUTE') allowed");
+  assert.equal(authorityPublic.rows[0].allowed, false, "PUBLIC must not execute authority API");
+  const authorityFunction = (await admin.query("SELECT pg_get_userbyid(proowner) owner, prosecdef, proconfig FROM pg_proc WHERE oid='b9.set_authority(uuid,boolean,boolean)'::regprocedure")).rows[0];
+  assert.equal(authorityFunction.owner, "b9_authority_owner");
+  assert.equal(authorityFunction.prosecdef, true);
+  assert.ok(authorityFunction.proconfig.some(x => x.startsWith("search_path=pg_catalog")));
+  assert.ok(authorityFunction.proconfig.includes("row_security=on"));
+  for (const pool of [a,b,authorityOperator]) {
+    const c = await client(pool);
+    await assert.rejects(c.query("UPDATE b9.tenant_identity SET membership_active=false WHERE tenant_id=$1", [tenantA]), e => e.code === "42501");
+  }
+  const mutationOwner = await client(admin);
+  await mutationOwner.query("SET ROLE b9_api_owner");
+  await assert.rejects(mutationOwner.query("UPDATE b9.tenant_identity SET tenant_active=false WHERE tenant_id=$1", [tenantA]), e => e.code === "42501");
+  await mutationOwner.query("RESET ROLE");
+  const operator = await client(authorityOperator);
+  assert.equal((await operator.query("SELECT b9.set_authority($1,true,true) changed", [tenantA])).rows[0].changed, true);
+  for (const pool of [a,b]) {
+    const c = await client(pool);
+    await assert.rejects(c.query("SELECT b9.set_authority($1,false,true)", [tenantA]), e => e.code === "42501");
+  }
   await a.query("SELECT set_config('app.tenant_id',$1,false), set_config('app.user_id','forged',false)", [tenantB]);
   assert.equal((await a.query("SELECT b9.mutate($1,'foreign') ok", [rowB])).rows[0].ok, false);
   assert.equal(await value(rowB), "tenant-b-record");
@@ -92,7 +143,7 @@ try {
   await assert.rejects(a.query("SET ROLE b9_tenant_b"), e => e.code === "42501");
   for (const column of ["membership_active", "tenant_active"]) {
     await reset();
-    const writer = await client(a), revoker = await client(admin);
+    const writer = await client(a), revoker = await client(authorityOperator);
     await writer.query("BEGIN");
     assert.equal((await writer.query("SELECT b9.mutate($1,'before') ok", [rowA])).rows[0].ok, true);
     await revoker.query("BEGIN");
@@ -107,7 +158,7 @@ try {
     await assert.rejects(a.query("SELECT b9.mutate($1,'after')", [rowA]), e => e.code === "42501");
 
     await reset();
-    const first = await client(admin), second = await client(a);
+    const first = await client(authorityOperator), second = await client(a);
     await first.query("BEGIN");
     await authority(first, column);
     await second.query("BEGIN");
@@ -148,8 +199,8 @@ try {
   console.log("B10 PASS: authenticated mutation, authority ordering, isolation rejection, rollback and timeout");
 } finally {
   for (const c of clients) { try { await c.query("ROLLBACK"); } catch {} c.release(); }
-  await a.end(); await b.end();
+  await a.end(); await b.end(); await authorityOperator.end();
   try {
-    await admin.query("DROP SCHEMA IF EXISTS b9 CASCADE; DROP ROLE IF EXISTS b9_tenant_a; DROP ROLE IF EXISTS b9_tenant_b; DROP ROLE IF EXISTS b9_api_owner");
+    await admin.query("DROP SCHEMA IF EXISTS b9 CASCADE; DROP ROLE IF EXISTS b9_tenant_a; DROP ROLE IF EXISTS b9_tenant_b; DROP ROLE IF EXISTS b9_api_owner; DROP ROLE IF EXISTS b9_authority_operator; DROP ROLE IF EXISTS b9_authority_owner");
   } finally { await admin.end(); }
 }

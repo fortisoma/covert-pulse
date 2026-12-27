@@ -304,6 +304,30 @@ export function createPostgresRepository({ pool }) {
             `, [tenantId]);
             return r.rows[0];
           },
+          async claimInvoicePaymentIdempotency({ idempotencyKey, requestHash, invoiceId, entryType }) {
+            await client.query(`INSERT INTO invoice_payment_idempotency
+              (tenant_id,idempotency_key,request_hash,invoice_id,entry_type,created_by)
+              VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (tenant_id,idempotency_key) DO NOTHING`,
+              [tenantId,idempotencyKey,requestHash,requireUuid(invoiceId,"idempotency.invoiceId"),entryType,userId]);
+            const r=await client.query(`SELECT tenant_id,idempotency_key,request_hash,invoice_id,entry_type,payment_id
+              FROM invoice_payment_idempotency WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE`,
+              [tenantId,idempotencyKey]);
+            const row=r.rows[0];
+            return row ? { tenantId:row.tenant_id,idempotencyKey:row.idempotency_key,
+              requestHash:row.request_hash,invoiceId:row.invoice_id,entryType:row.entry_type,paymentId:row.payment_id } : null;
+          },
+          async completeInvoicePaymentIdempotency(idempotencyKey, paymentId) {
+            const r=await client.query(`UPDATE invoice_payment_idempotency SET payment_id=$3
+              WHERE tenant_id=$1 AND idempotency_key=$2 AND payment_id IS NULL RETURNING payment_id`,
+              [tenantId,idempotencyKey,requireUuid(paymentId,"paymentId")]);
+            return r.rows.length===1;
+          },
+          async getInvoicePayment(paymentId) {
+            const r=await client.query(`SELECT ${INVOICE_PAYMENT_COLUMNS} FROM invoice_payments
+              WHERE tenant_id=$1 AND id=$2 LIMIT 1`,
+              [tenantId,requireUuid(paymentId,"paymentId")]);
+            return mapInvoicePayment(r.rows[0]);
+          },
           async listInvoicePayments(invoiceId) {
             const r = await client.query(`SELECT ${INVOICE_PAYMENT_COLUMNS} FROM invoice_payments
               WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY received_at ASC,id ASC`,

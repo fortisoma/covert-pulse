@@ -37,6 +37,12 @@ const pendingQueries = [];
 const idlePoolErrors = [];
 const checkedOutClientErrors = [];
 app.on("error", error => idlePoolErrors.push(error));
+// Attach a listener to every physical client as soon as node-postgres creates it.
+// A backend can be terminated while its client is checked out or idle; observe
+// both cases without relying solely on Pool's idle-client forwarding path.
+app.on("connect", client => {
+  client.on("error", error => checkedOutClientErrors.push(error));
+});
 
 async function cleanup() {
   for (const client of clients) {
@@ -74,11 +80,6 @@ try {
   // is returned idle to the pool. Revocation must abort active work and make
   // the pool discard the dead idle socket rather than handing it out again.
   const activeClient = await app.connect();
-  // A checked-out pg Client emits its own error event when the server
-  // terminates the backend. The pool only handles this automatically for
-  // idle clients, so observe the expected 57P01 instead of letting EventEmitter
-  // surface it as an uncaught exception.
-  activeClient.on("error", error => checkedOutClientErrors.push(error));
   clients.push(activeClient);
   await activeClient.query("BEGIN");
   await activeClient.query(

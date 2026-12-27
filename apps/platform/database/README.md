@@ -1,6 +1,6 @@
 # Platform database
 
-The PostgreSQL migrations are applied in numeric order: `001_initial_tenant_schema.sql`, `002_follow_up_tasks_and_activity.sql`, then `003_trusted_identity_lookup.sql`, followed by `004_quotes.sql`.
+The PostgreSQL migrations are applied in numeric order: `001_initial_tenant_schema.sql`, `002_follow_up_tasks_and_activity.sql`, then `003_trusted_identity_lookup.sql`, followed by `004_quotes.sql` and `005_invoices_and_payment_ledger.sql`.
 
 ## Runtime contract
 
@@ -16,10 +16,10 @@ The PostgreSQL migrations are applied in numeric order: `001_initial_tenant_sche
 
 ## Schema
 
-The first migration creates tenants, identity-provider subject mappings, memberships, enquiries and append-only audit events. Migration 003 scopes external identity uniqueness to `(auth_issuer, auth_subject)` and adds the restricted pre-authentication membership lookup function. Migration 004 adds tenant-scoped quotations with GBP integer-pence amounts, versioned lifecycle state, expiry/decision timestamps and forced row-level security.
+The first migration creates tenants, identity-provider subject mappings, memberships, enquiries and append-only audit events. Migration 003 scopes external identity uniqueness to `(auth_issuer, auth_subject)` and adds the restricted pre-authentication membership lookup function. Migration 004 adds tenant-scoped quotations with GBP integer-pence amounts, versioned lifecycle state, expiry/decision timestamps and forced row-level security. Migration 005 adds tenant-scoped invoices and an immutable payment ledger. Invoice value and received cash are separate records; payment entries are GBP integer pence and are either receipts or refunds linked to their original receipt. Refund limits and invoice balance/status transitions must be enforced transactionally by the application service before payment-ledger support is exposed.
 
-Row-level security is enabled and forced for tenant metadata, identity mappings, tenant memberships, enquiries audit events and quotations. Missing tenant context returns no rows and denies writes. Cross-tenant writes are rejected by policy.
+Row-level security is enabled and forced for tenant metadata, identity mappings, tenant memberships, enquiries, audit events, quotations, invoices and invoice payment entries. Payment entries reject UPDATE and DELETE; corrections must be represented by additional ledger entries. Missing tenant context returns no rows and denies writes. Cross-tenant writes are rejected by policy.
 
 ## Verification
 
-`tests/tenant-isolation.sql` is an executable integration test intended for a disposable PostgreSQL database. It verifies read isolation, cross-tenant write rejection, append-only audit behaviour and the restricted identity lookup function, including revoked and cross-tenant membership rejection. Never run it against a database containing customer data.
+`tests/tenant-isolation.sql` is an executable integration test intended for a disposable PostgreSQL database. It verifies read isolation, cross-tenant write rejection, append-only audit and payment-ledger behaviour, invoice/payment tenant isolation, and the restricted identity lookup function, including revoked and cross-tenant membership rejection. Never run it against a database containing customer data.

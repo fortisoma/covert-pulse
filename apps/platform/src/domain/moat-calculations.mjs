@@ -12,6 +12,46 @@ function finiteNonNegative(value, field) {
   }
   return value;
 }
+function validateEmptyPopulationPolicy(policy, definition) {
+  if (!policy || typeof policy !== "object" || Array.isArray(policy)) {
+    fail("METRIC_EMPTY_POPULATION_POLICY_REQUIRED", "An explicit empty-population policy is required when no eligible records exist.");
+  }
+  if (policy.metricId !== definition.metricId || policy.calculationVersion !== definition.calculationVersion) {
+    fail("METRIC_EMPTY_POPULATION_POLICY_SCOPE_MISMATCH", "The empty-population policy must match the metric and calculation version.");
+  }
+  if (typeof policy.version !== "string" || !policy.version.trim() || policy.version.length > 80) {
+    fail("METRIC_EMPTY_POPULATION_POLICY_INVALID", "A versioned empty-population policy is required.");
+  }
+  if (!["zero", "undefined", "block"].includes(policy.action)) {
+    fail("METRIC_EMPTY_POPULATION_POLICY_INVALID", "The empty-population action must be zero, undefined or block.");
+  }
+  return policy;
+}
+
+function emptyPopulationResult({ definition, operation, populationPolicy, excludedRecordCount }) {
+  const policy = validateEmptyPopulationPolicy(populationPolicy, definition);
+  if (policy.action === "block") {
+    fail("METRIC_POPULATION_EMPTY", "The governed empty-population policy blocks this measurement.");
+  }
+  if (policy.action === "zero" && !["count", "sum"].includes(operation)) {
+    fail("METRIC_EMPTY_POPULATION_ZERO_UNSUPPORTED", "Zero is only mathematically defined here for count and sum operations.");
+  }
+  const value = policy.action === "zero" ? 0 : null;
+  return Object.freeze({
+    metricId: definition.metricId,
+    calculationVersion: definition.calculationVersion,
+    operation,
+    unit: definition.unit,
+    numeratorValue: value,
+    denominatorValue: operation === "count" ? null : 0,
+    value,
+    resultState: policy.action === "zero" ? "defined" : "undefined",
+    emptyPopulationPolicyVersion: policy.version,
+    includedRecordCount: 0,
+    excludedRecordCount,
+    sourceRecordIds: Object.freeze([])
+  });
+}
 function add(total, value, field) {
   const result = total + value;
   if (!Number.isFinite(result)) fail("METRIC_RESULT_OVERFLOW", field + " exceeded the supported numeric range.");
@@ -23,7 +63,7 @@ function add(total, value, field) {
  * The caller must enforce tenant scope, source permissions, period selection,
  * exclusions and evidence verification before supplying facts.
  */
-export function calculateMetric({ definition: rawDefinition, calculation, facts }) {
+export function calculateMetric({ definition: rawDefinition, calculation, facts, emptyPopulationPolicy }) {
   const definition = validateMetricDefinition(rawDefinition);
   if (!calculation || typeof calculation !== "object" || Array.isArray(calculation)) {
     fail("METRIC_CALCULATION_REQUIRED", "A versioned calculation specification is required.");
@@ -33,14 +73,18 @@ export function calculateMetric({ definition: rawDefinition, calculation, facts 
   if (calculation.version !== definition.calculationVersion) {
     fail("METRIC_CALCULATION_VERSION_MISMATCH", "The calculation version must exactly match the approved metric definition.");
   }
-  if (!Array.isArray(facts) || facts.length < 1 || facts.length > MAX_FACTS) {
-    fail("METRIC_FACTS_INVALID", "Calculation facts must contain 1 to " + MAX_FACTS + " records.");
+  if (!Array.isArray(facts) || facts.length > MAX_FACTS) {
+    fail("METRIC_FACTS_INVALID", "Calculation facts must contain at most " + MAX_FACTS + " records.");
   }
   if (operation === "count" && definition.unit !== "count") fail("METRIC_OPERATION_UNIT_MISMATCH", "Count calculations require the count unit.");
   if (operation === "percentage" && definition.unit !== "percentage") fail("METRIC_OPERATION_UNIT_MISMATCH", "Percentage calculations require the percentage unit.");
   if (operation === "ratio" && definition.unit !== "ratio") fail("METRIC_OPERATION_UNIT_MISMATCH", "Ratio calculations require the ratio unit.");
   if (["sum", "average", "minimum", "maximum"].includes(operation) && ["boolean", "percentage", "ratio"].includes(definition.unit)) {
     fail("METRIC_OPERATION_UNIT_MISMATCH", "This calculation operation is not compatible with the metric unit.");
+  }
+
+  if (facts.length === 0) {
+    return emptyPopulationResult({ definition, operation, populationPolicy: emptyPopulationPolicy, excludedRecordCount: 0 });
   }
 
   const normalised = facts.map((fact, index) => {
@@ -56,7 +100,9 @@ export function calculateMetric({ definition: rawDefinition, calculation, facts 
   }
 
   const included = normalised.filter(f => f.eligible);
-  if (included.length === 0) fail("METRIC_POPULATION_EMPTY", "No eligible records are available for this measurement.");
+  if (included.length === 0) {
+    return emptyPopulationResult({ definition, operation, populationPolicy: emptyPopulationPolicy, excludedRecordCount: normalised.length });
+  }
   let numeratorValue = null;
   let denominatorValue = null;
   let value;
@@ -113,6 +159,7 @@ export function calculateMetric({ definition: rawDefinition, calculation, facts 
     numeratorValue,
     denominatorValue,
     value,
+    resultState: "defined",
     includedRecordCount: included.length,
     excludedRecordCount: normalised.length - included.length,
     sourceRecordIds: Object.freeze(included.map(f => f.recordId))

@@ -17,6 +17,7 @@ GRANT SELECT, INSERT, UPDATE ON enquiries TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE ON follow_up_tasks TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON enquiry_activities TO covert_pulse_test_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO covert_pulse_test_runtime;
+GRANT SELECT, INSERT, UPDATE ON quotes TO covert_pulse_test_runtime;
 
 INSERT INTO tenants (id, name) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Tenant A'),
@@ -39,6 +40,14 @@ INSERT INTO enquiries (id, tenant_id, contact_name, email, created_by) VALUES
   ('aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'A Contact', 'a-contact@example.test', '11111111-1111-4111-8111-111111111111'),
   ('bbbbbbbb-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'B Contact', 'b-contact@example.test', '22222222-2222-4222-8222-222222222222');
  
+INSERT INTO quotes
+  (id,tenant_id,enquiry_id,reference,description,amount_minor,created_by)
+VALUES
+  ('aaaaaaaa-0000-4000-8000-000000000010','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+   'aaaaaaaa-0000-4000-8000-000000000001','A-Q-001','Office cleaning',12500,'11111111-1111-4111-8111-111111111111'),
+  ('bbbbbbbb-0000-4000-8000-000000000010','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+   'bbbbbbbb-0000-4000-8000-000000000001','B-Q-001','Office cleaning',25000,'22222222-2222-4222-8222-222222222222');
+
 INSERT INTO follow_up_tasks
   (id, tenant_id, enquiry_id, title, assigned_to_user_id, due_at, created_by)
 VALUES
@@ -149,6 +158,9 @@ BEGIN
 
   IF (SELECT count(*) FROM follow_up_tasks) <> 1 THEN
     RAISE EXCEPTION 'tenant A expected 1 follow-up task';
+  END IF;
+  IF (SELECT count(*) FROM quotes) <> 1 THEN
+    RAISE EXCEPTION 'tenant A expected 1 quotation';
   END IF;
   IF (SELECT count(*) FROM enquiry_activities) <> 1 THEN
     RAISE EXCEPTION 'tenant A expected 1 enquiry activity';
@@ -289,6 +301,9 @@ BEGIN
   IF EXISTS (SELECT 1 FROM enquiry_activities) THEN
     RAISE EXCEPTION 'mismatched tenant/user context exposed enquiry activities';
   END IF;
+  IF EXISTS (SELECT 1 FROM quotes) THEN
+    RAISE EXCEPTION 'mismatched tenant/user context exposed quotations';
+  END IF;
 END
 $$;
 ROLLBACK;
@@ -319,6 +334,9 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM enquiry_activities) THEN
     RAISE EXCEPTION 'enquiry activities visible without tenant context';
+  END IF;
+  IF EXISTS (SELECT 1 FROM quotes) THEN
+    RAISE EXCEPTION 'quotations visible without tenant context';
   END IF;
 END
 $$;
@@ -352,6 +370,9 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM enquiry_activities) THEN
     RAISE EXCEPTION 'revoked member can still read enquiry activities';
+  END IF;
+  IF EXISTS (SELECT 1 FROM quotes) THEN
+    RAISE EXCEPTION 'revoked member can still read quotations';
   END IF;
 END
 $$;

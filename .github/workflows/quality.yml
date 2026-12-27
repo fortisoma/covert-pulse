@@ -179,6 +179,14 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
             -f apps/platform/database/tests/mandatory-database-api-boundary-prototype.sql
+      - name: Prototype authenticated login identity inside mandatory database API (B9; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/authenticated-login-api-b9-prototype.sh
       - name: Prototype RLS-enforced authority fence (disposable roles; not a production design)
         env:
           PGPASSWORD: postgres

@@ -53,7 +53,7 @@ function textList(value, field, { min = 0, max = 20, itemMax = 240 } = {}) {
   return Object.freeze(items);
 }
 
-function evidenceList(value, field = "evidence") {
+export function validateEvidenceReferences(value, field = "evidence") {
   if (!Array.isArray(value) || value.length > 100) {
     throw new DomainError("VALIDATION_ERROR", field + " must be an array of at most 100 references.");
   }
@@ -86,7 +86,7 @@ function replicationTests(value) {
     }
     const assessment = requiredText(entry.assessment, "replicationTests." + test + ".assessment", 1000);
     const uncertainty = entry.uncertainty == null ? null : requiredText(entry.uncertainty, "replicationTests." + test + ".uncertainty", 1000);
-    const evidence = evidenceList(entry.evidence ?? [], "replicationTests." + test + ".evidence");
+    const evidence = validateEvidenceReferences(entry.evidence ?? [], "replicationTests." + test + ".evidence");
     result[test] = Object.freeze({ assessment, uncertainty, evidence });
   }
   return Object.freeze(result);
@@ -120,7 +120,7 @@ export function validateMoatAssessment(input) {
   if (!MOAT_LIFECYCLE_STAGES.includes(input.lifecycleStage)) {
     throw new DomainError("INVALID_LIFECYCLE_STAGE", "lifecycleStage is not recognised.");
   }
-  const evidence = evidenceList(input.evidence ?? []);
+  const evidence = validateEvidenceReferences(input.evidence ?? []);
   if (maturityLevel >= 3 && evidence.length === 0) {
     throw new DomainError("MATURITY_EVIDENCE_REQUIRED", "Prototype maturity and above require evidence references.");
   }
@@ -168,7 +168,7 @@ export function validateMaturityPromotion(input) {
   if (proposedLevel !== currentLevel + 1) {
     throw new DomainError("MATURITY_STEP_REQUIRED", "Maturity must advance one level at a time.");
   }
-  const evidence = evidenceList(input.evidence ?? []);
+  const evidence = validateEvidenceReferences(input.evidence ?? []);
   if (proposedLevel >= 3 && evidence.length === 0) {
     throw new DomainError("MATURITY_EVIDENCE_REQUIRED", "This maturity level requires evidence references.");
   }

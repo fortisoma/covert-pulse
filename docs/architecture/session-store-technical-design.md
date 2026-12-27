@@ -225,6 +225,15 @@ Proposed separation:
 
 The existing business-data runtime role guard is not proof of the future session-store privilege model. Add independent catalog-level privilege assertions and negative integration tests for the new roles. Review SECURITY DEFINER functions, search_path pinning, object ownership, extension privileges, default privileges and backup access.
 
+### 6.1 Authoritative identity and membership reads
+
+The membership directory is part of the request's authorization boundary. A membership removal or role downgrade must be effective on the next protected request, so the read must observe committed authoritative state. Do not route this lookup to an asynchronous replica, stale cache or eventually consistent projection unless a separately reviewed consistency/fencing protocol proves that it cannot return a revoked membership as active.
+
+The adapter must document its read linearization point, read-after-write behaviour, failover routing, stale-connection rejection, outage behaviour and the evidence that the responding database is the authoritative writer. A generic pool query or a successful `pg_is_in_recovery() = false` check alone does not prove unique-leader safety, fencing or linearizable failover. The existing primary-read helper is a limited same-connection primary check; it is not a substitute for provider/topology evidence and must not be represented as complete HA authority.
+
+If authoritative membership state cannot be established, deny the request with a controlled service-unavailable outcome rather than falling back to stale data. Tests must show that a committed membership removal and role downgrade are denied on the next request across connection reuse, failover, replica lag, stale routing and authority outage. These are future provider-backed acceptance tests; no production topology or membership-read route is selected here.
+
+
 ## 7. Backup, restore and disaster recovery
 
 A restored session database can reintroduce sessions that were revoked after the backup. This is a security risk, not merely a data-consistency issue.

@@ -70,3 +70,15 @@ test("rejects empty, oversized and non-byte source exports", () => {
   assert.throws(() => parseGovernedSourceExport({ contract, bytes: "not bytes", integrity: { algorithm: "sha256", digest: "a".repeat(64) } }), { code: "SOURCE_EXPORT_BYTES_INVALID" });
   assert.throws(() => parseGovernedSourceExport({ contract, bytes: Buffer.alloc(20 * 1024 * 1024 + 1), integrity: { algorithm: "sha256", digest: "a".repeat(64) } }), { code: "SOURCE_EXPORT_BYTES_INVALID" });
 });
+
+test("rejects ambiguous empty deletion and merge markers instead of coercing them to null", () => {
+  for (const changed of [
+    { deletedAt: "" },
+    { mergedInto: "" }
+  ]) {
+    const malformed = exportBytes([{ ...records[0], ...changed }]);
+    assert.throws(() => parseGovernedSourceExport({ contract, bytes: malformed, integrity: integrity(malformed) }), {
+      code: "SOURCE_EXPORT_NORMALIZATION_INVALID"
+    });
+  }
+});

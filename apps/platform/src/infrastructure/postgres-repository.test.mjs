@@ -87,12 +87,12 @@ test("rolls back and releases the connection when work fails", async () => {
   assert.equal(fake.released, true);
 });
 
-test("rejects malformed principal identifiers before opening a connection", async () => {
+test("rejects malformed caller-supplied principal identifiers before opening a connection", async () => {
   const fake = fakePool();
   const repository = createPostgresRepository({ pool: fake.pool });
   await assert.rejects(
     repository.withTenantTransaction({ ...principal, tenantId: "tenant-from-browser" }, async () => {}),
-    /valid UUID/
+    error => error.code === "UNVERIFIED_TENANT_PRINCIPAL" && error.status === 401
   );
   assert.equal(fake.calls.length, 0);
   assert.equal(fake.released, false);

@@ -32,6 +32,6 @@ The module performs strict structural, scope, timestamp and freshness validation
 
 A SHA-256 proof digest is an identifier, not proof of authenticity. The validator MUST only be called after a provider-specific adapter independently authenticates both the topology authority proof and witness checkpoint, validates their signatures/consistency semantics, and binds them to the database identity observed on the same connection. A caller or browser must never be able to construct accepted evidence and have it treated as authenticated merely because this schema validator accepts it.
 
-No current code is authorised to use this envelope to set `primaryReadAuthoritative: true`. The existing PostgreSQL primary-read helper remains a limited connected-server check. Provider selection, authenticated adapter, independent witness, replay-resistant nonce/epoch state, HA fencing tests, receipt lookup and lifecycle resolver integration remain blocked.
+No current code is authorised to use this envelope to set `an authoritative-absence capability`. The existing PostgreSQL primary-read helper remains a limited connected-server check. Provider selection, authenticated adapter, independent witness, replay-resistant nonce/epoch state, HA fencing tests, receipt lookup and lifecycle resolver integration remain blocked.
 
 **Status:** schema validator and synthetic tests implemented; provider semantics unverified; no production authority, database, migration or customer-data path configured.

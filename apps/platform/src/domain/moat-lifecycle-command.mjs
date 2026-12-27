@@ -61,7 +61,7 @@ function canonicalValue(value, depth = 0) {
     }
     return output;
   }
-  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) {
+  if (!value || typeof value !== "object" || (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads must contain only JSON-compatible values.");
   }
   const ownKeys = Reflect.ownKeys(value);

@@ -85,6 +85,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
   const postSnapshotChanges = [];
   const unresolvedRecords = [];
   const blockingIssues = [];
+  const effectiveKnownMergeEdges = new Map();
   for (const [index, record] of records.entries()) {
     if (!record || typeof record !== "object" || Array.isArray(record)) {
       fail("HISTORICAL_POPULATION_RECORD_INVALID", "Every source record must be an object.");
@@ -130,6 +131,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
       const mergeEffectiveAt = instant(record.mergeEffectiveAt, prefix + "mergeEffectiveAt");
       const mergeObservedAt = instant(record.mergeObservedAt, prefix + "mergeObservedAt");
       if (mergeObservedAt <= asOf && mergeEffectiveAt <= asOf) {
+        effectiveKnownMergeEdges.set(recordId, mergedInto);
         blockingIssues.push({
           recordId, code: "MERGE_GRAIN_POLICY_REQUIRED",
           message: "A merge effective and known by the snapshot cutoff requires an explicit metric unit-of-analysis decision."
@@ -147,6 +149,28 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
     }
     includedRecordIds.push(recordId);
     if (lifecycle) postSnapshotChanges.push(lifecycle);
+  }
+  const visitedMergeNodes = new Set();
+  for (const startId of effectiveKnownMergeEdges.keys()) {
+    const path = [];
+    const positionById = new Map();
+    let currentId = startId;
+    while (effectiveKnownMergeEdges.has(currentId) && !visitedMergeNodes.has(currentId)) {
+      if (positionById.has(currentId)) {
+        const cycleIds = path.slice(positionById.get(currentId));
+        for (const cycleId of cycleIds) {
+          blockingIssues.push({
+            recordId: cycleId, code: "MERGE_LINEAGE_CYCLE",
+            message: "The source merge lineage contains a cycle at the snapshot cutoff."
+          });
+        }
+        break;
+      }
+      positionById.set(currentId, path.length);
+      path.push(currentId);
+      currentId = effectiveKnownMergeEdges.get(currentId);
+    }
+    for (const pathId of path) visitedMergeNodes.add(pathId);
   }
   includedRecordIds.sort();
   excludedRecords.sort((a, b) => a.recordId.localeCompare(b.recordId));

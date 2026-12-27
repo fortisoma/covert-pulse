@@ -63,8 +63,7 @@ SQL
 
 # The controller retains its session-level barrier lock in the same
 # connection that observes readiness, commits suspension and releases it.
-# Use a persistent
-# psql session driven by a here-document to observe the two-connection barrier,
+# Its persistent psql session observes the two-connection barrier,
 # commit suspension, then release the application-shaped transaction.
 CONTROLLER_SQL="$(mktemp)"
 cat > "$CONTROLLER_SQL" <<SQL
@@ -103,7 +102,7 @@ SELECT pg_advisory_unlock($LOCK_NAMESPACE, 2);
 SQL
 
 # Start the protected transaction first. It will pause on advisory key 2.
-"${PSQL[@]}" -q -f "$A_SQL" >"$LOG_FILE" 2>&1 &
+"${PSQL[@]}" -f "$A_SQL" >"$LOG_FILE" 2>&1 &
 A_PID=$!
 
 # Run the controller in its own connection; it waits on observed lock state,

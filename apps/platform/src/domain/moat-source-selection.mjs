@@ -166,6 +166,9 @@ export function validateSourceSelectionConformance({ contract, fixtures } = {}) 
     fail("SOURCE_SELECTION_FIXTURES_REQUIRED", "At least one source-selection conformance fixture is required.");
   }
   const results = fixtures.map((fixture, index) => {
+    if (requiredText(fixture?.sourceSystem, "fixtures[" + index + "].sourceSystem") !== contract.sourceSystem) {
+      fail("SOURCE_SELECTION_CONFORMANCE_SCOPE_MISMATCH", "A conformance fixture belongs to a different source system.", 403);
+    }
     const expected = evaluateSourceSelection({
       contract, records: fixture?.sourceRecords,
       periodStart: fixture?.periodStart, periodEnd: fixture?.periodEnd

@@ -95,11 +95,19 @@ export function createTenantPrincipalResolver({ sessionVerifier, membershipDirec
         throw authenticationError("The session is invalid or has expired.");
       }
 
-      const membership = await membershipDirectory.resolveActiveMembership({
-        issuer: issuer.trim(),
-        subject: subject.trim(),
-        tenantId
-      });
+      let membership;
+      try {
+        membership = await membershipDirectory.resolveActiveMembership({
+          issuer: issuer.trim(),
+          subject: subject.trim(),
+          tenantId
+        });
+      } catch {
+        throw authenticationError(
+          "The authentication service is temporarily unavailable.",
+          "SESSION_SERVICE_UNAVAILABLE"
+        );
+      }
       if (!membership) {
         throw authenticationError("An active membership is required for this workspace.", "FORBIDDEN");
       }

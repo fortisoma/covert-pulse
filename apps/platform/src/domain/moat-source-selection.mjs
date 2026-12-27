@@ -13,10 +13,32 @@ function requiredText(value, field, max = 200) {
 }
 
 function timestamp(value, field) {
-  if (typeof value !== "string" || !/[zZ]|[+-][0-9]{2}:[0-9]{2}$/.test(value) || !Number.isFinite(Date.parse(value))) {
-    fail("SOURCE_SELECTION_INPUT_INVALID", field + " must be an ISO date-time with an explicit timezone.");
+  const match = typeof value === "string"
+    ? value.match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$/i)
+    : null;
+  if (!match) {
+    fail("SOURCE_SELECTION_INPUT_INVALID", field + " must be an ISO 8601 date-time with an explicit timezone.");
   }
-  return Date.parse(value);
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText, offset] = match;
+  const year = Number(yearText), month = Number(monthText), day = Number(dayText);
+  const hour = Number(hourText), minute = Number(minuteText), second = Number(secondText);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 ||
+      calendar.getUTCDate() !== day || hour > 23 || minute > 59 || second > 59) {
+    fail("SOURCE_SELECTION_INPUT_INVALID", field + " contains an invalid calendar date or clock time.");
+  }
+  if (offset.toUpperCase() !== "Z") {
+    const offsetHours = Number(offset.slice(1, 3));
+    const offsetMinutes = Number(offset.slice(4, 6));
+    if (offsetHours > 23 || offsetMinutes > 59) {
+      fail("SOURCE_SELECTION_INPUT_INVALID", field + " contains an invalid UTC offset.");
+    }
+  }
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) {
+    fail("SOURCE_SELECTION_INPUT_INVALID", field + " is not a valid date-time.");
+  }
+  return parsed;
 }
 
 function assertTimezoneOffset(value, field, timeZone) {

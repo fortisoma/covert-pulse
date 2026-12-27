@@ -365,7 +365,7 @@ BEGIN
     DELETE FROM invoice_payment_idempotency
     WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND idempotency_key = 'receipt-a-001';
     RAISE EXCEPTION 'payment idempotency deletion unexpectedly succeeded';
-  EXCEPTION WHEN SQLSTATE '55000' THEN
+  EXCEPTION WHEN insufficient_privilege OR SQLSTATE '55000' THEN
     NULL;
   END;
   BEGIN

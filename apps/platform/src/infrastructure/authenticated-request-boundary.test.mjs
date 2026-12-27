@@ -206,7 +206,8 @@ test("accepts only a non-superuser, NOBYPASSRLS runtime role with narrow grants"
     assert.match(sql, /current_user/);
     assert.deepEqual(values[0], [
       "app_users", "tenant_memberships", "tenants", "enquiries",
-      "follow_up_tasks", "enquiry_activities", "audit_events", "quotes", "invoices", "invoice_payments"
+      "follow_up_tasks", "enquiry_activities", "audit_events", "quotes", "invoices", "invoice_payments",
+      "invoice_payment_idempotency"
     ]);
     return { rows: [safeRole] };
   } };

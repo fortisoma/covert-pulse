@@ -152,19 +152,18 @@ test("deep-freezes nested canonical payloads against post-digest mutation", () =
 
 test("canonicalises normalised object keys and safely preserves __proto__ as data", () => {
   const first = createMetricLifecycleCommandEnvelope({
-    ...base(), payload: { "\\u00e9": "accent", z: 1 }
+    ...base(), payload: { "\u00e9": "accent", z: 1 }
   });
   const second = createMetricLifecycleCommandEnvelope({
-    ...base(), payload: { z: 1, "e\\u0301": "accent" }
+    ...base(), payload: { z: 1, "e\u0301": "accent" }
   });
   assert.equal(first.requestDigest, second.requestDigest);
   const special = createMetricLifecycleCommandEnvelope({
     ...base(), payload: JSON.parse('{"__proto__":{"safe":true},"constructor":"data"}')
   });
   assert.equal(Object.hasOwn(special.canonicalPayload, "__proto__"), true);
-  assert.deepEqual(JSON.parse(JSON.stringify(special.canonicalPayload)), {
-    "__proto__": { safe: true }, constructor: "data"
-  });
+  assert.deepEqual(JSON.parse(JSON.stringify(special.canonicalPayload)),
+    JSON.parse('{"__proto__":{"safe":true},"constructor":"data"}'));
 });
 
 test("rejects sparse arrays and invalid receipt timestamps", () => {

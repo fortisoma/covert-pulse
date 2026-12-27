@@ -142,6 +142,15 @@ test("lifecycle advances exactly one stage and never changes maturity", async ()
   assert.equal(events.at(-1).metadata.maturityLevelUnchanged, 0);
 });
 
+test("lifecycle rejects unvalidated evidence references", async () => {
+  const { service } = fixture();
+  const created = await service.create(ownerA, draft());
+  await assert.rejects(service.advanceLifecycle(ownerA, {
+    assessmentId: created.id, expectedVersion: 1, rationale: "Advance.",
+    evidence: [{ ref: "evidence://bad", evidenceType: "pilot", capturedAt: "last week" }]
+  }), { code: "VALIDATION_ERROR" });
+});
+
 test("lifecycle rejects stale versions", async () => {
   const { service } = fixture();
   const created = await service.create(ownerA, draft());
@@ -186,6 +195,7 @@ test("records explicit no-opportunity rationale without pretending a moat exists
   });
   assert.equal(record.disposition, "no_credible_moat_opportunity");
   assert.equal(record.reviewedBy, ownerA.userId);
+  assert.equal(record.reviewAt, "2027-01-15T12:00:00.000Z");
   assert.equal(events[0].eventType, "moat.no_opportunity_recorded");
 });
 

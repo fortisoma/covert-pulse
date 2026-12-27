@@ -121,6 +121,13 @@ test("rejects tampering with signed snapshot, scope, digest, record ledger or pa
   }
 });
 
+test("rejects a validly signed export whose declared metric scope differs from the request", async () => {
+  const trustedPrincipal = await principal();
+  await assert.rejects(() => verifier().verifyCoverage({
+    principal: trustedPrincipal, manifest: signedManifest({ metricId: "different-metric" }), facts, scope
+  }), { code: "SOURCE_ATTESTATION_SCOPE_MISMATCH" });
+});
+
 test("rejects untrusted, revoked or out-of-scope signing keys", async () => {
   const trustedPrincipal = await principal();
   const manifest = signedManifest();

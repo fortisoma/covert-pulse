@@ -106,7 +106,7 @@ export function validateSourcePageChain(options = {}) {
       typeof pagination.pageChainDigest !== "string" || !/^[a-f0-9]{64}$/i.test(pagination.pageChainDigest)) {
     fail("SOURCE_PAGE_CHAIN_INCOMPLETE", "The signed manifest must declare a complete page count and page-chain digest.", 409);
   }
-  const expectedSnapshotId = requiredText(snapshotId, "snapshotId", 300);
+  const expectedSnapshotId = requiredText(input.snapshotId, "snapshotId", 300);
   const expectedIds = parsedRecordIds.map((id, index) => requiredText(id, "parsedRecordIds[" + index + "]", 200));
   if (new Set(expectedIds).size !== expectedIds.length) {
     fail("SOURCE_PAGE_CHAIN_DUPLICATE_RECORD", "The parsed export contains duplicate record IDs.", 409);

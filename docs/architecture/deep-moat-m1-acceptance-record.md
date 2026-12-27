@@ -107,3 +107,8 @@ A pure-domain verifier now validates a single metric lifecycle proposal's ordere
 
 This is not durable append-only storage, authenticated actor authority, concurrency protection, tamper-proof persistence or policy activation. No database schema, RLS, transactional writer, trusted reviewer/revoker capability or restore protection is implemented. The historical evaluator does not consume these histories or approved policies; effective-and-known deletion and merge events remain blockers. M1 remains **NOT ACCEPTED AS COMPLETE**.
 
+## 11. Durable lifecycle governance persistence design
+
+A provider-neutral persistence design proposal now exists at [Metric Lifecycle Governance Ledger Persistence Design](./moat-lifecycle-governance-ledger-persistence-design.md). It defines the logical proposal/event/command-receipt model, tenant-scoped database authority, append-only write boundary, transactional sequence allocation, idempotent command recovery, independent authority checks, hash-chain witness checkpoints, restore epochs and privacy-aware retention.
+
+This is not an implemented database schema or persistence adapter. There are no lifecycle ledger migrations, RLS policies, transactional writers, trusted reviewer/revoker capabilities, independent witness integration or restore controls. The design remains proposed pending explicit session-security, privacy, database-threat and implementation approvals. M1 remains **NOT ACCEPTED AS COMPLETE**; M2 remains blocked.

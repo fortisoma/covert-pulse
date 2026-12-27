@@ -77,6 +77,21 @@ Whether activity is recorded on every request or under a bounded write-throttlin
 
 If provider revocation relies on back-channel events, define delivery authentication, replay protection, retry and reconciliation. Do not claim immediate provider-side revocation if the provider only offers delayed events or bounded-lifetime credentials.
 
+
+### 5.2 Authentication linearization and in-flight revocation
+
+A successful session-verification operation must have a defined linearization point: the durable commit of the atomic operation that confirms the presented generation is current, active, unexpired and acceptable under the current security epoch, and records any required qualifying activity. Verification must not return an identity before that operation commits.
+
+Session revocation and verification must serialize against the same authoritative family/generation state. If revocation commits first, verification fails. If verification commits first, that request was authenticated at the verification linearization point. A later revocation prevents subsequent verification but cannot, by itself, guarantee cancellation of application work that has already passed the request boundary.
+
+This is an explicit limit, not permission to ignore revocation:
+- Protected business operations must still recheck current tenant membership and role inside their business transaction.
+- High-impact operations that require step-up must validate and consume a grant bound to the exact current session family and generation at the protected-operation boundary. If revocation or generation change wins before grant consumption, the operation must not proceed.
+- If session-state and business mutation cannot be checked atomically within one approved transaction boundary, use the reviewed durable action-intent/idempotency protocol. Do not claim immediate cancellation or atomic revocation across independent stores.
+- A request that has already crossed its authentication linearization point may complete only under the application's explicit in-flight request policy. Long-running, queued or deferred work must revalidate the relevant authority when execution begins, rather than inheriting a stale request principal indefinitely.
+
+Acceptance evidence must include both race orderings: revocation commits before verification (verification denied), and verification commits before revocation (the request is identified as already in flight, while every subsequent verification is denied). Also prove that a step-up-protected operation cannot consume a grant after the bound session generation has been revoked or superseded.
+
 ## 6. Renewal and rotation
 
 Renewal must not extend the absolute session lifetime. It should occur only under an approved policy, such as when idle expiry approaches and the user remains eligible.

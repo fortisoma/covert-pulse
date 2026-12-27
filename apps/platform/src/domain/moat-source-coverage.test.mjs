@@ -13,7 +13,7 @@ const facts = [
 ];
 const manifest = {
   ...scope, snapshotId: "export-2026-12-27", selectionVersion: "selection-1.0.0",
-  extractedAt: "2026-12-27T08:30:00Z", expectedRecordCount: 2,
+  extractedAt: "2026-12-27T08:30:00Z", expectedRecordCount: 2, evidenceRef: "evidence://crm/export",
   includedRecordIds: ["record-1"], excludedRecords: [{ recordId: "record-2", reason: "Test record." }],
   pagination: { complete: true, pageCount: 3, terminalCursor: "cursor-final" },
   integrity: { algorithm: "sha256", digest: "a".repeat(64) }

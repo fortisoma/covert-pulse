@@ -159,6 +159,38 @@ test("destroys a connection when rollback acknowledgement fails but preserves th
   assert.ok(fake.releaseError, "connection with uncertain transaction state must be discarded");
 });
 
+test("does not treat a client error with a SQLSTATE-shaped code as a definitive server response", async () => {
+  const calls = [];
+  let releaseError = null;
+  const client = {
+    async query(sql) {
+      calls.push(sql.trim());
+      if (sql.trim() === "COMMIT") {
+        const error = new Error("client-side failure");
+        error.code = "ABCDE";
+        throw error;
+      }
+      if (sql.startsWith("SELECT role FROM tenant_memberships")) {
+        return { rows: [{ role: principal.role }] };
+      }
+      if (sql.startsWith("SELECT status FROM tenants")) {
+        return { rows: [{ status: "active" }] };
+      }
+      return { rows: [] };
+    },
+    release(error) { releaseError = error ?? null; }
+  };
+  const repository = createPostgresRepository({ pool: { async connect() { return client; } } });
+  await assert.rejects(
+    repository.withTenantTransaction(principal, async () => "work completed"),
+    error => error.code === "POSTGRES_COMMIT_OUTCOME_UNKNOWN" &&
+      error.cause?.message === "client-side failure"
+  );
+  assert.equal(calls.filter(sql => sql === "COMMIT").length, 1);
+  assert.equal(calls.filter(sql => sql === "ROLLBACK").length, 0);
+  assert.ok(releaseError, "ambiguous client failure must discard the connection");
+});
+
 test("preserves a definitive PostgreSQL SQLSTATE error from COMMIT as a rejected transaction", async () => {
   const calls = [];
   let released = false;
@@ -169,6 +201,7 @@ test("preserves a definitive PostgreSQL SQLSTATE error from COMMIT as a rejected
       if (sql.trim() === "COMMIT") {
         const error = new Error("deferred constraint rejected commit");
         error.code = "23514";
+        error.severity = "ERROR";
         throw error;
       }
       if (sql.startsWith("SELECT role FROM tenant_memberships")) {

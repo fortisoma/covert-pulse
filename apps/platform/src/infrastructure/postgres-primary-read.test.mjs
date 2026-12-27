@@ -156,6 +156,24 @@ test("discards a connection when rollback acknowledgement fails", async () => {
   assert.ok(fixture.state.releaseError);
 });
 
+test("does not expose transaction-control or multi-statement SQL through the read callback", async () => {
+  const fixture = fakePool();
+  const boundary = createPostgresPrimaryReadBoundary({
+    pool: fixture.pool,
+    expectedDatabase: "covert_pulse"
+  });
+  await assert.rejects(
+    boundary.withVerifiedPrimaryRead(reader => reader.query("COMMIT")),
+    /Only one parameterised SELECT or WITH query/
+  );
+  await assert.rejects(
+    boundary.withVerifiedPrimaryRead(reader => reader.query("SELECT 1; SELECT 2")),
+    /Only one parameterised SELECT or WITH query/
+  );
+  assert.equal(fixture.calls.filter(call => call.sql === "COMMIT").length, 1);
+  assert.equal(fixture.calls.filter(call => call.sql === "SELECT 1; SELECT 2").length, 0);
+});
+
 test("requires an expected database and trusted callback", async () => {
   const fixture = fakePool();
   assert.throws(

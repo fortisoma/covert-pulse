@@ -2,7 +2,7 @@
 
 **Status:** Open decision register; no decisions in this record are approved.
 **Scope:** Pre-implementation architecture and policy decisions for application sessions.
-**Related records:** [Lifecycle contract](./session-lifecycle-contract.md); [policy decision record](./session-security-policy-decision-record.md); [technical design](./session-store-technical-design.md); [review findings](./session-security-review-findings.md); [control design proposal](./session-security-control-design-proposal.md); [control-plane architecture evaluation](./session-security-control-plane-architecture-evaluation.md).
+**Related records:** [Lifecycle contract](./session-lifecycle-contract.md); [policy decision record](./session-security-policy-decision-record.md); [technical design](./session-store-technical-design.md); [review findings](./session-security-review-findings.md); [control design proposal](./session-security-control-design-proposal.md); [control-plane architecture evaluation](./session-security-control-plane-architecture-evaluation.md); [control-plane threat model](./session-security-control-plane-threat-model.md).
 **Identity provider/protocol:** Deliberately undecided.
 **Implementation authority:** None. This register does not authorise schema, migrations, code, provider integration, production provisioning or customer-data processing.
 
@@ -56,7 +56,7 @@ Required analysis:
 - Test multi-instance and multi-region behaviour, including restarts and instances returning after extended disconnection.
 - Evaluate whether key-status and restore-epoch administration can be separated even if they share an underlying provider.
 
-See [independent session security control-plane architecture evaluation](./session-security-control-plane-architecture-evaluation.md) for a structured comparison of four patterns, trust boundaries, verifier sequencing, consistency/cache requirements, failure modes and evidence gates. Its proposed baseline separates cryptographic key custody, authoritative security state and session persistence. SSEC-02 remains OPEN; no vendor or architecture is selected by this register.
+See [independent session security control-plane architecture evaluation](./session-security-control-plane-architecture-evaluation.md) for a structured comparison of four patterns, trust boundaries, verifier sequencing, consistency/cache requirements, failure modes and evidence gates. Its proposed baseline separates cryptographic key custody, authoritative security state and session persistence. See the [session-security control-plane threat model](./session-security-control-plane-threat-model.md) for compromise, rollback, split-brain, uncertain-commit, stale-instance and common-root scenarios with defensive controls and acceptance exercises. Its central anti-rollback question is whether a compromised key ID or pre-recovery session can ever become acceptable again after compromise of an administrator, authority or recovery path. SSEC-02 remains OPEN; no vendor or architecture is selected by this register.
 
 ## 4. Decision-specific questions and evidence
 
@@ -66,9 +66,9 @@ Questions: Which supported protocol meets the product's browser, logout, MFA, ac
 Evidence: provider capability matrix; threat model; protocol-specific validation plan; test tenant exercise; documented revocation limits. Do not select based only on convenience or an existing developer account.
 
 ### SSEC-03 / SSEC-04 — Key and restore controls
-Questions: Who can declare a key compromised or advance a recovery epoch? Can the service using a key alter its status? Can restoring any ordinary database backup roll back the authority? What consistency does each authentication decision rely on?
+Questions: Who can declare a key compromised or advance a recovery epoch? Can the service using a key alter its status? Can restoring any ordinary database backup roll back the authority? What consistency does each authentication decision rely on? What independent trust anchor protects the security-state authority from rollback of its own backup? Can any shared administrator, cloud root or recovery credential defeat the nominal separation?
 
-Evidence: permission model; state-transition tests; fail-closed outage tests; multi-instance invalidation test; controlled restore exercise; uncertain-commit recovery evidence; audited tabletop.
+Evidence: permission model; state-transition tests; fail-closed outage tests; multi-instance invalidation test; controlled restore exercise; uncertain-commit recovery evidence; audited tabletop; control-plane rollback exercise; evidence that stale or disconnected instances cannot authenticate.
 
 ### SSEC-05 — Administrative authority
 Questions: Which tenant-level actions are available to a tenant administrator? Who may revoke one session family, all sessions for one identity, or disable an identity globally? What approvals, step-up and break-glass controls apply?

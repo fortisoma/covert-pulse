@@ -75,8 +75,8 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
   if (end <= start || asOf < end) {
     fail("HISTORICAL_POPULATION_SNAPSHOT_INVALID", "The reporting period must be valid and the snapshot cutoff must not precede period end.");
   }
-  if (!Array.isArray(records) || records.length === 0) {
-    fail("HISTORICAL_POPULATION_RECORDS_REQUIRED", "A non-empty snapshot record set is required.");
+  if (!Array.isArray(records)) {
+    fail("HISTORICAL_POPULATION_RECORDS_REQUIRED", "Snapshot records must be supplied as an array.");
   }
 
   const seen = new Set();

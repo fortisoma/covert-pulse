@@ -59,6 +59,24 @@ test("calculates ratios from separately aggregated numerator and denominator", (
   assert.equal(result.denominatorValue, 10);
 });
 
+test("calculates counts and extrema from eligible records only", () => {
+  const count = calculateMetric({
+    definition: definition("count"),
+    calculation: { operation: "count", version: "1.0.0" },
+    facts: [{ recordId: "a", eligible: true }, { recordId: "b", eligible: false }, { recordId: "c", eligible: true }]
+  });
+  assert.equal(count.value, 2);
+  const facts = [
+    { recordId: "a", eligible: true, value: 9 },
+    { recordId: "b", eligible: true, value: 3 },
+    { recordId: "c", eligible: false, value: 1 }
+  ];
+  const minimum = calculateMetric({ definition: definition("score"), calculation: { operation: "minimum", version: "1.0.0" }, facts });
+  const maximum = calculateMetric({ definition: definition("score"), calculation: { operation: "maximum", version: "1.0.0" }, facts });
+  assert.equal(minimum.value, 3);
+  assert.equal(maximum.value, 9);
+});
+
 test("rejects duplicate inputs, empty populations and zero denominators", () => {
   assert.throws(() => calculateMetric({
     definition: definition(), calculation: { operation: "percentage", version: "1.0.0" },

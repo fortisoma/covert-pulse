@@ -13,9 +13,9 @@ import { DomainError } from "./enquiries.mjs";
 import {
   MOAT_LIFECYCLE_STAGES,
   validateMoatAssessment,
-  validateEvidenceReferences,
   validateMaturityPromotion
 } from "./moat-assessments.mjs";
+import { validateGovernedEvidenceReferences } from "./moat-measurements.mjs";
 
 const READ_ROLES = new Set(["tenant_owner", "administrator", "manager", "team_member", "read_only"]);
 const WRITE_ROLES = new Set(["tenant_owner", "administrator", "manager"]);
@@ -210,7 +210,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
       const id = requiredText(assessmentId, "assessmentId", 128);
       expectedVersion(version);
       const cleanRationale = requiredText(rationale, "rationale", 2000);
-      const cleanEvidence = validateEvidenceReferences(evidence, "lifecycleEvidence");
+      const cleanEvidence = validateGovernedEvidenceReferences(evidence, "lifecycleEvidence");
       return transaction(principal, async tx => {
         const current = await tx.getMoatAssessment(id);
         if (!current) throw new DomainError("NOT_FOUND", "Moat assessment not found.", 404);

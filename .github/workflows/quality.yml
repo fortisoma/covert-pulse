@@ -170,6 +170,14 @@ jobs:
           PGDATABASE: covert_pulse_test
         run: |
           node apps/platform/database/tests/isolated-identity-authority-bypass-negative-control.mjs
+      - name: Prototype RLS-enforced authority fence (disposable roles; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/isolated-identity-authority-fence-prototype.mjs
       - name: Reproduce tenant suspension ordering gap (diagnostic only; not a security pass)
         env:
           PGPASSWORD: postgres

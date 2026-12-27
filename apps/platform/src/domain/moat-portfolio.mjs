@@ -93,9 +93,9 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
     return value.toISOString();
   }
 
-  async function appendEvent(tx, principal, assessmentId, eventType, occurredAt, metadata, eventId = idFactory()) {
+  async function appendEvent(tx, principal, assessmentId, eventType, occurredAt, metadata) {
     const event = validateMoatEvent({
-      id: eventId,
+      id: idFactory(),
       tenantId: principal.tenantId,
       assessmentId,
       actorUserId: principal.userId,
@@ -312,7 +312,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           reviewerUserId: principal.userId,
           rationale: reviewed.rationale,
           evidence: reviewed.evidence
-        }, stableDecisionId);
+        });
         return snapshot({ proposal: resolved, assessment: updatedAssessment });
       });
     },

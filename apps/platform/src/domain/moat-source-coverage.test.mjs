@@ -125,3 +125,10 @@ test("rejects records that are not linked to the governed source export", () => 
     verification: verification(), evidenceReferences, expectedScope: scope
   }), { code: "METRIC_COVERAGE_RECORD_EVIDENCE_MISMATCH" });
 });
+
+test("requires the page-chain digest to match the independently signed verification", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest, facts, verification: verification({ pageChainDigest: "e".repeat(64) }),
+    evidenceReferences, expectedScope: scope
+  }), { code: "METRIC_COVERAGE_UNVERIFIED" });
+});

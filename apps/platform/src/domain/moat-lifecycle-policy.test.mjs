@@ -20,7 +20,7 @@ function proposal(overrides = {}) {
     proposerUserId: "owner-1",
     proposedAt: "2026-12-27T12:00:00Z",
     deletionRules: {
-      customer_requested_removal: "preserve_event",
+      customer_requested_removal: "block_measurement",
       privacy_erasure: "privacy_review_required",
       duplicate_cleanup: "exclude_record",
       invalid_record: "exclude_record",
@@ -90,6 +90,15 @@ test("requires an exact deletion-reason map and blocks unknown reasons", () => {
   assert.throws(() => validateMetricLifecyclePolicyProposal(proposal({
     deletionRules: { ...proposal().deletionRules, unknown: "preserve_event" }
   })), { code: "MOAT_LIFECYCLE_POLICY_UNKNOWN_REASON" });
+});
+
+test("unclassified customer-requested removals cannot silently preserve or exclude records", () => {
+  assert.throws(() => validateMetricLifecyclePolicyProposal(proposal({
+    deletionRules: { ...proposal().deletionRules, customer_requested_removal: "preserve_event" }
+  })), { code: "MOAT_LIFECYCLE_POLICY_CUSTOMER_REQUEST_BLOCK" });
+  assert.throws(() => validateMetricLifecyclePolicyProposal(proposal({
+    deletionRules: { ...proposal().deletionRules, customer_requested_removal: "exclude_record" }
+  })), { code: "MOAT_LIFECYCLE_POLICY_CUSTOMER_REQUEST_BLOCK" });
 });
 
 test("privacy erasure cannot be converted into ordinary metric treatment", () => {

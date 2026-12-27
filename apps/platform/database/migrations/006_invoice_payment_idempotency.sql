@@ -61,6 +61,8 @@ BEGIN
     RAISE EXCEPTION 'payment idempotency claims are append-only' USING ERRCODE = '55000';
   END IF;
   IF OLD.payment_id IS NOT NULL OR NEW.payment_id IS NULL
+     OR NOT EXISTS (SELECT 1 FROM invoice_payments p
+       WHERE p.tenant_id = NEW.tenant_id AND p.invoice_id = NEW.invoice_id AND p.id = NEW.payment_id)
      OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
      OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
      OR NEW.request_hash IS DISTINCT FROM OLD.request_hash

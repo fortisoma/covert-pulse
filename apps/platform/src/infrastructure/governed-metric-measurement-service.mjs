@@ -1,0 +1,175 @@
+import { randomUUID } from "node:crypto";
+import { DomainError } from "../domain/enquiries.mjs";
+import { validateMetricDefinition, validateGovernedEvidenceReferences } from "../domain/moat-measurements.mjs";
+import { calculateMetric } from "../domain/moat-calculations.mjs";
+import { reconcileMetricObservations } from "../domain/moat-reconciliation.mjs";
+import { isVerifiedTenantPrincipal } from "./tenant-principal.mjs";
+
+const MAX_PERIOD_TEXT = 80;
+
+function fail(code, message, status = 400) {
+  throw new DomainError(code, message, status);
+}
+function requiredText(value, field, max = 200) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+    fail("METRIC_MEASUREMENT_INPUT_INVALID", field + " is required.");
+  }
+  return value.trim();
+}
+function timestamp(value, field) {
+  if (typeof value !== "string" || !/[zZ]|[+-][0-9]{2}:[0-9]{2}$/.test(value) || !Number.isFinite(Date.parse(value))) {
+    fail("METRIC_MEASUREMENT_INPUT_INVALID", field + " must be a date-time with an explicit timezone.");
+  }
+  return new Date(value).toISOString();
+}
+
+/**
+ * Server-composed measurement pipeline. Registries and adapters are trusted
+ * server dependencies, never caller-selected. The adapter contract must enforce
+ * source-level tenant scope, period selection, population and exclusions.
+ *
+ * This service composes those declarations with byte-level evidence verification,
+ * deterministic calculations and explicit cross-source reconciliation. It does
+ * not persist results or independently prove source population completeness.
+ */
+export function createGovernedMetricMeasurementService({
+  metricRegistry,
+  calculationRegistry,
+  reconciliationPolicyRegistry,
+  sourceAdapters,
+  evidenceVerifier,
+  observationIdFactory = randomUUID,
+  clock = () => new Date()
+}) {
+  if (typeof metricRegistry?.getMetricDefinition !== "function" ||
+      typeof calculationRegistry?.getMetricCalculation !== "function" ||
+      typeof reconciliationPolicyRegistry?.getReconciliationPolicy !== "function") {
+    throw new TypeError("Trusted metric, calculation and reconciliation registries are required.");
+  }
+  if (!sourceAdapters || typeof sourceAdapters !== "object" || Array.isArray(sourceAdapters)) {
+    throw new TypeError("A server-controlled metric source adapter registry is required.");
+  }
+  if (typeof evidenceVerifier?.verify !== "function") throw new TypeError("A governed evidence verifier is required.");
+  if (typeof observationIdFactory !== "function" || typeof clock !== "function") throw new TypeError("Valid ID and clock factories are required.");
+
+  const adapters = new Map(Object.entries(sourceAdapters));
+  for (const [sourceSystem, adapter] of adapters) {
+    if (!sourceSystem.trim() || typeof adapter?.readMetricFacts !== "function") {
+      throw new TypeError("Every registered metric adapter must implement readMetricFacts().");
+    }
+  }
+
+  return Object.freeze({
+    async measure({ principal, metricId: rawMetricId, periodStart: rawPeriodStart, periodEnd: rawPeriodEnd, purpose: rawPurpose } = {}) {
+      if (!isVerifiedTenantPrincipal(principal)) fail("AUTHENTICATION_REQUIRED", "A verified tenant principal is required.", 401);
+      const metricId = requiredText(rawMetricId, "metricId", 100);
+      const periodStart = timestamp(rawPeriodStart, "periodStart");
+      const periodEnd = timestamp(rawPeriodEnd, "periodEnd");
+      if (Date.parse(periodEnd) <= Date.parse(periodStart)) fail("METRIC_PERIOD_INVALID", "periodEnd must be later than periodStart.");
+      const purpose = requiredText(rawPurpose, "purpose", 500);
+
+      const rawDefinition = await metricRegistry.getMetricDefinition({ tenantId: principal.tenantId, metricId });
+      if (!rawDefinition) fail("METRIC_DEFINITION_NOT_FOUND", "No approved metric definition is registered for this tenant and metric.", 404);
+      const definition = validateMetricDefinition(rawDefinition);
+      if (definition.metricId !== metricId) fail("METRIC_DEFINITION_SCOPE_MISMATCH", "The metric registry returned a different metric definition.", 403);
+
+      const calculation = await calculationRegistry.getMetricCalculation({
+        tenantId: principal.tenantId, metricId, version: definition.calculationVersion
+      });
+      if (!calculation || calculation.version !== definition.calculationVersion) {
+        fail("METRIC_CALCULATION_NOT_FOUND", "The exact versioned metric calculation is not registered.", 503);
+      }
+      const policy = await reconciliationPolicyRegistry.getReconciliationPolicy({
+        tenantId: principal.tenantId, metricId, periodStart, periodEnd
+      });
+      if (!policy || !Array.isArray(policy.expectedSourceSystems) || policy.expectedSourceSystems.length < 1) {
+        fail("METRIC_RECONCILIATION_POLICY_REQUIRED", "A trusted reconciliation policy with expected sources is required.", 503);
+      }
+
+      const sourceResults = [];
+      const observations = [];
+      const evidenceVerifications = [];
+      for (const sourceSystem of policy.expectedSourceSystems) {
+        const adapter = adapters.get(sourceSystem);
+        if (!adapter) {
+          sourceResults.push(Object.freeze({ sourceSystem, status: "unavailable", reason: "No server-registered adapter exists for this expected source." }));
+          continue;
+        }
+
+        let result;
+        try {
+          result = await adapter.readMetricFacts({
+            tenantId: principal.tenantId, userId: principal.userId, metricId,
+            calculationVersion: definition.calculationVersion, periodStart, periodEnd, purpose
+          });
+        } catch {
+          sourceResults.push(Object.freeze({ sourceSystem, status: "unavailable", reason: "The registered source adapter could not be reached." }));
+          continue;
+        }
+        if (!result || result.available !== true) {
+          sourceResults.push(Object.freeze({ sourceSystem, status: "unavailable", reason: "The registered source adapter reported unavailable." }));
+          continue;
+        }
+        if (result.tenantId !== principal.tenantId) fail("METRIC_SOURCE_TENANT_SCOPE_MISMATCH", "A metric adapter returned data outside the verified tenant scope.", 403);
+        if (result.sourceSystem !== sourceSystem || result.metricId !== metricId ||
+            result.calculationVersion !== definition.calculationVersion ||
+            timestamp(result.periodStart, "source.periodStart") !== periodStart ||
+            timestamp(result.periodEnd, "source.periodEnd") !== periodEnd) {
+          fail("METRIC_SOURCE_SCOPE_MISMATCH", "A metric adapter returned data outside the requested source, metric, version or period.", 403);
+        }
+        const evidence = validateGovernedEvidenceReferences(result.evidence, "source.evidence");
+        if (evidence.length === 0) fail("METRIC_EVIDENCE_REQUIRED", "Every source observation must include governed evidence.");
+        if (evidence.some(item => item.sourceSystem !== sourceSystem || item.permittedPurpose !== purpose)) {
+          fail("METRIC_EVIDENCE_SCOPE_MISMATCH", "Source evidence must match the registered source and requested purpose.", 403);
+        }
+        const population = result.populationAssessment;
+        if (!population || !["complete", "partial"].includes(population.status) ||
+            (population.status === "partial" && (typeof population.rationale !== "string" || !population.rationale.trim()))) {
+          fail("METRIC_POPULATION_ASSESSMENT_REQUIRED", "Each adapter must declare population completeness and explain partial coverage.");
+        }
+
+        const calculated = calculateMetric({ definition, calculation, facts: result.facts });
+        const measuredAt = timestamp(result.measuredAt, "source.measuredAt");
+        const rationale = population.status === "partial" ? population.rationale.trim() : null;
+        observations.push({
+          observationId: requiredText(observationIdFactory(), "observationId", 128),
+          metricId, calculationVersion: definition.calculationVersion, periodStart, periodEnd,
+          measuredAt, unit: definition.unit, numeratorValue: calculated.numeratorValue,
+          denominatorValue: calculated.denominatorValue, value: calculated.value,
+          reconciliationState: population.status === "complete" ? "reconciled" : "partial",
+          reconciliationRationale: rationale, evidence,
+          limitations: requiredText(result.limitations ?? definition.limitations, "source limitations", 4000)
+        });
+
+        const verificationResults = await Promise.all(evidence.map(item =>
+          evidenceVerifier.verify({ principal, evidence: item, purpose })
+        ));
+        evidenceVerifications.push(...verificationResults);
+        sourceResults.push(Object.freeze({
+          sourceSystem, status: population.status, includedRecordCount: calculated.includedRecordCount,
+          excludedRecordCount: calculated.excludedRecordCount, evidenceCount: evidence.length,
+          unverifiedEvidenceCount: verificationResults.filter(item => item.outcome !== "verified").length,
+          populationRationale: rationale
+        }));
+      }
+
+      if (observations.length === 0) {
+        return Object.freeze({
+          status: "unavailable", metricId, calculationVersion: definition.calculationVersion,
+          periodStart, periodEnd, sourceResults: Object.freeze(sourceResults),
+          reason: "No expected source produced an available, scope-valid observation."
+        });
+      }
+      const reconciliation = reconcileMetricObservations({ observations, policy, evidenceVerifications });
+      const sourceStates = sourceResults.map(item => item.status);
+      const status = reconciliation.state === "conflict" ? "conflict" :
+        (reconciliation.state !== "reconciled" || sourceStates.some(state => state === "unavailable") ? "partial" : "reconciled");
+      return Object.freeze({
+        status, metricId, calculationVersion: definition.calculationVersion,
+        periodStart, periodEnd, reconciliation,
+        sourceResults: Object.freeze(sourceResults),
+        limitations: "This result composes trusted registry and adapter contracts. Source adapters remain responsible for complete tenant-scoped source selection, period filtering, population and exclusions. Population status is an adapter assertion, not independently proven by this service. Evidence bytes are checked by the injected verifier; no measurement, evidence or audit record is persisted, and no causal attribution is established."
+      });
+    }
+  });
+}

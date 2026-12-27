@@ -20,7 +20,7 @@ A passing unit test validates a software contract, not source authenticity, lega
 | Metric definition | Numerator, denominator, population, window, exclusions, source, version, unit, direction and limitations | Measurement validator | Definition only |
 | Metric observation | Period, values, calculation version, evidence and reconciliation state | New observation contract and tests | No calculation engine or source reconciliation |
 | Event history | Finite event vocabulary, actor, tenant, assessment and event metadata | Governance validator | Durable append-only storage pending |
-| Tenant boundary | Verified server principal and tenant transaction | Portfolio service contract | Repository adapter must enforce scope |
+| Tenant boundary | Verified server principal and tenant transaction; explicit human actor type for all current portfolio actions | Portfolio service contract and tests | Repository adapter must enforce tenant scope and supply actor type from trusted identity context |
 | Privacy and rights | Purpose limitation, permissions, retention, deletion | Architecture and evidence metadata | Enforcement outside pure-domain M1 |
 | Audit integrity | Atomic assessment/proposal/decision/event updates | Repository transaction contract | Durable transaction semantics unverified |
 
@@ -38,6 +38,6 @@ Only a trusted server-side adapter may create a verified outcome. It must establ
 
 ## M1 exit decision
 
-The domain-contract increment covers assessment, lifecycle, independent review, stable review-decision IDs and same-request retry handling, evidence-verification and measurement-observation schemas with deterministic validation. It does not include persistence, authenticated routes, source-system adapters, actual evidence verification or live metric calculation.
+The domain-contract increment covers assessment, lifecycle, independent review, stable review-decision IDs and same-request retry handling, explicit human-only actor enforcement, evidence-verification and measurement-observation schemas with deterministic validation. It does not include persistence, authenticated routes, source-system adapters, actual evidence verification or live metric calculation.
 
 M2 persistence remains gated by approval of authentication/session architecture, data governance, least-privilege role design and tenant-isolation migration plan. No customer data may be accepted before those gates and end-to-end verification pass.

@@ -128,6 +128,7 @@ function dependencies({ adapterOverrides = {}, evidenceVerifier = verifier(), ex
       includedRecordCount: manifest.includedRecordIds.length,
       excludedRecordCount: manifest.excludedRecords.length,
       paginationComplete: manifest.pagination.complete,
+      pageChainDigest: manifest.pagination.pageChainDigest,
       verifierId: "source-control-verifier", verificationId: "coverage-verification-" + manifest.snapshotId,
       checkedAt: "2026-12-27T08:45:00Z"
     }) },

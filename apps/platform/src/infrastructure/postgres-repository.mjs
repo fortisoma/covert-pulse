@@ -54,6 +54,8 @@ export function createPostgresRepository({ pool }) {
       if (typeof work !== "function") throw new TypeError("Transaction work callback is required.");
       const client = await pool.connect();
       let begun = false;
+      let commitAttempted = false;
+      let discardClientError = null;
       try {
         await client.query("BEGIN");
         begun = true;
@@ -202,16 +204,38 @@ export function createPostgresRepository({ pool }) {
         });
 
         const result = await work(tx);
+        // Once COMMIT is sent, a transport failure cannot prove that PostgreSQL
+        // rolled back. Never issue ROLLBACK or return this client to the pool.
+        commitAttempted = true;
         await client.query("COMMIT");
         begun = false;
+        commitAttempted = false;
         return result;
       } catch (error) {
+        if (commitAttempted) {
+          discardClientError = error instanceof Error ? error : new Error("PostgreSQL commit acknowledgement was lost.");
+          const unknown = new Error(
+            "The PostgreSQL commit outcome is unknown; resolve using the original idempotency key.",
+            { cause: error }
+          );
+          unknown.code = "POSTGRES_COMMIT_OUTCOME_UNKNOWN";
+          throw unknown;
+        }
         if (begun) {
-          try { await client.query("ROLLBACK"); } catch { /* preserve original failure */ }
+          try {
+            await client.query("ROLLBACK");
+          } catch (rollbackError) {
+            // A failed rollback leaves connection state uncertain. Preserve the
+            // original operation error but destroy this connection on release.
+            discardClientError = rollbackError instanceof Error
+              ? rollbackError
+              : new Error("PostgreSQL rollback acknowledgement was lost.");
+          }
         }
         throw error;
       } finally {
-        client.release();
+        if (discardClientError) client.release(discardClientError);
+        else client.release();
       }
     }
   });

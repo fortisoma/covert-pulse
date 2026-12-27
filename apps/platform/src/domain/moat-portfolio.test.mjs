@@ -194,9 +194,10 @@ test("records explicit no-opportunity rationale without pretending a moat exists
     reviewAt: "2027-01-15T12:00:00Z"
   });
   assert.equal(record.disposition, "no_credible_moat_opportunity");
-  assert.equal(record.reviewedBy, ownerA.userId);
+  assert.equal(record.recordedBy, ownerA.userId);
+  assert.equal(record.status, "pending_review");
   assert.equal(record.reviewAt, "2027-01-15T12:00:00.000Z");
-  assert.equal(events[0].eventType, "moat.no_opportunity_recorded");
+  assert.equal(events[0].eventType, "moat.no_opportunity_proposed");
 });
 
 test("no-opportunity decisions cannot be edited in place", async () => {

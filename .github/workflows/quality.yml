@@ -97,3 +97,9 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
             -f apps/platform/database/tests/tenant-isolation.sql
+      - name: Reproduce known security-boundary gaps (diagnostic only; not a security pass)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/tests/known-boundary-diagnostics.sql

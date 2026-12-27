@@ -29,9 +29,12 @@ function exactKeys(value, expected, code, field) {
     fail(code, field + " must be a plain object.");
   }
   const ownKeys = Reflect.ownKeys(value);
-  if (ownKeys.some(key => typeof key !== "string" ||
-      !Object.prototype.propertyIsEnumerable.call(value, key))) {
-    fail(code, field + " cannot contain symbols or non-enumerable properties.");
+  if (ownKeys.some(key => {
+    if (typeof key !== "string") return true;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return !descriptor || descriptor.enumerable !== true || !Object.hasOwn(descriptor, "value");
+  })) {
+    fail(code, field + " cannot contain symbols, accessors or non-enumerable properties.");
   }
   const actual = ownKeys.sort();
   const wanted = [...expected].sort();
@@ -60,10 +63,11 @@ function canonicalValue(value, depth = 0) {
     }
     const output = [];
     for (let index = 0; index < value.length; index += 1) {
-      if (!Object.hasOwn(value, index)) {
-        fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command arrays cannot contain sparse entries.");
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (!descriptor || descriptor.enumerable !== true || !Object.hasOwn(descriptor, "value")) {
+        fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command arrays must contain enumerable data elements without accessors.");
       }
-      output.push(canonicalValue(value[index], depth + 1));
+      output.push(canonicalValue(descriptor.value, depth + 1));
     }
     return output;
   }
@@ -71,14 +75,16 @@ function canonicalValue(value, depth = 0) {
     fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads must contain only JSON-compatible values.");
   }
   const ownKeys = Reflect.ownKeys(value);
-  if (ownKeys.some(key => typeof key !== "string" ||
-      !Object.prototype.propertyIsEnumerable.call(value, key))) {
-    fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads cannot contain symbols or non-enumerable properties.");
+  if (ownKeys.some(key => typeof key !== "string")) {
+    fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads cannot contain symbol properties.");
   }
-  const entries = ownKeys.map(key => ({
-    key: key.normalize("NFC"),
-    value: value[key]
-  })).sort((left, right) => left.key < right.key ? -1 : left.key > right.key ? 1 : 0);
+  const entries = ownKeys.map(key => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || descriptor.enumerable !== true || !Object.hasOwn(descriptor, "value")) {
+      fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads must contain enumerable data properties without accessors.");
+    }
+    return { key: key.normalize("NFC"), value: descriptor.value };
+  }).sort((left, right) => left.key < right.key ? -1 : left.key > right.key ? 1 : 0);
   const output = Object.create(null);
   for (const entry of entries) {
     if (entry.value === undefined) {

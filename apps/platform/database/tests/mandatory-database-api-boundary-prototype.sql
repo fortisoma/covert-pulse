@@ -131,7 +131,8 @@ $guc_negative_control$;
 
 RESET ROLE;
 DROP FUNCTION public.b8_read_enquiry(uuid);
-REVOKE SELECT ON public.enquiries, public.tenant_memberships FROM b8_api_owner;
+DROP OWNED BY b8_runtime;
+DROP OWNED BY b8_api_owner;
 DROP ROLE b8_runtime;
 DROP ROLE b8_api_owner;
 DELETE FROM public.enquiries WHERE id IN (

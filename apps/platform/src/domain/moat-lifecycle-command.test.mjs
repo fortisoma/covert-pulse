@@ -252,3 +252,55 @@ test("accepts valid early-year ISO calendar dates without JavaScript year remapp
   });
   assert.equal(result.result.recordedAt, "0001-01-01T00:00:00.000Z");
 });
+
+test("rejects enumerable getters on command envelopes without invoking them", () => {
+  const command = createMetricLifecycleCommandEnvelope(base());
+  let getterCalled = false;
+  const accessorEnvelope = { ...command };
+  Object.defineProperty(accessorEnvelope, "canonicalPayload", {
+    enumerable: true,
+    get() {
+      getterCalled = true;
+      return command.canonicalPayload;
+    }
+  });
+  assert.throws(() => resolveMetricLifecycleCommandReceipt({
+    command: accessorEnvelope
+  }), { code: "MOAT_LIFECYCLE_COMMAND_INVALID" });
+  assert.equal(getterCalled, false);
+});
+
+test("rejects enumerable getters in object and array payloads without invoking them", () => {
+  let objectGetterCalled = false;
+  const objectPayload = {};
+  Object.defineProperty(objectPayload, "decision", {
+    enumerable: true,
+    get() {
+      objectGetterCalled = true;
+      return "approve";
+    }
+  });
+  assert.throws(() => createMetricLifecycleCommandEnvelope({
+    ...base(),
+    payload: objectPayload
+  }), { code: "MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID" });
+  assert.equal(objectGetterCalled, false);
+
+  let arrayGetterCalled = false;
+  const arrayPayload = [];
+  Object.defineProperty(arrayPayload, "0", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      arrayGetterCalled = true;
+      return "item";
+    }
+  });
+  arrayPayload.length = 1;
+  assert.throws(() => createMetricLifecycleCommandEnvelope({
+    ...base(),
+    payload: { items: arrayPayload }
+  }), { code: "MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID" });
+  assert.equal(arrayGetterCalled, false);
+});
+

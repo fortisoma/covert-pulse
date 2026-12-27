@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "\${PGHOST:=127.0.0.1}"
-: "\${PGUSER:=postgres}"
-: "\${PGDATABASE:=covert_pulse_test}"
-: "\${PGPASSWORD:=postgres}"
+: "${PGHOST:=127.0.0.1}"
+: "${PGUSER:=postgres}"
+: "${PGDATABASE:=covert_pulse_test}"
+: "${PGPASSWORD:=postgres}"
 export PGHOST PGUSER PGDATABASE PGPASSWORD
 
 cleanup() {

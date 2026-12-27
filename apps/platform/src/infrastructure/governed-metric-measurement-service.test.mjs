@@ -383,3 +383,39 @@ test("fails closed when the source contract omits the calculation's required raw
     code: "SOURCE_EXPORT_FACT_MAPPING_REQUIRED"
   });
 });
+
+test("rejects missing source pages before independent coverage verification", async () => {
+  const trustedPrincipal = await principal();
+  const deps = dependencies({ adapterOverrides: { crm: { pageChain: [] } } });
+  let coverageCalls = 0;
+  deps.sourceCoverageVerifier.verifyCoverage = async () => { coverageCalls++; return { outcome: "verified" }; };
+  const service = createGovernedMetricMeasurementService(deps);
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "SOURCE_PAGE_CHAIN_INVALID"
+  });
+  assert.equal(coverageCalls, 0);
+});
+
+test("rejects page cursor discontinuity and snapshot drift before measurement", async () => {
+  const trustedPrincipal = await principal();
+  for (const pageChain of [
+    [{ pageNumber: 1, snapshotId: "snapshot-crm", requestCursor: "unexpected", nextCursor: null, recordIds: ["crm-1", "crm-2"] }],
+    [{ pageNumber: 1, snapshotId: "different-snapshot", requestCursor: null, nextCursor: null, recordIds: ["crm-1", "crm-2"] }]
+  ]) {
+    const service = createGovernedMetricMeasurementService(dependencies({ adapterOverrides: { crm: { pageChain } } }));
+    await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }));
+  }
+});
+
+test("rejects a page transcript whose record IDs differ from the raw export", async () => {
+  const trustedPrincipal = await principal();
+  const service = createGovernedMetricMeasurementService(dependencies({
+    adapterOverrides: { crm: { pageChain: [{
+      pageNumber: 1, snapshotId: "snapshot-crm", requestCursor: null, nextCursor: null,
+      recordIds: ["crm-1", "forged-record"]
+    }] } }
+  }));
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "SOURCE_PAGE_CHAIN_RECORD_SET_MISMATCH"
+  });
+});

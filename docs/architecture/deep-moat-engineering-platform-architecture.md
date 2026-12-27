@@ -272,7 +272,7 @@ The capability is not ready for operational use until all applicable criteria pa
 - Strategic doctrine supplied: **Proposed — awaiting formal approval**.
 - Platform interpretation in this document: **Designed — proposed, pending review/approval**.
 - Domain validation: **Implemented** as a pure assessment/maturity contract with unit tests (`src/domain/moat-assessments.mjs`).
-- Portfolio domain service: **Implemented as a repository-agnostic service contract** (`src/domain/moat-portfolio.mjs`) for tenant-scoped create/list/read, optimistic updates, lifecycle events, explicit no-opportunity decisions and pending maturity proposals. Test repository is in-memory only.
+- Portfolio domain service: **Implemented as a repository-agnostic service contract** (`src/domain/moat-portfolio.mjs`) for tenant-scoped create/list/read, optimistic updates, lifecycle events, no-opportunity rationale proposals and pending maturity proposals, both held for independent review. Test repository is in-memory only.
 - Persistence adapter, database migrations, append-only database audit and RLS for moat records: **Not implemented**.
 - Authenticated route, reviewer approval workflow, evidence-source verification and UI: **Not implemented**.
 - Operational or commercial moat: **Not demonstrated**.

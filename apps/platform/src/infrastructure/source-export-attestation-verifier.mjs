@@ -40,7 +40,7 @@ function canonicalTimestamp(value, field) {
 /**
  * Builds the exact, deterministic claims that a source system must sign.
  * This binds the signature to the tenant, metric scope, export snapshot,
- * governed evidence digest, page-completion claim and record-level ledger.
+ * governed evidence digest, complete source record-ID set and page-completion claim.
  */
 export function buildSourceExportAttestationPayload({ manifest, scope, attestation = manifest?.sourceAttestation } = {}) {
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
@@ -52,13 +52,10 @@ export function buildSourceExportAttestationPayload({ manifest, scope, attestati
   if (!Array.isArray(manifest.includedRecordIds) || !Array.isArray(manifest.excludedRecords)) {
     fail("SOURCE_ATTESTATION_INVALID", "The signed population ledger is required.");
   }
-  const includedRecordIds = manifest.includedRecordIds.map((id, index) =>
-    requiredText(id, "includedRecordIds[" + index + "]", 200)
-  ).sort();
-  const excludedRecords = manifest.excludedRecords.map((item, index) => ({
-    recordId: requiredText(item?.recordId, "excludedRecords[" + index + "].recordId", 200),
-    reason: requiredText(item?.reason, "excludedRecords[" + index + "].reason", 1000)
-  })).sort((a, b) => a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0);
+  const sourceRecordIdsDigest = requiredText(manifest.sourceRecordIdsDigest, "manifest.sourceRecordIdsDigest", 64).toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(sourceRecordIdsDigest)) {
+    fail("SOURCE_ATTESTATION_INVALID", "A SHA-256 digest of the complete source record-ID set is required.");
+  }
   const integrity = manifest.integrity;
   if (!integrity || !["sha256", "sha384", "sha512"].includes(integrity.algorithm) ||
       typeof integrity.digest !== "string" ||
@@ -96,12 +93,23 @@ export function buildSourceExportAttestationPayload({ manifest, scope, attestati
     expectedRecordCount: manifest.expectedRecordCount,
     manifestDigestAlgorithm: integrity.algorithm,
     manifestDigest: integrity.digest.toLowerCase(),
+    sourceRecordIdsDigest,
     paginationComplete: pagination.complete,
     pageCount: pagination.pageCount,
-    terminalCursor: pagination.terminalCursor === null ? null : requiredText(pagination.terminalCursor, "manifest.pagination.terminalCursor", 500),
-    includedRecordIds: Object.freeze(includedRecordIds),
-    excludedRecords: Object.freeze(excludedRecords.map(item => Object.freeze(item)))
+    terminalCursor: pagination.terminalCursor === null ? null : requiredText(pagination.terminalCursor, "manifest.pagination.terminalCursor", 500)
   });
+}
+
+/** SHA-256 fingerprint of the complete, sorted source export record-ID set. */
+export function calculateSourceRecordIdsDigest(recordIds) {
+  if (!Array.isArray(recordIds) || recordIds.length === 0) {
+    fail("SOURCE_ATTESTATION_INVALID", "A non-empty source record-ID set is required.");
+  }
+  const ids = recordIds.map((id, index) => requiredText(id, "recordIds[" + index + "]", 200)).sort();
+  if (new Set(ids).size !== ids.length) {
+    fail("SOURCE_ATTESTATION_DUPLICATE_RECORD", "The source export record-ID set contains duplicates.");
+  }
+  return createHash("sha256").update(stableJson(ids), "utf8").digest("hex");
 }
 
 /** Canonical UTF-8 JSON representation that source signers must sign. */
@@ -188,6 +196,12 @@ export function createSourceExportAttestationVerifier({
       const payload = buildSourceExportAttestationPayload({ manifest, scope, attestation });
       if (payload.expectedRecordCount !== facts.length) {
         fail("SOURCE_ATTESTATION_COUNT_MISMATCH", "The signed source export count does not match the returned fact population.", 403);
+      }
+      const actualRecordIdsDigest = calculateSourceRecordIdsDigest(facts.map((fact, index) =>
+        requiredText(fact?.recordId, "facts[" + index + "].recordId", 200)
+      ));
+      if (actualRecordIdsDigest !== payload.sourceRecordIdsDigest) {
+        fail("SOURCE_ATTESTATION_RECORD_SET_MISMATCH", "The returned source records do not match the record-ID set authenticated by the source attestation.", 403);
       }
       let signatureValid = false;
       try {

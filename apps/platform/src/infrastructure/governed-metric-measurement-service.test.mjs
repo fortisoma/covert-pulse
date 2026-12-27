@@ -47,6 +47,7 @@ function selectionContract(sourceSystem) {
     metricId: "lead-response",
     timezone: "Europe/London",
     fields: { recordId: "id", timestamp: "createdAt", status: "status", deletedAt: "deletedAt", mergedInto: "mergedInto" },
+    factFields: { numerator: "respondedWithinTarget" },
     intervalBoundary: "[start,end)",
     deletedRecordPolicy: "exclude",
     mergedRecordPolicy: "exclude",
@@ -62,7 +63,8 @@ function sourceResult(sourceSystem, overrides = {}) {
   ];
   const contract = selectionContract(sourceSystem);
   const selectionRecords = facts.map(item => ({
-    id: item.recordId, createdAt: periodStart, status: "included", deletedAt: null, mergedInto: null
+    id: item.recordId, createdAt: periodStart, status: "included", deletedAt: null, mergedInto: null,
+    respondedWithinTarget: item.numerator
   }));
   const rawExportBytes = Buffer.from(JSON.stringify({ version: "source-export/v1", records: selectionRecords }), "utf8");
   const exportDigest = createHash("sha256").update(rawExportBytes).digest("hex");
@@ -276,19 +278,19 @@ test("rejects adapter population drift against the approved source-selection con
   });
 });
 
-test("requires metric fact eligibility to match independently evaluated source records", async () => {
+test("derives metric facts from raw export fields and ignores adapter-supplied fact values", async () => {
   const trustedPrincipal = await principal();
   const service = createGovernedMetricMeasurementService(dependencies({
     adapterOverrides: {
       crm: { facts: [
-        { recordId: "crm-1", eligible: false, numerator: true, evidenceRef: "evidence://crm/response-events" },
-        { recordId: "crm-2", eligible: true, numerator: false, evidenceRef: "evidence://crm/response-events" }
+        { recordId: "crm-1", eligible: true, numerator: false },
+        { recordId: "crm-2", eligible: true, numerator: true }
       ] }
     }
   }));
-  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
-    code: "METRIC_SOURCE_SELECTION_FACT_MISMATCH"
-  });
+  const result = await service.measure({ principal: trustedPrincipal, ...request });
+  assert.equal(result.status, "reconciled");
+  assert.equal(result.reconciliation.sourceValues[0].value, 50);
 });
 
 test("fails before source retrieval when no approved selection contract exists", async () => {
@@ -358,5 +360,17 @@ test("rejects a raw export whose evidence digest differs from the signed manifes
   }));
   await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
     code: "METRIC_SOURCE_EXPORT_EVIDENCE_MISMATCH"
+  });
+});
+
+test("fails closed when the source contract omits the calculation's required raw fact mapping", async () => {
+  const trustedPrincipal = await principal();
+  const deps = dependencies();
+  deps.sourceSelectionContractRegistry.getApprovedSourceSelectionContract = async ({ sourceSystem }) => ({
+    ...selectionContract(sourceSystem), factFields: {}
+  });
+  const service = createGovernedMetricMeasurementService(deps);
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "SOURCE_EXPORT_FACT_MAPPING_REQUIRED"
   });
 });

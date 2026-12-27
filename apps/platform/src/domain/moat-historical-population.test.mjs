@@ -86,6 +86,16 @@ test("merge known at the cutoff blocks completeness until metric grain is govern
   assert.equal(result.blockingIssues[0].code, "MERGE_GRAIN_POLICY_REQUIRED");
 });
 
+test("cyclic effective merge lineage is explicitly blocked", () => {
+  const result = evaluateHistoricalPopulation({ snapshot, records: [
+    { recordId: "merge-a", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z",
+      mergedInto: "merge-b", mergeEffectiveAt: "2026-12-01T18:00:00Z", mergeObservedAt: "2026-12-02T09:00:00Z" },
+    { recordId: "merge-b", eventAt: "2026-12-01T13:00:00Z", firstObservedAt: "2026-12-01T13:01:00Z",
+      mergedInto: "merge-a", mergeEffectiveAt: "2026-12-01T19:00:00Z", mergeObservedAt: "2026-12-02T10:00:00Z" }
+  ] });
+  assert.equal(result.blockingIssues.filter(issue => issue.code === "MERGE_LINEAGE_CYCLE").length, 2);
+});
+
 test("merge first observed after cutoff preserves the frozen original identity", () => {
   const result = evaluateHistoricalPopulation({ snapshot, records: [{
     recordId: "merged-later", eventAt: "2026-12-01T12:00:00Z",

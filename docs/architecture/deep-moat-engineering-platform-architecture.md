@@ -270,8 +270,9 @@ The capability is not ready for operational use until all applicable criteria pa
 
 - Strategic doctrine supplied: **Proposed — awaiting formal approval**.
 - Platform interpretation in this document: **Designed — proposed, pending review/approval**.
-- Domain service and persistence: **Not implemented by this document**.
-- Authenticated workflow and UI: **Not implemented**.
+- Domain validation: **Implemented as a pure, framework-independent assessment/maturity contract with unit tests** (`src/domain/moat-assessments.mjs`). It does not persist, authorise or verify evidence.
+- Persistence and audit: **Not implemented**.
+- Authenticated workflow, reviewer approval and UI: **Not implemented**.
 - Operational or commercial moat: **Not demonstrated**.
 
 This architecture document does not authorise production data processing, cross-tenant data use, deployment or a claim that COVERT PULSE has a proven moat.

@@ -210,7 +210,7 @@ This is a validation contract only. It does not authenticate the actor, establis
 
 The pure-domain command-envelope implementation now revalidates the complete envelope before receipt resolution. It recomputes the request digest from the tenant, command type, actor and canonical payload rather than trusting a caller-provided digest. The canonical payload is deeply frozen, object keys are normalised and sorted after Unicode normalisation, duplicate normalised keys are rejected, and prototype-sensitive keys are preserved as ordinary data. Sparse arrays, custom array properties, symbols, non-enumerable properties and unsupported values are rejected.
 
-Receipt timestamps now require strict calendar validity, explicit timezone and supported precision. The uncertain-commit classifier validates replay results and requires an explicit boolean for primary-read authority.
+Receipt timestamps now require strict calendar validity, explicit timezone and supported precision, including correct handling of early calendar years. Envelope and receipt validation rejects symbol and non-enumerable fields as well as unexpected enumerable fields. The uncertain-commit classifier validates replay results and requires an explicit boolean for primary-read authority.
 
 Regression tests cover forged digests, altered payloads, unexpected envelope fields, mutation attempts, Unicode key canonicalisation, prototype-sensitive keys, sparse arrays, invalid offsets/timestamps and malformed replay outcomes.
 

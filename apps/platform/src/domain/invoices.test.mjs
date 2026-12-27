@@ -185,6 +185,8 @@ test("lists and retrieves only records belonging to the authenticated tenant", a
 test("retries a receipt with the same idempotency key without creating a second ledger entry", async () => {
   const f = fixture();
   const invoice = await issuedInvoice(f);
+  await assert.rejects(f.service.recordReceipt(owner, { invoiceId: invoice.id, amountMinor: 100 }),
+    error => error.code === "VALIDATION_ERROR");
   const input = { idempotencyKey: "receipt-retry-001", invoiceId: invoice.id, amountMinor: 3000,
     reference: "BANK-RETRY", paymentMethod: "bank_transfer" };
   const first = await f.service.recordReceipt(owner, input);

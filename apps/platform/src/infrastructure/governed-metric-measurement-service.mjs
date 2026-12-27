@@ -12,6 +12,7 @@ import {
   validateSourceSelectionConformance
 } from "../domain/moat-source-selection.mjs";
 import { calculateSourceRecordIdsDigest } from "./source-export-attestation-verifier.mjs";
+import { parseGovernedSourceExport } from "./moat-source-export-parser.mjs";
 
 function fail(code, message, status = 400) {
   throw new DomainError(code, message, status);
@@ -186,18 +187,31 @@ export function createGovernedMetricMeasurementService({
             coverageManifest.selectionContractDigest !== selectionContractDigest) {
           fail("METRIC_SOURCE_SELECTION_CONTRACT_MISMATCH", "The source export does not bind to the approved selection contract version and digest.", 403);
         }
-        if (!Array.isArray(result.selectionRecords) || result.selectionRecords.length === 0) {
-          fail("METRIC_SOURCE_SELECTION_RECORDS_REQUIRED", "The complete normalised source record set is required for independent population selection.", 409);
+        const evidence = validateGovernedEvidenceReferences(result.evidence, "source.evidence");
+        if (evidence.length === 0) fail("METRIC_EVIDENCE_REQUIRED", "Every source observation must include governed evidence.");
+        if (evidence.some(item => item.sourceSystem !== sourceSystem || item.permittedPurpose !== purpose)) {
+          fail("METRIC_EVIDENCE_SCOPE_MISMATCH", "Source evidence must match the registered source and requested purpose.", 403);
         }
+        const exportEvidence = evidence.find(item => item.ref === coverageManifest.evidenceRef);
+        if (!exportEvidence || exportEvidence.integrity.algorithm !== coverageManifest.integrity?.algorithm ||
+            exportEvidence.integrity.digest !== coverageManifest.integrity?.digest) {
+          fail("METRIC_SOURCE_EXPORT_EVIDENCE_MISMATCH", "The raw export bytes must be bound to the exact governed source-export evidence reference and digest.", 403);
+        }
+        if (!result.rawExport || result.rawExport.evidenceRef !== exportEvidence.ref) {
+          fail("METRIC_SOURCE_EXPORT_BYTES_REQUIRED", "Raw source-export bytes linked to the governed export evidence are required.", 409);
+        }
+        const parsedSourceExport = parseGovernedSourceExport({
+          contract: selectionContract, bytes: result.rawExport.bytes, integrity: coverageManifest.integrity
+        });
         const expectedSelection = evaluateSourceSelection({
-          contract: selectionContract, records: result.selectionRecords, periodStart, periodEnd
+          contract: selectionContract, records: parsedSourceExport.records, periodStart, periodEnd
         });
         validateSourceSelectionConformance({
           contract: selectionContract,
           fixtures: [{
             fixtureId: sourceSystem + "-" + metricId + "-" + selectionContract.version,
             sourceSystem,
-            sourceRecords: result.selectionRecords, periodStart, periodEnd,
+            sourceRecords: parsedSourceExport.records, periodStart, periodEnd,
             adapterResult: {
               includedRecordIds: coverageManifest.includedRecordIds,
               excludedRecords: coverageManifest.excludedRecords
@@ -205,7 +219,7 @@ export function createGovernedMetricMeasurementService({
           }]
         });
         const selectionRecordIdsDigest = calculateSourceRecordIdsDigest(
-          result.selectionRecords.map((record, index) => requiredText(
+          parsedSourceExport.records.map((record, index) => requiredText(
             record?.[selectionContract.fields.recordId], "selectionRecords[" + index + "].recordId", 200
           ))
         );
@@ -224,11 +238,6 @@ export function createGovernedMetricMeasurementService({
           fail("METRIC_SOURCE_SELECTION_FACT_MISMATCH", "Metric fact eligibility does not match the independently evaluated source-selection contract.", 403);
         }
 
-        const evidence = validateGovernedEvidenceReferences(result.evidence, "source.evidence");
-        if (evidence.length === 0) fail("METRIC_EVIDENCE_REQUIRED", "Every source observation must include governed evidence.");
-        if (evidence.some(item => item.sourceSystem !== sourceSystem || item.permittedPurpose !== purpose)) {
-          fail("METRIC_EVIDENCE_SCOPE_MISMATCH", "Source evidence must match the registered source and requested purpose.", 403);
-        }
         const population = result.populationAssessment;
         if (!population || !["complete", "partial"].includes(population.status) ||
             (population.status === "partial" && (typeof population.rationale !== "string" || !population.rationale.trim()))) {

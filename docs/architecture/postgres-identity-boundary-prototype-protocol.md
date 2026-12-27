@@ -255,3 +255,14 @@ The disposable administrator then sets the temporary login to `NOLOGIN` and term
 The CI PostgreSQL job now provisions Node 22 and the platform's `pg` dependency solely to execute this prototype. The script uses random temporary role/schema identifiers and a random credential, and cleanup drops its disposable schema and role. The exact commit's CI result is required before calling the experiment verified.
 
 Scope is deliberately narrow: this tests node-postgres Pool with one checked-out active connection and one idle direct connection in one PostgreSQL database. It does not test PgBouncer or another external pooler, transaction-pooling mode, application-process restarts, multiple independent pools/processes, concurrent new connection attempts, or production revocation privileges. It does not justify changing the runtime pool or production database configuration. Production identity and revocation design remain unselected and unapproved.
+
+### Prototype B3 — CI verification record
+
+At commit `aae779630e92342064b0e671ecae830315cfc691`, pull-request workflow `52143770340` completed successfully:
+
+- `postgres-tenant-isolation` passed, including the step **Prototype node-postgres pool revocation**.
+- `build-and-test` passed, including the website production build, platform dependency audit, typecheck, lint, domain/repository tests, platform build and website browser checks.
+
+This verifies the bounded B3 harness on the exact recorded commit and CI environment. It does not expand the experiment's scope: one direct PostgreSQL database, one node-postgres Pool, one checked-out active connection and one idle connection. The disposable administrator still supplies the termination authority. It is not evidence of PgBouncer/transaction-pool behaviour, multiple application processes or pools, connection-creation race closure, least-privilege production revocation, or authority-change serialization.
+
+**B3 result: VERIFIED AS A DISPOSABLE MECHANICS EXPERIMENT ONLY.** Prototype B as a whole remains incomplete; no identity topology or production revocation mechanism is selected or approved.

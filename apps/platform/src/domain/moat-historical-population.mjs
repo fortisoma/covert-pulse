@@ -81,6 +81,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
 
   const seen = new Set();
   const includedRecordIds = [];
+  const recordLedger = [];
   const excludedRecords = [];
   const postSnapshotChanges = [];
   const unresolvedRecords = [];
@@ -97,11 +98,15 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
     const eventAt = instant(record.eventAt, prefix + "eventAt");
     const firstObservedAt = instant(record.firstObservedAt, prefix + "firstObservedAt");
     if (firstObservedAt > asOf) {
-      excludedRecords.push({ recordId, reason: "observed_after_snapshot_cutoff" });
+      const reason = "observed_after_snapshot_cutoff";
+      excludedRecords.push({ recordId, reason });
+      recordLedger.push({ recordId, eventAt: new Date(eventAt).toISOString(), firstObservedAt: new Date(firstObservedAt).toISOString(), disposition: "excluded", reason });
       continue;
     }
     if (eventAt < start || eventAt >= end) {
-      excludedRecords.push({ recordId, reason: "outside_reporting_period" });
+      const reason = "outside_reporting_period";
+      excludedRecords.push({ recordId, reason });
+      recordLedger.push({ recordId, eventAt: new Date(eventAt).toISOString(), firstObservedAt: new Date(firstObservedAt).toISOString(), disposition: "excluded", reason });
       continue;
     }
 
@@ -116,6 +121,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
           message: "A deletion effective and known by the snapshot cutoff requires an explicit metric-specific deletion policy."
         });
         unresolvedRecords.push({ recordId, reason: "deletion_requires_metric_policy", deletionReason });
+        recordLedger.push({ recordId, eventAt: new Date(eventAt).toISOString(), firstObservedAt: new Date(firstObservedAt).toISOString(), disposition: "unresolved", reason: "deletion_requires_metric_policy" });
         continue;
       }
       lifecycle = {
@@ -137,6 +143,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
           message: "A merge effective and known by the snapshot cutoff requires an explicit metric unit-of-analysis decision."
         });
         unresolvedRecords.push({ recordId, reason: "merge_requires_metric_grain_policy", mergedInto });
+        recordLedger.push({ recordId, eventAt: new Date(eventAt).toISOString(), firstObservedAt: new Date(firstObservedAt).toISOString(), disposition: "unresolved", reason: "merge_requires_metric_grain_policy" });
         continue;
       }
       lifecycle = {
@@ -148,6 +155,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
       };
     }
     includedRecordIds.push(recordId);
+    recordLedger.push({ recordId, eventAt: new Date(eventAt).toISOString(), firstObservedAt: new Date(firstObservedAt).toISOString(), disposition: "included" });
     if (lifecycle) postSnapshotChanges.push(lifecycle);
   }
   const visitedMergeNodes = new Set();
@@ -173,6 +181,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
     for (const pathId of path) visitedMergeNodes.add(pathId);
   }
   includedRecordIds.sort();
+  recordLedger.sort((a, b) => a.recordId.localeCompare(b.recordId));
   excludedRecords.sort((a, b) => a.recordId.localeCompare(b.recordId));
   unresolvedRecords.sort((a, b) => a.recordId.localeCompare(b.recordId));
   postSnapshotChanges.sort((a, b) => a.recordId.localeCompare(b.recordId));
@@ -182,13 +191,14 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
     snapshotAsOf: new Date(asOf).toISOString(),
     periodStart: new Date(start).toISOString(), periodEnd: new Date(end).toISOString(),
     sourceRecordCount: records.length,
-    includedRecordIds, excludedRecords, unresolvedRecords, postSnapshotChanges,
+    includedRecordIds, recordLedger, excludedRecords, unresolvedRecords, postSnapshotChanges,
     blockingIssues, hasBlockingIssues: blockingIssues.length > 0
   };
   result.populationDigest = createHash("sha256").update(JSON.stringify(result), "utf8").digest("hex");
   return Object.freeze({
     ...result,
     includedRecordIds: Object.freeze(includedRecordIds),
+    recordLedger: Object.freeze(recordLedger.map(item => Object.freeze(item))),
     excludedRecords: Object.freeze(excludedRecords.map(item => Object.freeze(item))),
     unresolvedRecords: Object.freeze(unresolvedRecords.map(item => Object.freeze(item))),
     postSnapshotChanges: Object.freeze(postSnapshotChanges.map(item => Object.freeze(item))),

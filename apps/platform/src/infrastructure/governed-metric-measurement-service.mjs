@@ -211,7 +211,6 @@ export function createGovernedMetricMeasurementService({
         if (selectionRecordIdsDigest !== coverageManifest.sourceRecordIdsDigest) {
           fail("METRIC_SOURCE_SELECTION_RECORD_SET_MISMATCH", "The selection records do not match the signed source export record-ID set.", 403);
         }
-        const expectedIncluded = new Set(expectedSelection.includedRecordIds);
         const factsById = new Map();
         for (const [index, fact] of (Array.isArray(result.facts) ? result.facts : []).entries()) {
           const recordId = requiredText(fact?.recordId, "facts[" + index + "].recordId", 200);

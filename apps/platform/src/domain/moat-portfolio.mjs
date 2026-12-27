@@ -1,0 +1,279 @@
+/**
+ * Tenant-scoped Deep Moat Portfolio domain service.
+ *
+ * This service is persistence-adapter agnostic. The repository must enforce
+ * tenant scope in its database transaction and append events/audit records
+ * atomically. It is not an authentication boundary: callers must supply a
+ * principal created by the trusted server-side session/membership boundary.
+ *
+ * Maturity proposals are recorded as pending decisions. This service never
+ * approves a proposal or changes an assessment's maturity level.
+ */
+import { DomainError } from "./enquiries.mjs";
+import {
+  MOAT_LIFECYCLE_STAGES,
+  validateMoatAssessment,
+  validateMaturityPromotion
+} from "./moat-assessments.mjs";
+
+const READ_ROLES = new Set(["tenant_owner", "administrator", "manager", "team_member", "read_only"]);
+const WRITE_ROLES = new Set(["tenant_owner", "administrator", "manager"]);
+const REVIEW_ROLES = new Set(["tenant_owner", "administrator"]);
+
+function requirePrincipal(principal, roles) {
+  if (!principal || typeof principal.userId !== "string" ||
+      typeof principal.tenantId !== "string" || typeof principal.role !== "string") {
+    throw new DomainError("AUTHENTICATION_REQUIRED", "A verified tenant principal is required.", 401);
+  }
+  if (!roles.has(principal.role)) {
+    throw new DomainError("FORBIDDEN", "Your role cannot perform this action.", 403);
+  }
+}
+
+function requiredText(value, field, max = 240) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+    throw new DomainError("VALIDATION_ERROR", field + " must contain 1 to " + max + " characters.");
+  }
+  return value.trim();
+}
+
+function expectedVersion(value) {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new DomainError("VERSION_REQUIRED", "expectedVersion must be a positive integer.");
+  }
+}
+
+function snapshot(value) {
+  return Object.freeze(structuredClone(value));
+}
+
+function assertRepository(repository) {
+  if (typeof repository?.withTenantTransaction !== "function") {
+    throw new TypeError("Repository must implement withTenantTransaction().");
+  }
+}
+
+function assertTransaction(tx) {
+  const methods = [
+    "insertMoatAssessment", "getMoatAssessment", "listMoatAssessments",
+    "updateMoatAssessment", "appendMoatEvent", "appendMaturityProposal"
+  ];
+  for (const method of methods) {
+    if (typeof tx?.[method] !== "function") {
+      throw new TypeError("Moat transaction must implement " + method + "().");
+    }
+  }
+}
+
+export function createMoatPortfolioService({ repository, clock = () => new Date(), idFactory }) {
+  assertRepository(repository);
+  if (typeof idFactory !== "function") throw new TypeError("idFactory is required.");
+  if (typeof clock !== "function") throw new TypeError("clock must be a function.");
+
+  async function transaction(principal, work) {
+    return repository.withTenantTransaction(principal, async tx => {
+      assertTransaction(tx);
+      return work(tx);
+    });
+  }
+
+  function timestamp() {
+    const value = clock();
+    if (!(value instanceof Date) || Number.isNaN(value.valueOf())) {
+      throw new TypeError("clock must return a valid Date.");
+    }
+    return value.toISOString();
+  }
+
+  async function appendEvent(tx, principal, assessmentId, eventType, occurredAt, metadata) {
+    await tx.appendMoatEvent({
+      id: idFactory(),
+      tenantId: principal.tenantId,
+      assessmentId,
+      actorUserId: principal.userId,
+      eventType,
+      occurredAt,
+      metadata: structuredClone(metadata)
+    });
+  }
+
+  return Object.freeze({
+    async create(principal, input) {
+      requirePrincipal(principal, WRITE_ROLES);
+      const now = timestamp();
+      const record = validateMoatAssessment({
+        ...input,
+        id: idFactory(),
+        tenantId: principal.tenantId,
+        ownerUserId: principal.userId,
+        maturityLevel: 0,
+        lifecycleStage: "identify"
+      });
+      return transaction(principal, async tx => {
+        await tx.insertMoatAssessment({ ...record, version: 1, createdAt: now, updatedAt: now });
+        await appendEvent(tx, principal, record.id, "moat.assessment_created", now, {
+          version: 1, lifecycleStage: "identify", maturityLevel: 0
+        });
+        return snapshot({ ...record, version: 1, createdAt: now, updatedAt: now });
+      });
+    },
+
+    async createNoMoatRationale(principal, input) {
+      requirePrincipal(principal, WRITE_ROLES);
+      const now = timestamp();
+      const record = Object.freeze({
+        id: idFactory(),
+        tenantId: principal.tenantId,
+        scopeType: requiredText(input?.scopeType, "scopeType", 80),
+        scopeId: requiredText(input?.scopeId, "scopeId", 128),
+        rationale: requiredText(input?.rationale, "rationale", 4000),
+        reviewedBy: principal.userId,
+        reviewAt: requiredText(input?.reviewAt, "reviewAt", 40),
+        createdAt: now,
+        version: 1,
+        disposition: "no_credible_moat_opportunity"
+      });
+      const parsedReviewAt = new Date(record.reviewAt);
+      if (Number.isNaN(parsedReviewAt.valueOf()) || !/[zZ]|[+-][0-9]{2}:[0-9]{2}$/.test(record.reviewAt)) {
+        throw new DomainError("VALIDATION_ERROR", "reviewAt must be an ISO date-time with an explicit timezone.");
+      }
+      return transaction(principal, async tx => {
+        await tx.insertMoatAssessment(record);
+        await appendEvent(tx, principal, record.id, "moat.no_opportunity_recorded", now, {
+          scopeType: record.scopeType, scopeId: record.scopeId, version: 1
+        });
+        return snapshot(record);
+      });
+    },
+
+    async list(principal, { limit = 50 } = {}) {
+      requirePrincipal(principal, READ_ROLES);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new DomainError("VALIDATION_ERROR", "limit must be an integer from 1 to 100.");
+      }
+      return transaction(principal, async tx => (await tx.listMoatAssessments({ limit })).map(snapshot));
+    },
+
+    async get(principal, assessmentId) {
+      requirePrincipal(principal, READ_ROLES);
+      const id = requiredText(assessmentId, "assessmentId", 128);
+      return transaction(principal, async tx => {
+        const record = await tx.getMoatAssessment(id);
+        if (!record) throw new DomainError("NOT_FOUND", "Moat assessment not found.", 404);
+        return snapshot(record);
+      });
+    },
+
+    async update(principal, { assessmentId, expectedVersion: version, changes }) {
+      requirePrincipal(principal, WRITE_ROLES);
+      const id = requiredText(assessmentId, "assessmentId", 128);
+      expectedVersion(version);
+      if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
+        throw new DomainError("VALIDATION_ERROR", "A changes object is required.");
+      }
+      return transaction(principal, async tx => {
+        const current = await tx.getMoatAssessment(id);
+        if (!current) throw new DomainError("NOT_FOUND", "Moat assessment not found.", 404);
+        if (current.version !== version) {
+          throw new DomainError("VERSION_CONFLICT", "This assessment changed elsewhere. Refresh before retrying.", 409);
+        }
+        if (current.disposition) {
+          throw new DomainError("IMMUTABLE_DISPOSITION", "A no-opportunity decision is immutable; create a superseding decision instead.", 409);
+        }
+        const now = timestamp();
+        const candidate = validateMoatAssessment({
+          ...current,
+          ...changes,
+          id: current.id,
+          tenantId: principal.tenantId,
+          ownerUserId: current.ownerUserId,
+          lifecycleStage: current.lifecycleStage,
+          maturityLevel: current.maturityLevel
+        });
+        const updated = await tx.updateMoatAssessment(id, version, {
+          ...candidate, version: version + 1, updatedAt: now
+        });
+        if (!updated) throw new DomainError("VERSION_CONFLICT", "This assessment changed elsewhere. Refresh before retrying.", 409);
+        await appendEvent(tx, principal, id, "moat.assessment_updated", now, {
+          fromVersion: version, toVersion: version + 1
+        });
+        return snapshot(updated);
+      });
+    },
+
+    async advanceLifecycle(principal, { assessmentId, expectedVersion: version, rationale, evidence = [] }) {
+      requirePrincipal(principal, WRITE_ROLES);
+      const id = requiredText(assessmentId, "assessmentId", 128);
+      expectedVersion(version);
+      const cleanRationale = requiredText(rationale, "rationale", 2000);
+      if (!Array.isArray(evidence) || evidence.length > 100) {
+        throw new DomainError("VALIDATION_ERROR", "evidence must contain at most 100 references.");
+      }
+      return transaction(principal, async tx => {
+        const current = await tx.getMoatAssessment(id);
+        if (!current) throw new DomainError("NOT_FOUND", "Moat assessment not found.", 404);
+        if (current.version !== version) {
+          throw new DomainError("VERSION_CONFLICT", "This assessment changed elsewhere. Refresh before retrying.", 409);
+        }
+        const index = MOAT_LIFECYCLE_STAGES.indexOf(current.lifecycleStage);
+        if (index < 0 || index >= MOAT_LIFECYCLE_STAGES.length - 1) {
+          throw new DomainError("LIFECYCLE_COMPLETE", "The lifecycle has no further stage.", 409);
+        }
+        const nextStage = MOAT_LIFECYCLE_STAGES[index + 1];
+        const now = timestamp();
+        const updated = await tx.updateMoatAssessment(id, version, {
+          ...current,
+          lifecycleStage: nextStage,
+          version: version + 1,
+          updatedAt: now
+        });
+        if (!updated) throw new DomainError("VERSION_CONFLICT", "This assessment changed elsewhere. Refresh before retrying.", 409);
+        await appendEvent(tx, principal, id, "moat.lifecycle_advanced", now, {
+          from: current.lifecycleStage, to: nextStage, rationale: cleanRationale,
+          evidence: structuredClone(evidence), maturityLevelUnchanged: current.maturityLevel
+        });
+        return snapshot(updated);
+      });
+    },
+
+    async proposeMaturity(principal, { assessmentId, expectedVersion: version, proposal }) {
+      requirePrincipal(principal, REVIEW_ROLES);
+      const id = requiredText(assessmentId, "assessmentId", 128);
+      expectedVersion(version);
+      return transaction(principal, async tx => {
+        const current = await tx.getMoatAssessment(id);
+        if (!current) throw new DomainError("NOT_FOUND", "Moat assessment not found.", 404);
+        if (current.version !== version) {
+          throw new DomainError("VERSION_CONFLICT", "This assessment changed elsewhere. Refresh before retrying.", 409);
+        }
+        if (current.disposition) {
+          throw new DomainError("INVALID_DISPOSITION", "A no-opportunity decision cannot receive a maturity proposal.");
+        }
+        const decision = validateMaturityPromotion({
+          ...proposal,
+          currentLevel: current.maturityLevel,
+          reviewerUserId: principal.userId
+        });
+        const now = timestamp();
+        const pending = Object.freeze({
+          id: idFactory(),
+          tenantId: principal.tenantId,
+          assessmentId: id,
+          fromLevel: current.maturityLevel,
+          proposedLevel: decision.proposedLevel,
+          proposedBy: principal.userId,
+          rationale: decision.rationale,
+          evidence: decision.evidence,
+          status: "pending_review",
+          createdAt: now
+        });
+        await tx.appendMaturityProposal(pending);
+        await appendEvent(tx, principal, id, "moat.maturity_proposed", now, {
+          proposalId: pending.id, fromLevel: pending.fromLevel,
+          proposedLevel: pending.proposedLevel, status: pending.status
+        });
+        return snapshot(pending);
+      });
+    }
+  });
+}

@@ -122,7 +122,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
     async createNoMoatRationale(principal, input) {
       requirePrincipal(principal, WRITE_ROLES);
       const now = timestamp();
-      const record = Object.freeze({
+      const record = {
         id: idFactory(),
         tenantId: principal.tenantId,
         scopeType: requiredText(input?.scopeType, "scopeType", 80),
@@ -133,12 +133,13 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
         createdAt: now,
         version: 1,
         disposition: "no_credible_moat_opportunity"
-      });
+      };
       const parsedReviewAt = new Date(record.reviewAt);
       if (Number.isNaN(parsedReviewAt.valueOf()) || !/[zZ]|[+-][0-9]{2}:[0-9]{2}$/.test(record.reviewAt)) {
         throw new DomainError("VALIDATION_ERROR", "reviewAt must be an ISO date-time with an explicit timezone.");
       }
       record.reviewAt = parsedReviewAt.toISOString();
+      Object.freeze(record);
       return transaction(principal, async tx => {
         await tx.insertMoatAssessment(record);
         await appendEvent(tx, principal, record.id, "moat.no_opportunity_recorded", now, {

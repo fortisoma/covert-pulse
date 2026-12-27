@@ -101,6 +101,23 @@ test("conformance harness accepts adapter output matching independently evaluate
   assert.equal(result.fixtures[0].evidenceRef, "evidence://crm/golden-december-boundary");
 });
 
+test("conformance harness uses the canonical validated contract identity", () => {
+  const paddedContract = { ...contract, sourceSystem: " crm ", metricId: " lead-response " };
+  const expected = evaluateSourceSelection({ contract: paddedContract, records: sourceRecords, periodStart, periodEnd });
+  const result = validateSourceSelectionConformance({
+    contract: paddedContract,
+    fixtures: [{
+      fixtureId: "canonical-contract-identity",
+      sourceSystem: "crm",
+      provenance: fixtureProvenance("canonical-contract-identity"),
+      sourceRecords, periodStart, periodEnd,
+      adapterResult: { includedRecordIds: expected.includedRecordIds, excludedRecords: expected.excludedRecords }
+    }]
+  });
+  assert.equal(result.fixtures[0].sourceSystem, "crm");
+  assert.equal(result.fixtures[0].metricId, "lead-response");
+});
+
 test("conformance harness rejects adapter selection drift and omitted records", () => {
   assert.throws(() => validateSourceSelectionConformance({
     contract,

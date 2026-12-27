@@ -171,6 +171,12 @@ test("preserves a definitive PostgreSQL SQLSTATE error from COMMIT as a rejected
         error.code = "23514";
         throw error;
       }
+      if (sql.startsWith("SELECT role FROM tenant_memberships")) {
+        return { rows: [{ role: principal.role }] };
+      }
+      if (sql.startsWith("SELECT status FROM tenants")) {
+        return { rows: [{ status: "active" }] };
+      }
       return { rows: [] };
     },
     release(error) { released = true; releaseError = error ?? null; }

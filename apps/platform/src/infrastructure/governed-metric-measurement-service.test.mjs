@@ -1,0 +1,145 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createTenantPrincipalResolver } from "./tenant-principal.mjs";
+import { createGovernedMetricMeasurementService } from "./governed-metric-measurement-service.mjs";
+
+const tenantId = "11111111-1111-4111-8111-111111111111";
+const userId = "22222222-2222-4222-8222-222222222222";
+const purpose = "Measure lead response performance.";
+const bytes = Buffer.from("synthetic tenant source evidence");
+const digest = createHash("sha256").update(bytes).digest("hex");
+const definition = {
+  metricId: "lead-response", name: "Lead response", intent: "Measure timely responses.",
+  numerator: "Eligible enquiries responded to within target.", denominator: "All eligible enquiries.",
+  population: "All eligible enquiries in the requested period.",
+  window: { type: "calendar", length: 30, unit: "days" }, exclusions: ["Test records"],
+  source: "Tenant CRM and telephony", calculationVersion: "1.0.0", unit: "percentage",
+  direction: "increase", limitations: "Adapter completeness applies."
+};
+const periodStart = "2026-12-01T00:00:00.000Z";
+const periodEnd = "2026-12-27T00:00:00.000Z";
+const policy = {
+  version: "reconcile-1.0.0", asOf: "2026-12-27T09:00:00Z", maxAgeSeconds: 7200,
+  absoluteTolerance: 1, relativeTolerance: 0.01, expectedSourceSystems: ["crm", "telephony"]
+};
+async function principal() {
+  const resolver = createTenantPrincipalResolver({
+    sessionVerifier: { verify: async () => ({ issuer: "https://identity.example", subject: "subject-1", expiresAt: Date.parse("2027-01-01T00:00:00Z") }) },
+    membershipDirectory: { resolveActiveMembership: async () => ({ userId, tenantId, role: "tenant_owner" }) },
+    clock: () => Date.parse("2026-12-27T08:00:00Z")
+  });
+  return resolver.resolve({ sessionToken: "opaque-session", requestedTenantId: tenantId });
+}
+function evidence(sourceSystem) {
+  return {
+    ref: "evidence://" + sourceSystem + "/response-events", evidenceType: "source_export",
+    capturedAt: "2026-12-27T08:30:00Z", sourceSystem, sourceOwner: "tenant-owned",
+    rightsBasis: "tenant_provided", permittedPurpose: purpose, retentionClass: "source_controlled",
+    integrity: { algorithm: "sha256", digest }
+  };
+}
+function sourceResult(sourceSystem, overrides = {}) {
+  return {
+    available: true, tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",
+    periodStart, periodEnd, measuredAt: "2026-12-27T08:30:00Z",
+    facts: [
+      { recordId: sourceSystem + "-1", eligible: true, numerator: true },
+      { recordId: sourceSystem + "-2", eligible: true, numerator: false }
+    ],
+    evidence: [evidence(sourceSystem)],
+    populationAssessment: { status: "complete" },
+    limitations: "Synthetic source fixture.",
+    ...overrides
+  };
+}
+function verifier(outcome = "verified") {
+  return {
+    verify: async ({ evidence: item }) => ({
+      evidenceRef: item.ref, verifierId: "test-verifier", checkedAt: "2026-12-27T08:45:00Z",
+      outcome, ...(outcome === "verified" ? {
+        sourceAvailable: true, digestMatched: true, rightsConfirmed: true, purposeAuthorised: true,
+        retentionEnforceable: true, expectedIntegrity: item.integrity, observedIntegrity: item.integrity
+      } : { reason: "Evidence is not currently verifiable.", sourceAvailable: false })
+    })
+  };
+}
+function dependencies({ adapterOverrides = {}, evidenceVerifier = verifier(), expectedSourceSystems = ["crm", "telephony"] } = {}) {
+  const sourceAdapters = Object.fromEntries(expectedSourceSystems.map(source => [source, {
+    readMetricFacts: async () => sourceResult(source, adapterOverrides[source] ?? {})
+  }]));
+  return {
+    metricRegistry: { getMetricDefinition: async () => definition },
+    calculationRegistry: { getMetricCalculation: async () => ({ operation: "percentage", version: "1.0.0" }) },
+    reconciliationPolicyRegistry: { getReconciliationPolicy: async () => ({ ...policy, expectedSourceSystems }) },
+    sourceAdapters, evidenceVerifier, observationIdFactory: (() => { let id = 0; return () => "observation-" + (++id); })(),
+    clock: () => new Date("2026-12-27T09:00:00Z")
+  };
+}
+const request = { metricId: "lead-response", periodStart, periodEnd, purpose };
+
+test("composes tenant-scoped source facts, evidence verification, calculation and reconciliation", async () => {
+  const service = createGovernedMetricMeasurementService(dependencies());
+  const result = await service.measure({ principal: await principal(), ...request });
+  assert.equal(result.status, "reconciled");
+  assert.equal(result.reconciliation.state, "reconciled");
+  assert.equal(result.reconciliation.sourceCount, 2);
+  assert.deepEqual(result.sourceResults.map(item => item.includedRecordCount), [2, 2]);
+  assert.deepEqual(result.reconciliation.sourceValues.map(item => item.value), [50, 50]);
+  assert.ok(Object.isFrozen(result));
+});
+
+test("returns partial when an expected source adapter is not registered", async () => {
+  const deps = dependencies();
+  delete deps.sourceAdapters.telephony;
+  const service = createGovernedMetricMeasurementService(deps);
+  const result = await service.measure({ principal: await principal(), ...request });
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.reconciliation.missingSourceSystems, ["telephony"]);
+});
+
+test("rejects source results outside the verified tenant or requested metric scope", async () => {
+  const crossTenant = createGovernedMetricMeasurementService(dependencies({
+    adapterOverrides: { crm: { tenantId: "33333333-3333-4333-8333-333333333333" } }
+  }));
+  await assert.rejects(() => crossTenant.measure({ principal: await principal(), ...request }), { code: "METRIC_SOURCE_TENANT_SCOPE_MISMATCH" });
+  const wrongMetric = createGovernedMetricMeasurementService(dependencies({
+    adapterOverrides: { crm: { metricId: "different-metric" } }
+  }));
+  await assert.rejects(() => wrongMetric.measure({ principal: await principal(), ...request }), { code: "METRIC_SOURCE_SCOPE_MISMATCH" });
+});
+
+test("preserves incomplete population declarations and unverified evidence as partial", async () => {
+  const incomplete = createGovernedMetricMeasurementService(dependencies({
+    adapterOverrides: { crm: { populationAssessment: { status: "partial", rationale: "Historical records are missing." } } }
+  }));
+  const populationResult = await incomplete.measure({ principal: await principal(), ...request });
+  assert.equal(populationResult.status, "partial");
+  assert.equal(populationResult.sourceResults[0].status, "partial");
+  const unverified = createGovernedMetricMeasurementService(dependencies({ evidenceVerifier: verifier("unavailable") }));
+  const evidenceResult = await unverified.measure({ principal: await principal(), ...request });
+  assert.equal(evidenceResult.status, "partial");
+  assert.equal(evidenceResult.reconciliation.unverifiedEvidenceRefs.length, 2);
+});
+
+test("returns unavailable when every expected source is offline", async () => {
+  const deps = dependencies();
+  for (const adapter of Object.values(deps.sourceAdapters)) adapter.readMetricFacts = async () => ({ available: false });
+  const service = createGovernedMetricMeasurementService(deps);
+  const result = await service.measure({ principal: await principal(), ...request });
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.sourceResults.length, 2);
+});
+
+test("rejects evidence whose source or purpose does not match the measurement request", async () => {
+  const service = createGovernedMetricMeasurementService(dependencies({
+    adapterOverrides: { crm: { evidence: [{ ...evidence("crm"), permittedPurpose: "Unrelated purpose." }] } }
+  }));
+  await assert.rejects(() => service.measure({ principal: await principal(), ...request }), { code: "METRIC_EVIDENCE_SCOPE_MISMATCH" });
+});
+
+test("requires a verified tenant principal and an explicit period", async () => {
+  const service = createGovernedMetricMeasurementService(dependencies());
+  await assert.rejects(() => service.measure({ principal: { tenantId, userId }, ...request }), { code: "AUTHENTICATION_REQUIRED" });
+  await assert.rejects(() => service.measure({ principal: await principal(), ...request, periodEnd: "2026-11-30T00:00:00Z" }), { code: "METRIC_PERIOD_INVALID" });
+});

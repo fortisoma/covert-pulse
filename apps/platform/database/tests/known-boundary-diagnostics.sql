@@ -12,7 +12,7 @@
 --     -f apps/platform/database/tests/known-boundary-diagnostics.sql
 --
 -- No production credentials or customer data. All state changes are rolled
--- back. The script requires an administrative test connection and the fixture
+-- back. The script requires an administrative test connection and the
 -- production-shaped fixture login role covert_pulse_test_runtime_guard.
 
 BEGIN;

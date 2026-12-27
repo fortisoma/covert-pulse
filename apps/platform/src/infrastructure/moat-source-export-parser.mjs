@@ -40,9 +40,12 @@ export function parseGovernedSourceExport({ contract: rawContract, bytes, integr
     minimum: ["value"],
     maximum: ["value"]
   };
-  if (!Object.hasOwn(requiredFactFields, operation) ||
-      requiredFactFields[operation].some(field => !contract.factFields[field])) {
-    fail("SOURCE_EXPORT_FACT_MAPPING_REQUIRED", "The approved source contract must map every field required by the registered metric calculation.");
+  const configuredFactFields = Object.keys(contract.factFields).sort();
+  const requiredFields = requiredFactFields[operation];
+  if (!requiredFields || configuredFactFields.length !== requiredFields.length ||
+      requiredFields.some(field => !contract.factFields[field]) ||
+      configuredFactFields.some(field => !requiredFields.includes(field))) {
+    fail("SOURCE_EXPORT_FACT_MAPPING_REQUIRED", "The approved source contract must map exactly the fields required by the registered metric calculation.");
   }
   if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > 20 * 1024 * 1024) {
     fail("SOURCE_EXPORT_BYTES_INVALID", "The raw source export must be a non-empty byte array no larger than 20 MiB.");

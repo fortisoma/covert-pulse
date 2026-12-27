@@ -9,8 +9,6 @@ import { calculateSourceRecordIdsDigest } from "./source-export-attestation-veri
 const tenantId = "11111111-1111-4111-8111-111111111111";
 const userId = "22222222-2222-4222-8222-222222222222";
 const purpose = "Measure lead response performance.";
-const bytes = Buffer.from("synthetic tenant source evidence");
-const digest = createHash("sha256").update(bytes).digest("hex");
 const definition = {
   metricId: "lead-response", name: "Lead response", intent: "Measure timely responses.",
   numerator: "Eligible enquiries responded to within target.", denominator: "All eligible enquiries.",
@@ -33,12 +31,12 @@ async function principal() {
   });
   return resolver.resolve({ sessionToken: "opaque-session", requestedTenantId: tenantId });
 }
-function evidence(sourceSystem) {
+function evidence(sourceSystem, exportDigest) {
   return {
     ref: "evidence://" + sourceSystem + "/response-events", evidenceType: "source_export",
     capturedAt: "2026-12-27T08:30:00Z", sourceSystem, sourceOwner: "tenant-owned",
     rightsBasis: "tenant_provided", permittedPurpose: purpose, retentionClass: "source_controlled",
-    integrity: { algorithm: "sha256", digest }
+    integrity: { algorithm: "sha256", digest: exportDigest }
   };
 }
 function selectionContract(sourceSystem) {
@@ -66,20 +64,23 @@ function sourceResult(sourceSystem, overrides = {}) {
   const selectionRecords = facts.map(item => ({
     id: item.recordId, createdAt: periodStart, status: "included", deletedAt: null, mergedInto: null
   }));
+  const rawExportBytes = Buffer.from(JSON.stringify({ version: "source-export/v1", records: selectionRecords }), "utf8");
+  const exportDigest = createHash("sha256").update(rawExportBytes).digest("hex");
+  const exportEvidenceRef = "evidence://" + sourceSystem + "/response-events";
   const manifest = {
     tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",
     periodStart, periodEnd, snapshotId: "snapshot-" + sourceSystem,
     selectionVersion: contract.version, selectionContractDigest: calculateSourceSelectionContractDigest(contract),
     sourceRecordIdsDigest: calculateSourceRecordIdsDigest(facts.map(item => item.recordId)),
     extractedAt: "2026-12-27T08:30:00Z",
-    expectedRecordCount: facts.length, evidenceRef: "evidence://" + sourceSystem + "/response-events", includedRecordIds: facts.map(item => item.recordId),
+    expectedRecordCount: facts.length, evidenceRef: exportEvidenceRef, includedRecordIds: facts.map(item => item.recordId),
     excludedRecords: [], pagination: { complete: true, pageCount: 1, terminalCursor: null },
-    integrity: { algorithm: "sha256", digest }
+    integrity: { algorithm: "sha256", digest: exportDigest }
   };
   return {
     available: true, tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",
     periodStart, periodEnd, measuredAt: "2026-12-27T08:30:00Z", facts,
-    coverageManifest: manifest, selectionRecords, evidence: [evidence(sourceSystem)],
+    coverageManifest: manifest, rawExport: { evidenceRef: exportEvidenceRef, bytes: rawExportBytes }, evidence: [evidence(sourceSystem, exportDigest)],
     populationAssessment: { status: "complete" },
     limitations: "Synthetic source fixture.",
     ...overrides

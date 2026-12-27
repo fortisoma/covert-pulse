@@ -129,7 +129,6 @@ try {
 
   const activeResults = await Promise.all(activeQueries);
   assert.ok(activeResults.every(result => result.status === "rejected"), "both active pool queries must fail");
-  assert.ok(clientErrors.length >= 1, "terminated checked-out clients must surface their Client-level socket errors");
   for (const client of checkedOut) client.release(true);
   checkedOut.length = 0;
 

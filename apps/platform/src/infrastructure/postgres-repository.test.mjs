@@ -301,6 +301,7 @@ test("quote repository methods use a complete, defined PostgreSQL projection", a
     await tx.insertQuote(quote);
     await tx.getQuote(quote.id);
     await tx.listQuotes({ enquiryId: quote.enquiryId, status: "draft", limit: 25 });
+    await tx.listDueQuotes({ asOf: "2026-12-27T12:02:00.000Z", limit: 25 });
     await tx.updateQuote(quote.id, 1, {
       status: "issued",
       issuedAt: "2026-12-27T12:01:00.000Z",
@@ -310,7 +311,7 @@ test("quote repository methods use a complete, defined PostgreSQL projection", a
     });
   });
   const quoteCalls = fake.calls.filter(call => call.sql.includes("quotes"));
-  assert.equal(quoteCalls.length, 4);
+  assert.equal(quoteCalls.length, 5);
   for (const call of quoteCalls) {
     assert.match(call.sql, /amount_minor/);
     assert.match(call.sql, /issued_at/);

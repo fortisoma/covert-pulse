@@ -108,21 +108,41 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
       const deletedAt = instant(record.deletedAt, prefix + "deletedAt");
       const deletionObservedAt = instant(record.deletionObservedAt, prefix + "deletionObservedAt");
       const deletionReason = text(record.deletionReason, prefix + "deletionReason", 100);
-      if (deletionObservedAt <= asOf) {
-        excludedRecords.push({ recordId, reason: "deleted_as_of_snapshot", deletionReason, deletedAt: new Date(deletedAt).toISOString() });
+      if (deletionObservedAt <= asOf && deletedAt <= asOf) {
+        blockingIssues.push({
+          recordId, code: "DELETION_METRIC_POLICY_REQUIRED",
+          message: "A deletion effective and known by the snapshot cutoff requires an explicit metric-specific deletion policy."
+        });
+        unresolvedRecords.push({ recordId, reason: "deletion_requires_metric_policy", deletionReason });
         continue;
       }
-      lifecycle = { recordId, change: "deletion", effectiveAt: new Date(deletedAt).toISOString(), observedAt: new Date(deletionObservedAt).toISOString(), reason: deletionReason };
+      lifecycle = {
+        recordId, change: "deletion",
+        effectiveAt: new Date(deletedAt).toISOString(),
+        observedAt: new Date(deletionObservedAt).toISOString(),
+        reason: deletionReason,
+        knownAtSnapshot: deletionObservedAt <= asOf,
+        effectiveAtSnapshot: deletedAt <= asOf
+      };
     } else if (record.mergedInto !== null && record.mergedInto !== undefined) {
       const mergedInto = text(record.mergedInto, prefix + "mergedInto");
       const mergeEffectiveAt = instant(record.mergeEffectiveAt, prefix + "mergeEffectiveAt");
       const mergeObservedAt = instant(record.mergeObservedAt, prefix + "mergeObservedAt");
-      if (mergeObservedAt <= asOf) {
-        blockingIssues.push({ recordId, code: "MERGE_GRAIN_POLICY_REQUIRED", message: "A merge known at the snapshot cutoff requires an explicit metric unit-of-analysis decision." });
-        excludedRecords.push({ recordId, reason: "merge_requires_metric_grain_policy", mergedInto });
+      if (mergeObservedAt <= asOf && mergeEffectiveAt <= asOf) {
+        blockingIssues.push({
+          recordId, code: "MERGE_GRAIN_POLICY_REQUIRED",
+          message: "A merge effective and known by the snapshot cutoff requires an explicit metric unit-of-analysis decision."
+        });
+        unresolvedRecords.push({ recordId, reason: "merge_requires_metric_grain_policy", mergedInto });
         continue;
       }
-      lifecycle = { recordId, change: "merge", targetRecordId: mergedInto, effectiveAt: new Date(mergeEffectiveAt).toISOString(), observedAt: new Date(mergeObservedAt).toISOString() };
+      lifecycle = {
+        recordId, change: "merge", targetRecordId: mergedInto,
+        effectiveAt: new Date(mergeEffectiveAt).toISOString(),
+        observedAt: new Date(mergeObservedAt).toISOString(),
+        knownAtSnapshot: mergeObservedAt <= asOf,
+        effectiveAtSnapshot: mergeEffectiveAt <= asOf
+      };
     }
     includedRecordIds.push(recordId);
     if (lifecycle) postSnapshotChanges.push(lifecycle);

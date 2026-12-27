@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   calculateMetricLifecycleHistoryEventDigest,
   validateMetricLifecyclePolicyHistory
@@ -94,10 +95,7 @@ function historyFixture(decision = "approve", revoke = false) {
 }
 
 function awaitlessDigest(review) {
-  return createHashForTest(JSON.stringify(review));
-}
-function createHashForTest(value) {
-  return globalThis.__testHash(value);
+  return createHash("sha256").update(JSON.stringify(review), "utf8").digest("hex");
 }
 
 test("validates a pending proposal submission as a one-event hash chain", () => {

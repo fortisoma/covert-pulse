@@ -124,3 +124,9 @@ This is a deterministic integrity and transition validator, not durable append-o
 A separate [Metric Lifecycle Governance Ledger Persistence Design Proposal](./moat-lifecycle-governance-ledger-persistence-design.md) now specifies the logical records and security/transaction boundaries required before lifecycle decisions can be persisted. It covers tenant isolation, append-only event records, command receipts, idempotent retries, uncertain-commit recovery, independent authority, hash-chain checkpoints, restore epochs and retention/privacy separation.
 
 This is a design proposal only. It does not define an approved migration, schema, runtime writer, control-plane provider or retention period. In particular, a local hash chain is not tamper-proof against a privileged database rewrite; independent checkpointing and restore protection remain required. Implementation remains blocked pending the relevant session-security, privacy, database-threat and explicit implementation approvals. No lifecycle history is currently persisted and no policy is active.
+
+## 13. Lifecycle command idempotency validation
+
+A pure-domain command-envelope contract now creates a versioned canonical request digest bound to tenant, command type, actor, payload and opaque idempotency key. It distinguishes an absent receipt, exact replay and idempotency-key reuse with a different request digest. It also classifies uncertain commit outcomes: a matching receipt returns the original result; only authoritative primary absence permits retry with the same key; unresolved or replica-backed absence remains unknown.
+
+This does not authenticate the actor, establish authority, read or persist receipts, enforce database uniqueness or implement transactional commit recovery. It is not exactly-once execution. Durable receipt lookup, atomic event/receipt writes and uncertain-commit recovery remain unimplemented.

@@ -65,7 +65,7 @@ function governedEvidence() {
 
 test("publishes the finite normalised deletion-reason vocabulary", () => {
   assert.deepEqual(DELETION_REASON_CATEGORIES, [
-    "user_requested", "privacy_erasure", "duplicate_cleanup", "invalid_record",
+    "customer_requested_removal", "privacy_erasure", "duplicate_cleanup", "invalid_record",
     "retention_expiry", "source_correction", "unknown"
   ]);
 });

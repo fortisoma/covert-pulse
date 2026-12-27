@@ -173,3 +173,12 @@ At commit `6eff2e7e4d119d466703af80af9feee44c8d2127`, both push workflow `521571
 The paired-GUC result is explicit: tenant-only substitution was denied; user-only substitution was denied; changing both caller-settable settings to a different valid tenant/user pair admitted cross-tenant access. The REPEATABLE READ negative control also admitted a protected read after revocation committed, using the transaction's earlier snapshot. Both are expected vulnerability reproductions.
 
 The authority-fence positive ordering result remains bounded to READ COMMITTED and the disposable schema. SERIALIZABLE, production policy coverage, all authority writers, deterministic multi-tenant lock ordering/deadlock behaviour, pooler/fleet semantics and trusted identity provenance remain unresolved. These CI results do not authorize production use, real customer data, or any provider, key, role, migration or deployment decision.
+
+
+### 8.4 B6 exact-head PostgreSQL evidence — commit `3f637488`
+
+Push workflow `52157742994`, PostgreSQL job `161283266896`, completed successfully on exact head `3f637488e447dd8047bbbb2af9115ad555d47788`.
+
+The run verified the node-postgres single-pool and independent-pool revocation prototypes, both transaction-scoped advisory-lock ordering cases, the RLS authority-fence READ COMMITTED experiment, and the paired-GUC and REPEATABLE READ negative controls. It also reproduced the direct-SQL lock bypass and the tenant-suspension preflight race. The paired-GUC test denied tenant-only and user-only substitutions but admitted a different valid tenant/user pair when both caller-settable GUCs were changed. The REPEATABLE READ test admitted a protected read using its pre-revocation snapshot after revocation committed.
+
+These results are bounded to disposable PostgreSQL 16 experiments. The positive mechanics do not establish a production trust boundary. The negative controls confirm unresolved gaps: caller-controlled identity provenance, stale snapshots outside the tested READ COMMITTED condition, SQL paths that do not acquire the authority lock, and tenant-suspension ordering through the existing repository preflight. The tenant-suspension diagnostic rolled back its test write. At the time of this entry, the build-and-test and PR workflows had not yet completed on this head. Production remains blocked.

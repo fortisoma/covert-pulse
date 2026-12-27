@@ -19,7 +19,7 @@ Version `postgres-primary-topology/v1` contains exactly:
 - explicit-timezone issue and expiry timestamps;
 - SHA-256 digests identifying the authority proof and witness proof.
 
-The validator also requires the expected scope and nonce to be supplied independently by the calling server-side flow. It rejects unknown fields, malformed identifiers, invalid epochs, invalid dates, stale/expired evidence, mismatched scope and nonce replay across decisions.
+The validator also requires the expected scope and nonce to be supplied independently by the calling server-side flow. It rejects unknown fields, symbols, accessors, non-enumerable properties, malformed identifiers, invalid epochs, invalid dates, stale/expired evidence, mismatched scope and nonce mismatch.
 
 ## Implemented
 

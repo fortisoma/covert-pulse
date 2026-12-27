@@ -4,6 +4,7 @@ import { validateMetricDefinition, validateGovernedEvidenceReferences } from "..
 import { calculateMetric } from "../domain/moat-calculations.mjs";
 import { reconcileMetricObservations } from "../domain/moat-reconciliation.mjs";
 import { isVerifiedTenantPrincipal } from "./tenant-principal.mjs";
+import { validateSourcePopulationCoverage } from "../domain/moat-source-coverage.mjs";
 
 function fail(code, message, status = 400) {
   throw new DomainError(code, message, status);
@@ -23,12 +24,13 @@ function timestamp(value, field) {
 
 /**
  * Server-composed measurement pipeline. Registries and adapters are trusted
- * server dependencies, never caller-selected. The adapter contract must enforce
- * source-level tenant scope, period selection, population and exclusions.
+ * server dependencies, never caller-selected. Record-level inclusion/exclusion
+ * accounting is bound to a source-native coverage manifest and a separate
+ * independently-verifying source-control dependency before calculation.
  *
- * This service composes those declarations with byte-level evidence verification,
- * deterministic calculations and explicit cross-source reconciliation. It does
- * not persist results or independently prove source population completeness.
+ * This service validates the verifier envelope; the injected verifier must
+ * authenticate source-native export/snapshot evidence rather than trust adapter
+ * booleans. No production verifier is configured by this composition seam.
  */
 export function createGovernedMetricMeasurementService({
   metricRegistry,
@@ -37,6 +39,7 @@ export function createGovernedMetricMeasurementService({
   sourceAdapters,
   sourceAccessPolicy,
   evidenceVerifier,
+  sourceCoverageVerifier,
   observationIdFactory = randomUUID,
   clock = () => new Date()
 }) {
@@ -50,6 +53,7 @@ export function createGovernedMetricMeasurementService({
   }
   if (typeof sourceAccessPolicy?.authorizeMetricRead !== "function") throw new TypeError("A trusted metric source-access policy is required.");
   if (typeof evidenceVerifier?.verify !== "function") throw new TypeError("A governed evidence verifier is required.");
+  if (typeof sourceCoverageVerifier?.verifyCoverage !== "function") throw new TypeError("An independent source coverage verifier is required.");
   if (typeof observationIdFactory !== "function" || typeof clock !== "function") throw new TypeError("Valid ID and clock factories are required.");
 
   const adapters = new Map(Object.entries(sourceAdapters));
@@ -159,6 +163,26 @@ export function createGovernedMetricMeasurementService({
             (population.status === "partial" && (typeof population.rationale !== "string" || !population.rationale.trim()))) {
           fail("METRIC_POPULATION_ASSESSMENT_REQUIRED", "Each adapter must declare population completeness and explain partial coverage.");
         }
+        let coverageVerification;
+        try {
+          coverageVerification = await sourceCoverageVerifier.verifyCoverage({
+            principal, manifest: result.coverageManifest, facts: result.facts,
+            scope: {
+              tenantId: principal.tenantId, sourceSystem, metricId,
+              calculationVersion: definition.calculationVersion, periodStart, periodEnd
+            }
+          });
+        } catch {
+          fail("METRIC_COVERAGE_VERIFIER_UNAVAILABLE", "Independent source coverage verification is unavailable; no metric calculation was performed.", 503);
+        }
+        const coverage = validateSourcePopulationCoverage({
+          manifest: result.coverageManifest, facts: result.facts,
+          verification: coverageVerification,
+          expectedScope: {
+            tenantId: principal.tenantId, sourceSystem, metricId,
+            calculationVersion: definition.calculationVersion, periodStart, periodEnd
+          }
+        });
 
         const calculated = calculateMetric({ definition, calculation, facts: result.facts });
         const measuredAt = timestamp(result.measuredAt, "source.measuredAt");
@@ -181,6 +205,8 @@ export function createGovernedMetricMeasurementService({
           sourceSystem, status: population.status, accessPolicyVersion: accessDecision.policyVersion,
           accessDecisionId: accessDecision.decisionId, postflightDecisionId: postflightDecision.decisionId, includedRecordCount: calculated.includedRecordCount,
           excludedRecordCount: calculated.excludedRecordCount, evidenceCount: evidence.length,
+          coverageSnapshotId: coverage.snapshotId, coverageVerifierId: coverage.verifierId,
+          coverageManifestDigest: coverage.manifestDigest, coveragePageCount: coverage.pageCount,
           unverifiedEvidenceCount: verificationResults.filter(item => item.outcome !== "verified").length,
           populationRationale: rationale
         }));

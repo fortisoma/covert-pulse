@@ -104,15 +104,18 @@ test("rejects caller-supplied principals outside the tenant authentication bound
 
 test("rejects tampering with signed snapshot, scope, digest, record ledger or pagination", async () => {
   const trustedPrincipal = await principal();
+  const original = signedManifest();
   for (const altered of [
     { snapshotId: "other-snapshot" },
     { metricId: "other-metric" },
     { integrity: { algorithm: "sha256", digest: "b".repeat(64) } },
     { includedRecordIds: ["record-2"] },
-    { pagination: { complete: false, pageCount: 3, terminalCursor: null } }
+    { pagination: { complete: false, pageCount: 3, terminalCursor: null } },
+    { sourceAttestation: { ...original.sourceAttestation, attestationId: "attacker-replay-id" } }
   ]) {
+    const changed = { ...original, ...altered, sourceAttestation: altered.sourceAttestation ?? original.sourceAttestation };
     await assert.rejects(() => verifier().verifyCoverage({
-      principal: trustedPrincipal, manifest: signedManifest(altered), facts, scope
+      principal: trustedPrincipal, manifest: changed, facts, scope
     }), { code: "SOURCE_ATTESTATION_SIGNATURE_INVALID" });
   }
 });

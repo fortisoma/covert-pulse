@@ -155,6 +155,17 @@ test("rejects Proxy objects before invoking their traps at every evidence bounda
   assert.equal(trapCalled, false);
 });
 
+test("does not traverse hostile prototype chains when validating the clock", () => {
+  let trapCalled = false;
+  const hostilePrototype = new Proxy({}, {
+    getPrototypeOf() { trapCalled = true; throw new Error("prototype trap invoked"); }
+  });
+  const hostileClock = Object.setPrototypeOf({}, hostilePrototype);
+  assert.throws(() => validatePostgresPrimaryTopologyEvidence({
+    evidence: evidence(), expected: EXPECTED, now: hostileClock
+  }), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_CLOCK_INVALID");
+  assert.equal(trapCalled, false);
+});
 test("rejects accessor-backed validation options without invoking getters", () => {
   let getterCalled = false;
   const options = { evidence: evidence(), expected: EXPECTED, now: NOW };

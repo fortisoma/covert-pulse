@@ -224,3 +224,27 @@ test("preserves a definitive PostgreSQL SQLSTATE error from COMMIT as a rejected
   assert.equal(released, true);
   assert.equal(releaseError, null);
 });
+
+
+test("cancels only a pending tenant-scoped follow-up task with a version guard", async () => {
+  const fake = fakePool();
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await repository.withTenantTransaction(principal, async tx => {
+    await tx.cancelFollowUpTask(
+      "aaaaaaaa-0000-4000-8000-000000000002",
+      4,
+      { updatedAt: "2026-12-27T09:00:00.000Z", version: 5 }
+    );
+  });
+  const update = fake.calls.find(call => call.sql.startsWith("UPDATE follow_up_tasks SET status = 'cancelled'"));
+  assert.ok(update);
+  assert.match(update.sql, /tenant_id = \$1 AND id = \$2 AND version = \$3 AND status = 'pending'/);
+  assert.deepEqual(update.values, [
+    principal.tenantId,
+    "aaaaaaaa-0000-4000-8000-000000000002",
+    4,
+    "2026-12-27T09:00:00.000Z",
+    5
+  ]);
+  assert.equal(fake.calls.at(-1).sql, "COMMIT");
+});

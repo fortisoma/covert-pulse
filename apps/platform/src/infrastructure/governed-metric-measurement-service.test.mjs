@@ -5,6 +5,7 @@ import { createTenantPrincipalResolver } from "./tenant-principal.mjs";
 import { createGovernedMetricMeasurementService } from "./governed-metric-measurement-service.mjs";
 import { calculateSourceSelectionContractDigest } from "../domain/moat-source-selection.mjs";
 import { calculateSourceRecordIdsDigest } from "./source-export-attestation-verifier.mjs";
+import { calculateSourcePageChainDigest } from "../domain/moat-source-page-chain.mjs";
 
 const tenantId = "11111111-1111-4111-8111-111111111111";
 const userId = "22222222-2222-4222-8222-222222222222";
@@ -69,20 +70,28 @@ function sourceResult(sourceSystem, overrides = {}) {
   const rawExportBytes = Buffer.from(JSON.stringify({ version: "source-export/v1", records: selectionRecords }), "utf8");
   const exportDigest = createHash("sha256").update(rawExportBytes).digest("hex");
   const exportEvidenceRef = "evidence://" + sourceSystem + "/response-events";
+  const snapshotId = "snapshot-" + sourceSystem;
+  const pageChain = [{
+    pageNumber: 1, snapshotId, requestCursor: null, nextCursor: null,
+    recordIds: facts.map(item => item.recordId)
+  }];
   const manifest = {
     tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",
-    periodStart, periodEnd, snapshotId: "snapshot-" + sourceSystem,
+    periodStart, periodEnd, snapshotId,
     selectionVersion: contract.version, selectionContractDigest: calculateSourceSelectionContractDigest(contract),
     sourceRecordIdsDigest: calculateSourceRecordIdsDigest(facts.map(item => item.recordId)),
     extractedAt: "2026-12-27T08:30:00Z",
     expectedRecordCount: facts.length, evidenceRef: exportEvidenceRef, includedRecordIds: facts.map(item => item.recordId),
-    excludedRecords: [], pagination: { complete: true, pageCount: 1, terminalCursor: null },
+    excludedRecords: [], pagination: {
+      complete: true, pageCount: 1, terminalCursor: null,
+      pageChainDigest: calculateSourcePageChainDigest(pageChain)
+    },
     integrity: { algorithm: "sha256", digest: exportDigest }
   };
   return {
     available: true, tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",
     periodStart, periodEnd, measuredAt: "2026-12-27T08:30:00Z", facts,
-    coverageManifest: manifest, rawExport: { evidenceRef: exportEvidenceRef, bytes: rawExportBytes }, evidence: [evidence(sourceSystem, exportDigest)],
+    coverageManifest: manifest, pageChain, rawExport: { evidenceRef: exportEvidenceRef, bytes: rawExportBytes }, evidence: [evidence(sourceSystem, exportDigest)],
     populationAssessment: { status: "complete" },
     limitations: "Synthetic source fixture.",
     ...overrides

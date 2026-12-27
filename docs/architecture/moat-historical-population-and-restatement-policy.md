@@ -119,3 +119,8 @@ The currently supported transitions are `proposal_submitted → review_decided` 
 
 This is a deterministic integrity and transition validator, not durable append-only storage. It does not authenticate actors, establish revocation authority, prevent a privileged database operator from rewriting stored history, provide transactional uniqueness or concurrency control, or make policies active. Durable storage, database permissions, trusted identity/authority, independent audit and restore/recovery controls remain separate security gates. No history is currently persisted and the historical population evaluator still blocks effective-and-known lifecycle events.
 
+## 12. Durable governance ledger design proposal
+
+A separate [Metric Lifecycle Governance Ledger Persistence Design Proposal](./moat-lifecycle-governance-ledger-persistence-design.md) now specifies the logical records and security/transaction boundaries required before lifecycle decisions can be persisted. It covers tenant isolation, append-only event records, command receipts, idempotent retries, uncertain-commit recovery, independent authority, hash-chain checkpoints, restore epochs and retention/privacy separation.
+
+This is a design proposal only. It does not define an approved migration, schema, runtime writer, control-plane provider or retention period. In particular, a local hash chain is not tamper-proof against a privileged database rewrite; independent checkpointing and restore protection remain required. Implementation remains blocked pending the relevant session-security, privacy, database-threat and explicit implementation approvals. No lifecycle history is currently persisted and no policy is active.

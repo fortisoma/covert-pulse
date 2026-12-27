@@ -279,6 +279,31 @@ export function createPostgresRepository({ pool }) {
               [tenantId,requireUuid(id,"invoiceId"),expectedVersion,patch.status,patch.issuedAt,patch.updatedAt,patch.version]);
             return mapInvoice(r.rows[0]);
           },
+          async getCommercialSummary() {
+            const r = await client.query(`
+              SELECT
+                (SELECT COUNT(*) FROM enquiries WHERE tenant_id=$1) AS enquiry_count,
+                (SELECT COUNT(*) FROM quotes WHERE tenant_id=$1 AND status='accepted') AS accepted_quote_count,
+                (SELECT COUNT(DISTINCT enquiry_id) FROM quotes WHERE tenant_id=$1 AND status='accepted') AS accepted_enquiry_count,
+                (SELECT COALESCE(SUM(amount_minor),0) FROM quotes WHERE tenant_id=$1 AND status='accepted') AS accepted_quote_value_minor,
+                (SELECT COUNT(*) FROM invoices WHERE tenant_id=$1 AND status IN ('issued','partially_paid','paid')) AS invoice_count,
+                (SELECT COALESCE(SUM(amount_minor),0) FROM invoices WHERE tenant_id=$1 AND status IN ('issued','partially_paid','paid')) AS invoiced_value_minor,
+                (SELECT COALESCE(SUM(amount_minor),0) FROM invoice_payments WHERE tenant_id=$1 AND entry_type='receipt') AS gross_receipts_minor,
+                (SELECT COALESCE(SUM(amount_minor),0) FROM invoice_payments WHERE tenant_id=$1 AND entry_type='refund') AS refunds_minor,
+                (SELECT COALESCE(SUM(CASE WHEN entry_type='receipt' THEN amount_minor ELSE -amount_minor END),0)
+                   FROM invoice_payments WHERE tenant_id=$1) AS net_collected_minor,
+                (SELECT COALESCE(SUM(i.amount_minor-COALESCE(p.net_minor,0)),0)
+                   FROM invoices i
+                   LEFT JOIN (
+                     SELECT invoice_id,
+                       SUM(CASE WHEN entry_type='receipt' THEN amount_minor ELSE -amount_minor END) AS net_minor
+                     FROM invoice_payments WHERE tenant_id=$1 GROUP BY invoice_id
+                   ) p ON p.invoice_id=i.id
+                   WHERE i.tenant_id=$1 AND i.status IN ('issued','partially_paid','paid')
+                ) AS outstanding_minor
+            `, [tenantId]);
+            return r.rows[0];
+          },
           async listInvoicePayments(invoiceId) {
             const r = await client.query(`SELECT ${INVOICE_PAYMENT_COLUMNS} FROM invoice_payments
               WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY received_at ASC,id ASC`,

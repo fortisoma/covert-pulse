@@ -61,6 +61,11 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
     fail("HISTORICAL_POPULATION_SNAPSHOT_REQUIRED", "A source snapshot descriptor is required.");
   }
   const snapshotId = text(snapshot.snapshotId, "snapshot.snapshotId");
+  const sourceSystem = text(snapshot.sourceSystem, "snapshot.sourceSystem", 120);
+  const queryFingerprint = text(snapshot.queryFingerprint, "snapshot.queryFingerprint", 64).toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(queryFingerprint)) {
+    fail("HISTORICAL_POPULATION_QUERY_FINGERPRINT_INVALID", "snapshot.queryFingerprint must be a SHA-256 hex digest.");
+  }
   const contractId = text(snapshot.contractId, "snapshot.contractId");
   const contractVersion = text(snapshot.contractVersion, "snapshot.contractVersion", 100);
   const metricId = text(snapshot.metricId, "snapshot.metricId", 100);
@@ -187,7 +192,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
   postSnapshotChanges.sort((a, b) => a.recordId.localeCompare(b.recordId));
   blockingIssues.sort((a, b) => a.recordId.localeCompare(b.recordId) || a.code.localeCompare(b.code));
   const result = {
-    snapshotId, contractId, contractVersion, metricId, timezone,
+    snapshotId, sourceSystem, queryFingerprint, contractId, contractVersion, metricId, timezone,
     snapshotAsOf: new Date(asOf).toISOString(),
     periodStart: new Date(start).toISOString(), periodEnd: new Date(end).toISOString(),
     sourceRecordCount: records.length,

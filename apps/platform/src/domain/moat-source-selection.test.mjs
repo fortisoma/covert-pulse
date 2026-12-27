@@ -64,6 +64,22 @@ test("contract digest is deterministic and changes when selection semantics chan
   assert.notEqual(calculateSourceSelectionContractDigest(contract), calculateSourceSelectionContractDigest({ ...contract, includedStatuses: ["new"] }));
 });
 
+test("rejects non-ISO timestamps, impossible dates, invalid clock values and invalid offsets", () => {
+  for (const invalid of [
+    "12/01/2026 00:00:00Z",
+    "2026-02-30T12:00:00Z",
+    "2026-12-01T24:00:00Z",
+    "2026-12-01T12:60:00Z",
+    "2026-12-01T12:00:60Z",
+    "2026-12-01T12:00:00+24:00",
+    "2026-12-01T12:00:00+01:60"
+  ]) {
+    assert.throws(() => evaluateSourceSelection({
+      contract, records: sourceRecords, periodStart: invalid, periodEnd
+    }), { code: "SOURCE_SELECTION_INPUT_INVALID" });
+  }
+});
+
 test("rejects ambiguous periods, duplicate IDs and unknown statuses only by explicit exclusion", () => {
   assert.throws(() => evaluateSourceSelection({ contract, records: sourceRecords, periodStart: "2026-12-01T00:00:00", periodEnd }), { code: "SOURCE_SELECTION_INPUT_INVALID" });
   assert.throws(() => evaluateSourceSelection({ contract, records: [sourceRecords[0], sourceRecords[0]], periodStart, periodEnd }), { code: "SOURCE_SELECTION_DUPLICATE_RECORD" });

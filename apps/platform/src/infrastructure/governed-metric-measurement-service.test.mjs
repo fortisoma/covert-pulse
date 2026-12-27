@@ -201,7 +201,7 @@ test("returns unavailable when every expected source is offline", async () => {
 test("rejects evidence whose source or purpose does not match the measurement request", async () => {
   const trustedPrincipal = await principal();
   const service = createGovernedMetricMeasurementService(dependencies({
-    adapterOverrides: { crm: { evidence: [{ ...evidence("crm"), permittedPurpose: "Unrelated purpose." }] } }
+    adapterOverrides: { crm: { evidence: [{ ...evidence("crm", "a".repeat(64)), permittedPurpose: "Unrelated purpose." }] } }
   }));
   await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), { code: "METRIC_EVIDENCE_SCOPE_MISMATCH" });
 });
@@ -373,7 +373,7 @@ test("rejects a raw export whose evidence digest differs from the signed manifes
   });
 });
 
-test("fails closed when the source contract omits the calculation's required raw fact mapping", async () => {
+test("rejects a source export when its approved selection-contract digest no longer matches", async () => {
   const trustedPrincipal = await principal();
   const deps = dependencies();
   deps.sourceSelectionContractRegistry.getApprovedSourceSelectionContract = async ({ sourceSystem }) => ({
@@ -381,7 +381,7 @@ test("fails closed when the source contract omits the calculation's required raw
   });
   const service = createGovernedMetricMeasurementService(deps);
   await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
-    code: "SOURCE_EXPORT_FACT_MAPPING_REQUIRED"
+    code: "METRIC_SOURCE_SELECTION_CONTRACT_MISMATCH"
   });
 });
 

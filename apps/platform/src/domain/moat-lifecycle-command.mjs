@@ -69,16 +69,19 @@ function canonicalValue(value, depth = 0) {
       !Object.prototype.propertyIsEnumerable.call(value, key))) {
     fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads cannot contain symbols or non-enumerable properties.");
   }
-  const output = {};
-  for (const key of ownKeys.sort()) {
-    if (value[key] === undefined) {
+  const entries = ownKeys.map(key => ({
+    key: key.normalize("NFC"),
+    value: value[key]
+  })).sort((left, right) => left.key < right.key ? -1 : left.key > right.key ? 1 : 0);
+  const output = Object.create(null);
+  for (const entry of entries) {
+    if (entry.value === undefined) {
       fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads cannot contain undefined values.");
     }
-    const normalisedKey = key.normalize("NFC");
-    if (Object.hasOwn(output, normalisedKey)) {
+    if (Object.hasOwn(output, entry.key)) {
       fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payload keys must remain unique after Unicode normalisation.");
     }
-    output[normalisedKey] = canonicalValue(value[key], depth + 1);
+    output[entry.key] = canonicalValue(entry.value, depth + 1);
   }
   return output;
 }
@@ -117,7 +120,7 @@ function canonicalTimestamp(value, field) {
   if (calendar.getUTCFullYear() !== Number(year) || calendar.getUTCMonth() !== Number(month) - 1 ||
       calendar.getUTCDate() !== Number(day) || Number(hour) > 23 || Number(minute) > 59 ||
       Number(second) > 59 || (offset !== "Z" &&
-        (Number(offset.slice(1, 3)) > 14 || Number(offset.slice(4, 6)) > 59)) ||
+        (Number(offset.slice(1, 3)) > 14 || Number(offset.slice(4, 6)) > 59 ||\n          (Number(offset.slice(1, 3)) === 14 && Number(offset.slice(4, 6)) !== 0))) ||
       !Number.isFinite(Date.parse(value))) {
     fail("MOAT_LIFECYCLE_RECEIPT_INVALID", field + " contains an invalid calendar date, clock time or UTC offset.");
   }

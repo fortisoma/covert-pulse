@@ -197,12 +197,6 @@ export function createSourceExportAttestationVerifier({
       if (payload.expectedRecordCount !== facts.length) {
         fail("SOURCE_ATTESTATION_COUNT_MISMATCH", "The signed source export count does not match the returned fact population.", 403);
       }
-      const actualRecordIdsDigest = calculateSourceRecordIdsDigest(facts.map((fact, index) =>
-        requiredText(fact?.recordId, "facts[" + index + "].recordId", 200)
-      ));
-      if (actualRecordIdsDigest !== payload.sourceRecordIdsDigest) {
-        fail("SOURCE_ATTESTATION_RECORD_SET_MISMATCH", "The returned source records do not match the record-ID set authenticated by the source attestation.", 403);
-      }
       let signatureValid = false;
       try {
         signatureValid = verifySignature(
@@ -215,6 +209,12 @@ export function createSourceExportAttestationVerifier({
         fail("SOURCE_ATTESTATION_KEY_INVALID", "The registered source public key or signature could not be validated.", 403);
       }
       if (!signatureValid) fail("SOURCE_ATTESTATION_SIGNATURE_INVALID", "The source export attestation signature is invalid.", 403);
+      const actualRecordIdsDigest = calculateSourceRecordIdsDigest(facts.map((fact, index) =>
+        requiredText(fact?.recordId, "facts[" + index + "].recordId", 200)
+      ));
+      if (actualRecordIdsDigest !== payload.sourceRecordIdsDigest) {
+        fail("SOURCE_ATTESTATION_RECORD_SET_MISMATCH", "The returned source records do not match the record-ID set authenticated by the source attestation.", 403);
+      }
       if (payload.tenantId !== principal.tenantId ||
           payload.sourceSystem !== scope.sourceSystem || payload.metricId !== scope.metricId ||
           payload.calculationVersion !== scope.calculationVersion ||

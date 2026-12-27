@@ -40,14 +40,22 @@ function evidence(sourceSystem) {
   };
 }
 function sourceResult(sourceSystem, overrides = {}) {
+  const facts = [
+    { recordId: sourceSystem + "-1", eligible: true, numerator: true },
+    { recordId: sourceSystem + "-2", eligible: true, numerator: false }
+  ];
+  const manifest = {
+    tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",
+    periodStart, periodEnd, snapshotId: "snapshot-" + sourceSystem,
+    selectionVersion: "lead-response-selection-1.0.0", extractedAt: "2026-12-27T08:30:00Z",
+    expectedRecordCount: facts.length, includedRecordIds: facts.map(item => item.recordId),
+    excludedRecords: [], pagination: { complete: true, pageCount: 1, terminalCursor: null },
+    integrity: { algorithm: "sha256", digest }
+  };
   return {
     available: true, tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",
-    periodStart, periodEnd, measuredAt: "2026-12-27T08:30:00Z",
-    facts: [
-      { recordId: sourceSystem + "-1", eligible: true, numerator: true },
-      { recordId: sourceSystem + "-2", eligible: true, numerator: false }
-    ],
-    evidence: [evidence(sourceSystem)],
+    periodStart, periodEnd, measuredAt: "2026-12-27T08:30:00Z", facts,
+    coverageManifest: manifest, evidence: [evidence(sourceSystem)],
     populationAssessment: { status: "complete" },
     limitations: "Synthetic source fixture.",
     ...overrides
@@ -73,7 +81,19 @@ function dependencies({ adapterOverrides = {}, evidenceVerifier = verifier(), ex
     calculationRegistry: { getMetricCalculation: async () => ({ operation: "percentage", version: "1.0.0" }) },
     reconciliationPolicyRegistry: { getReconciliationPolicy: async () => ({ ...policy, expectedSourceSystems }) },
     sourceAdapters, sourceAccessPolicy: { authorizeMetricRead: async () => ({ allowed: true, policyVersion: "metric-access-1.0.0", decisionId: "metric-access-decision" }) },
-    evidenceVerifier, observationIdFactory: (() => { let id = 0; return () => "observation-" + (++id); })(),
+    evidenceVerifier,
+    sourceCoverageVerifier: { verifyCoverage: async ({ manifest, scope, facts }) => ({
+      outcome: "verified", independentSourceControlVerified: true,
+      manifestDigest: manifest.integrity.digest, manifestDigestAlgorithm: manifest.integrity.algorithm,
+      snapshotId: manifest.snapshotId, ...scope,
+      expectedRecordCount: manifest.expectedRecordCount,
+      includedRecordCount: manifest.includedRecordIds.length,
+      excludedRecordCount: manifest.excludedRecords.length,
+      paginationComplete: manifest.pagination.complete,
+      verifierId: "source-control-verifier", verificationId: "coverage-verification-" + manifest.snapshotId,
+      checkedAt: "2026-12-27T08:45:00Z"
+    }) },
+    observationIdFactory: (() => { let id = 0; return () => "observation-" + (++id); })(),
     clock: () => new Date("2026-12-27T09:00:00Z")
   };
 }

@@ -20,6 +20,9 @@ The first migration creates tenants, identity-provider subject mappings, members
 
 Row-level security is enabled and forced for tenant metadata, identity mappings, tenant memberships, enquiries, audit events, quotations, invoices and invoice payment entries. Payment entries reject UPDATE and DELETE; corrections must be represented by additional ledger entries. The authenticated request boundary's runtime-role readiness check requires invoice SELECT/INSERT/UPDATE and payment SELECT/INSERT while explicitly rejecting payment UPDATE/DELETE privileges. Missing tenant context returns no rows and denies writes. Cross-tenant writes are rejected by policy.
 
+
+The commercial reporting service reads a single tenant-scoped aggregate inside the normal verified tenant transaction. It keeps accepted quotation value, issued invoice value, gross receipts, refunds, net cash collected and outstanding balances separate. Cash collected is calculated from immutable receipt/refund ledger entries, not from enquiry, quotation or invoice status.
+
 ## Verification
 
 `tests/tenant-isolation.sql` is an executable integration test intended for a disposable PostgreSQL database. It verifies read isolation, cross-tenant write rejection, append-only audit and payment-ledger behaviour, invoice/payment tenant isolation, and the restricted identity lookup function, including revoked and cross-tenant membership rejection. Never run it against a database containing customer data.

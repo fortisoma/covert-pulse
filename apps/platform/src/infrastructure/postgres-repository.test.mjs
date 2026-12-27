@@ -282,3 +282,44 @@ test("follow-up cancellation, activity and audit remain atomic when the audit wr
   assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
   assert.equal(fake.released, true);
 });
+
+
+test("quote repository methods use a complete, defined PostgreSQL projection", async () => {
+  const fake = fakePool();
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await repository.withTenantTransaction(principal, async tx => {
+    const quote = {
+      id: "aaaaaaaa-0000-4000-8000-000000000010",
+      enquiryId: "aaaaaaaa-0000-4000-8000-000000000001",
+      reference: "CP-001",
+      description: "Office cleaning",
+      amountMinor: 12500,
+      expiresAt: "2027-01-31T23:59:59.000Z",
+      createdAt: "2026-12-27T12:00:00.000Z",
+      updatedAt: "2026-12-27T12:00:00.000Z"
+    };
+    await tx.insertQuote(quote);
+    await tx.getQuote(quote.id);
+    await tx.listQuotes({ enquiryId: quote.enquiryId, status: "draft", limit: 25 });
+    await tx.updateQuote(quote.id, 1, {
+      status: "issued",
+      issuedAt: "2026-12-27T12:01:00.000Z",
+      decidedAt: null,
+      updatedAt: "2026-12-27T12:01:00.000Z",
+      version: 2
+    });
+  });
+  const quoteCalls = fake.calls.filter(call =>
+    call.sql.includes("quotes") || call.sql.includes("quotes")
+  );
+  assert.equal(quoteCalls.length, 4);
+  for (const call of quoteCalls) {
+    assert.match(call.sql, /amount_minor/);
+    assert.match(call.sql, /issued_at/);
+    assert.match(call.sql, /expires_at/);
+    assert.match(call.sql, /decided_at/);
+    assert.match(call.sql, /created_by/);
+    assert.match(call.sql, /version/);
+  }
+  assert.equal(fake.calls.at(-1).sql, "COMMIT");
+});

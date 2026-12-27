@@ -30,6 +30,22 @@ function observation({id, source, value, state = "reconciled", rationale = null,
     limitations: "Pilot cohort only."
   };
 }
+function verification(source, outcome = "verified") {
+  const base = {
+    evidenceRef: "evidence://" + source + "/response-events",
+    verifierId: "trusted-adapter",
+    checkedAt: "2026-12-27T08:30:00Z",
+    outcome
+  };
+  if (outcome !== "verified") return {...base, reason:"Source evidence is not currently verifiable."};
+  return {
+    ...base, sourceAvailable:true, digestMatched:true, rightsConfirmed:true,
+    purposeAuthorised:true, retentionEnforceable:true,
+    expectedIntegrity:{algorithm:"sha256",digest:"a".repeat(64)},
+    observedIntegrity:{algorithm:"sha256",digest:"a".repeat(64)}
+  };
+}
+const verifiedBoth = [verification("crm"), verification("telephony")];
 const policy = {
   version: "reconcile-1.0.0",
   asOf: "2026-12-27T09:00:00Z",
@@ -52,7 +68,7 @@ test("reconciles complete, fresh source observations within declared tolerance",
 });
 
 test("marks missing and stale sources partial rather than silently treating them as complete", () => {
-  const missing = reconcileMetricObservations({policy, observations:[observation({id:"obs-1",source:"crm",value:80})]});
+  const missing = reconcileMetricObservations({policy, evidenceVerifications:[verification("crm")], observations:[observation({id:"obs-1",source:"crm",value:80})]});
   assert.equal(missing.state, "partial");
   assert.deepEqual(missing.missingSourceSystems, ["telephony"]);
   const stale = reconcileMetricObservations({
@@ -98,7 +114,7 @@ test("rejects mismatched periods, units, unexpected sources and ambiguous source
   }), {code:"METRIC_OBSERVATION_SOURCE_UNEXPECTED"});
   const ambiguous = observation({id:"one",source:"crm",value:80});
   ambiguous.evidence.push({...ambiguous.evidence[0],ref:"evidence://telephony/second",sourceSystem:"telephony"});
-  assert.throws(() => reconcileMetricObservations({policy,observations:[ambiguous]}), {code:"METRIC_OBSERVATION_SOURCE_AMBIGUOUS"});
+  assert.throws(() => reconcileMetricObservations({policy,evidenceVerifications:verifiedBoth,observations:[ambiguous]}), {code:"METRIC_OBSERVATION_SOURCE_AMBIGUOUS"});
 });
 
 test("requires explicit bounded policy and preserves upstream conflict states", () => {
@@ -108,4 +124,29 @@ test("requires explicit bounded policy and preserves upstream conflict states", 
     observations: [observation({id:"one",source:"crm",value:80,state:"partial",rationale:"One source has an incomplete population."}), observation({id:"two",source:"telephony",value:80})]
   });
   assert.equal(result.state, "partial");
+});
+
+test("does not report reconciliation when governed evidence is missing or unverified", () => {
+  const missing = reconcileMetricObservations({
+    policy, observations:[observation({id:"one",source:"crm",value:80}), observation({id:"two",source:"telephony",value:80})]
+  });
+  assert.equal(missing.state, "partial");
+  assert.equal(missing.unverifiedEvidenceRefs.length, 2);
+  const unavailable = reconcileMetricObservations({
+    policy,
+    evidenceVerifications:[verification("crm"), verification("telephony","unavailable")],
+    observations:[observation({id:"one",source:"crm",value:80}), observation({id:"two",source:"telephony",value:80})]
+  });
+  assert.equal(unavailable.state, "partial");
+  assert.deepEqual(unavailable.unverifiedEvidenceRefs, ["evidence://telephony/response-events"]);
+});
+
+test("rejects a verification envelope bound to a different evidence digest", () => {
+  const wrong = verification("crm");
+  wrong.expectedIntegrity = {algorithm:"sha256",digest:"b".repeat(64)};
+  wrong.observedIntegrity = {algorithm:"sha256",digest:"b".repeat(64)};
+  assert.throws(() => reconcileMetricObservations({
+    policy, evidenceVerifications:[wrong],
+    observations:[observation({id:"one",source:"crm",value:80})]
+  }), {code:"METRIC_EVIDENCE_VERIFICATION_REFERENCE_MISMATCH"});
 });

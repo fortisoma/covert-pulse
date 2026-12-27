@@ -13,7 +13,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const SESSION_VALUE = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
 const PROTECTED_TABLES = [
   "app_users", "tenant_memberships", "tenants", "enquiries",
-  "follow_up_tasks", "enquiry_activities", "audit_events", "quotes", "invoices", "invoice_payments"
+  "follow_up_tasks", "enquiry_activities", "audit_events", "quotes", "invoices", "invoice_payments", "invoice_payment_idempotency"
 ];
 
 function boundaryError(message, code, status) {
@@ -175,7 +175,9 @@ export async function assertPostgresRuntimeRole({ pool } = {}) {
              ('invoices', 'SELECT', true), ('invoices', 'INSERT', true),
              ('invoices', 'UPDATE', true), ('invoices', 'DELETE', false),
              ('invoice_payments', 'SELECT', true), ('invoice_payments', 'INSERT', true),
-             ('invoice_payments', 'UPDATE', false), ('invoice_payments', 'DELETE', false)
+             ('invoice_payments', 'UPDATE', false), ('invoice_payments', 'DELETE', false),
+             ('invoice_payment_idempotency', 'SELECT', true), ('invoice_payment_idempotency', 'INSERT', true),
+             ('invoice_payment_idempotency', 'UPDATE', true), ('invoice_payment_idempotency', 'DELETE', false)
          )
          SELECT bool_and(
            has_table_privilege(
@@ -191,7 +193,7 @@ export async function assertPostgresRuntimeRole({ pool } = {}) {
            VALUES
              ('app_users'), ('tenant_memberships'), ('tenants'), ('enquiries'),
              ('follow_up_tasks'), ('enquiry_activities'), ('audit_events'), ('quotes'),
-             ('invoices'), ('invoice_payments')
+             ('invoices'), ('invoice_payments'), ('invoice_payment_idempotency')
          )
          SELECT bool_and(
            NOT has_table_privilege(role.oid, format('public.%I', table_name), 'TRUNCATE')

@@ -256,7 +256,6 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
         const decision = validateMaturityPromotion({
           ...proposal,
           currentLevel: current.maturityLevel,
-          reviewerUserId: principal.userId
         });
         const now = timestamp();
         const pending = Object.freeze({

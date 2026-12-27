@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createTenantPrincipalResolver } from "./tenant-principal.mjs";
+import { calculateSourceSelectionContractDigest } from "../domain/moat-source-selection.mjs";
 import {
   calculateSourceRecordIdsDigest,
   serializeSourceExportAttestationPayload,
@@ -15,6 +16,13 @@ const scope = {
   calculationVersion: "1.0.0", periodStart: "2026-12-01T00:00:00.000Z",
   periodEnd: "2026-12-27T00:00:00.000Z"
 };
+const selectionContract = {
+  contractId: "crm-lead-response-population", version: "1.0.0", sourceSystem: "crm",
+  timezone: "Europe/London",
+  fields: { recordId: "id", timestamp: "createdAt", status: "status", deletedAt: "deletedAt", mergedInto: "mergedInto" },
+  intervalBoundary: "[start,end)", deletedRecordPolicy: "exclude", mergedRecordPolicy: "exclude",
+  duplicateRecordPolicy: "reject", includedStatuses: ["new", "qualified"], excludedStatuses: ["test", "spam"]
+};
 const facts = [
   { recordId: "record-1", eligible: true, evidenceRef: "evidence://crm/export" },
   { recordId: "record-2", eligible: false, evidenceRef: "evidence://crm/export" }
@@ -22,6 +30,7 @@ const facts = [
 const manifestBase = {
   ...scope, snapshotId: "export-2026-12-27", selectionVersion: "selection-1.0.0",
   sourceRecordIdsDigest: calculateSourceRecordIdsDigest(facts.map(item => item.recordId)),
+  selectionContractDigest: calculateSourceSelectionContractDigest(selectionContract),
   extractedAt: "2026-12-27T08:30:00Z", expectedRecordCount: 2,
   evidenceRef: "evidence://crm/export",
   includedRecordIds: ["record-1"],
@@ -94,6 +103,7 @@ test("verifies a source-native Ed25519 signature bound to tenant, metric, snapsh
   assert.equal(result.includedRecordCount, 1);
   assert.equal(result.excludedRecordCount, 1);
   assert.equal(result.paginationComplete, true);
+  assert.equal(result.selectionContractDigest, manifestBase.selectionContractDigest);
   assert.equal(claim.snapshotId, manifestBase.snapshotId);
   assert.equal(claim.tenantId, tenantId);
   assert.match(claim.scopeDigest, /^[a-f0-9]{64}$/);
@@ -113,6 +123,7 @@ test("rejects tampering with signed snapshot, scope, digest, record ledger or pa
     { metricId: "other-metric" },
     { integrity: { algorithm: "sha256", digest: "b".repeat(64) } },
     { sourceRecordIdsDigest: "b".repeat(64) },
+    { selectionContractDigest: "c".repeat(64) },
     { pagination: { complete: false, pageCount: 3, terminalCursor: null } },
     { sourceAttestation: { ...original.sourceAttestation, attestationId: "attacker-replay-id" } }
   ]) {

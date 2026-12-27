@@ -142,6 +142,26 @@ test("requires exact evidence and expected-scope object shapes and rejects acces
   }), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_INVALID");
 });
 
+test("rejects Proxy objects before invoking their traps at every evidence boundary", () => {
+  let trapCalled = false;
+  const hostile = new Proxy({}, {
+    ownKeys() { trapCalled = true; throw new Error("ownKeys trap invoked"); },
+    getOwnPropertyDescriptor() { trapCalled = true; throw new Error("descriptor trap invoked"); },
+    getPrototypeOf() { trapCalled = true; throw new Error("prototype trap invoked"); }
+  });
+  assert.throws(() => validatePostgresPrimaryTopologyEvidence({ evidence: hostile, expected: EXPECTED, now: NOW }), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_INVALID");
+  assert.throws(() => validatePostgresPrimaryTopologyEvidence({ evidence: evidence(), expected: hostile, now: NOW }), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_INVALID");
+  assert.throws(() => validatePostgresPrimaryTopologyEvidence(hostile), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_INVALID");
+  assert.equal(trapCalled, false);
+});
+
+test("rejects accessor-backed validation options without invoking getters", () => {
+  let getterCalled = false;
+  const options = { evidence: evidence(), expected: EXPECTED, now: NOW };
+  Object.defineProperty(options, "maxAgeMs", { enumerable: true, get() { getterCalled = true; return 10_000; } });
+  assert.throws(() => validatePostgresPrimaryTopologyEvidence(options), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_INVALID");
+  assert.equal(getterCalled, false);
+});
 test("does not accept invalid clocks or freshness settings", () => {
   assert.throws(() => validatePostgresPrimaryTopologyEvidence({
     evidence: evidence(), expected: EXPECTED, now: new Date(Number.NaN)

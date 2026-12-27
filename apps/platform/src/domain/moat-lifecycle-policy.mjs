@@ -176,7 +176,7 @@ export function validateMetricLifecyclePolicyReview({ proposal, proposalDigest, 
       proposal.status !== "pending_review" || typeof proposal.proposalDigest !== "string") {
     fail("MOAT_LIFECYCLE_POLICY_PROPOSAL_INVALID", "A validated pending lifecycle policy proposal is required.");
   }
-  const recomputed = digestProposal({
+  const revalidated = validateMetricLifecyclePolicyProposal({
     proposalId: proposal.proposalId,
     policyId: proposal.policyId,
     version: proposal.version,
@@ -191,10 +191,9 @@ export function validateMetricLifecyclePolicyReview({ proposal, proposalDigest, 
     rationale: proposal.rationale,
     deletionRules: proposal.deletionRules,
     deletionRationales: proposal.deletionRationales,
-    mergeRule: proposal.mergeRule,
-    status: proposal.status
+    mergeRule: proposal.mergeRule
   });
-  if (proposalDigest !== proposal.proposalDigest || recomputed !== proposal.proposalDigest) {
+  if (proposalDigest !== proposal.proposalDigest || revalidated.proposalDigest !== proposal.proposalDigest) {
     fail("MOAT_LIFECYCLE_POLICY_DIGEST_MISMATCH", "The review must reference the unchanged, validated proposal digest.");
   }
   const reviewer = requiredText(reviewerUserId, "reviewerUserId", 128);
@@ -207,6 +206,9 @@ export function validateMetricLifecyclePolicyReview({ proposal, proposalDigest, 
   const reviewedEvidence = validateGovernedEvidenceReferences(evidence, "lifecyclePolicyReview.evidence");
   if (decision === "approve" && reviewedEvidence.length === 0) {
     fail("MOAT_LIFECYCLE_POLICY_EVIDENCE_REQUIRED", "Approving a lifecycle policy requires governed evidence for its source semantics and metric treatment.");
+  }
+  if (reviewedEvidence.some(item => item.sourceOwner !== proposal.tenantId || item.sourceSystem !== proposal.sourceSystem)) {
+    fail("MOAT_LIFECYCLE_POLICY_EVIDENCE_SCOPE_MISMATCH", "Lifecycle policy review evidence must belong to the proposal tenant and source system.");
   }
   return freezeDeep({
     policyId: proposal.policyId,

@@ -181,3 +181,18 @@ test("lists and retrieves only records belonging to the authenticated tenant", a
   assert.equal((await f.service.list(owner)).length, 1);
   await assert.rejects(f.service.get({ ...owner, tenantId: "tenant-b" }, invoice.id), /not found/);
 });
+
+test("retries a receipt with the same idempotency key without creating a second ledger entry", async () => {
+  const f = fixture();
+  const invoice = await issuedInvoice(f);
+  const input = { idempotencyKey: "receipt-retry-001", invoiceId: invoice.id, amountMinor: 3000,
+    reference: "BANK-RETRY", paymentMethod: "bank_transfer" };
+  const first = await f.service.recordReceipt(owner, input);
+  const retry = await f.service.recordReceipt(owner, input);
+  assert.equal(first.replayed, false);
+  assert.equal(retry.replayed, true);
+  assert.equal(retry.payment.id, first.payment.id);
+  assert.equal([...f.payments.values()].length, 1);
+  await assert.rejects(f.service.recordReceipt(owner, { ...input, amountMinor: 3500 }),
+    error => error.code === "IDEMPOTENCY_KEY_REUSED");
+});

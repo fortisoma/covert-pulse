@@ -3,7 +3,7 @@ import { DomainError } from "./enquiries.mjs";
 import { validateGovernedEvidenceReferences } from "./moat-measurements.mjs";
 
 export const DELETION_REASON_CATEGORIES = Object.freeze([
-  "user_requested",
+  "customer_requested_removal",
   "privacy_erasure",
   "duplicate_cleanup",
   "invalid_record",
@@ -95,9 +95,17 @@ export function validateMetricLifecyclePolicyProposal(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     fail("MOAT_LIFECYCLE_POLICY_INPUT_INVALID", "A lifecycle policy proposal is required.");
   }
+  exactKeys(input, [
+    "proposalId", "policyId", "version", "tenantId", "metricId", "calculationVersion",
+    "sourceSystem", "contractId", "contractVersion", "proposerUserId", "proposedAt",
+    "rationale", "deletionRules", "deletionRationales", "mergeRule"
+  ], "proposal");
   const deletionInput = input.deletionRules;
+  const deletionRationaleInput = input.deletionRationales;
   exactKeys(deletionInput, DELETION_REASON_CATEGORIES, "deletionRules");
+  exactKeys(deletionRationaleInput, DELETION_REASON_CATEGORIES, "deletionRationales");
   const deletionRules = {};
+  const deletionRationales = {};
   for (const reason of DELETION_REASON_CATEGORIES) {
     const action = requiredText(deletionInput[reason], "deletionRules." + reason, 40);
     if (!DELETION_ACTIONS.has(action)) {
@@ -113,13 +121,15 @@ export function validateMetricLifecyclePolicyProposal(input) {
       fail("MOAT_LIFECYCLE_POLICY_ACTION_INVALID", "Privacy review is reserved for the privacy_erasure category.");
     }
     deletionRules[reason] = action;
+    deletionRationales[reason] = requiredText(deletionRationaleInput[reason], "deletionRationales." + reason, 1000);
   }
 
   const mergeInput = input.mergeRule;
-  exactKeys(mergeInput, ["unitOfAnalysis", "treatment", "unresolvedTargetAction"], "mergeRule");
+  exactKeys(mergeInput, ["unitOfAnalysis", "treatment", "unresolvedTargetAction", "rationale"], "mergeRule");
   const unitOfAnalysis = requiredText(mergeInput.unitOfAnalysis, "mergeRule.unitOfAnalysis", 40);
   const treatment = requiredText(mergeInput.treatment, "mergeRule.treatment", 40);
   const unresolvedTargetAction = requiredText(mergeInput.unresolvedTargetAction, "mergeRule.unresolvedTargetAction", 40);
+  const mergeRationale = requiredText(mergeInput.rationale, "mergeRule.rationale", 1000);
   if (!MERGE_GRAINS.has(unitOfAnalysis) || !MERGE_TREATMENTS.has(treatment) ||
       unresolvedTargetAction !== "block_measurement") {
     fail("MOAT_LIFECYCLE_POLICY_MERGE_RULE_INVALID", "Merge grain, treatment or unresolved-target action is not supported.");
@@ -145,8 +155,10 @@ export function validateMetricLifecyclePolicyProposal(input) {
     contractVersion: requiredText(input.contractVersion, "contractVersion", 100),
     proposerUserId: requiredText(input.proposerUserId, "proposerUserId", 128),
     proposedAt: isoDateTime(input.proposedAt, "proposedAt"),
+    rationale: requiredText(input.rationale, "rationale", 2000),
     deletionRules: Object.freeze(deletionRules),
-    mergeRule: Object.freeze({ unitOfAnalysis, treatment, unresolvedTargetAction }),
+    deletionRationales: Object.freeze(deletionRationales),
+    mergeRule: Object.freeze({ unitOfAnalysis, treatment, unresolvedTargetAction, rationale: mergeRationale }),
     status: "pending_review"
   };
   const proposalDigest = digestProposal(proposal);
@@ -176,7 +188,9 @@ export function validateMetricLifecyclePolicyReview({ proposal, proposalDigest, 
     contractVersion: proposal.contractVersion,
     proposerUserId: proposal.proposerUserId,
     proposedAt: proposal.proposedAt,
+    rationale: proposal.rationale,
     deletionRules: proposal.deletionRules,
+    deletionRationales: proposal.deletionRationales,
     mergeRule: proposal.mergeRule,
     status: proposal.status
   });

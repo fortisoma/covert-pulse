@@ -255,3 +255,65 @@ test("fails closed when the independent source coverage verifier is unavailable"
     code: "METRIC_COVERAGE_VERIFIER_UNAVAILABLE"
   });
 });
+
+
+test("rejects adapter population drift against the approved source-selection contract", async () => {
+  const trustedPrincipal = await principal();
+  const service = createGovernedMetricMeasurementService(dependencies({
+    adapterOverrides: {
+      crm: {
+        coverageManifest: {
+          ...sourceResult("crm").coverageManifest,
+          includedRecordIds: ["crm-1"],
+          excludedRecords: [{ recordId: "crm-2", reason: "status_not_included" }]
+        }
+      }
+    }
+  }));
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "SOURCE_SELECTION_CONFORMANCE_FAILED"
+  });
+});
+
+test("requires metric fact eligibility to match independently evaluated source records", async () => {
+  const trustedPrincipal = await principal();
+  const service = createGovernedMetricMeasurementService(dependencies({
+    adapterOverrides: {
+      crm: { facts: [
+        { recordId: "crm-1", eligible: false, numerator: true, evidenceRef: "evidence://crm/response-events" },
+        { recordId: "crm-2", eligible: true, numerator: false, evidenceRef: "evidence://crm/response-events" }
+      ] }
+    }
+  }));
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "METRIC_SOURCE_SELECTION_FACT_MISMATCH"
+  });
+});
+
+test("fails before source retrieval when no approved selection contract exists", async () => {
+  const trustedPrincipal = await principal();
+  const deps = dependencies();
+  let reads = 0;
+  for (const adapter of Object.values(deps.sourceAdapters)) {
+    const original = adapter.readMetricFacts;
+    adapter.readMetricFacts = async (...args) => { reads++; return original(...args); };
+  }
+  deps.sourceSelectionContractRegistry.getApprovedSourceSelectionContract = async () => null;
+  const service = createGovernedMetricMeasurementService(deps);
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "METRIC_SOURCE_SELECTION_CONTRACT_REQUIRED"
+  });
+  assert.equal(reads, 0);
+});
+
+test("rejects a source export bound to a different approved selection contract", async () => {
+  const trustedPrincipal = await principal();
+  const deps = dependencies();
+  deps.sourceSelectionContractRegistry.getApprovedSourceSelectionContract = async ({ sourceSystem }) => ({
+    ...selectionContract(sourceSystem), includedStatuses: ["different-status"]
+  });
+  const service = createGovernedMetricMeasurementService(deps);
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "METRIC_SOURCE_SELECTION_CONTRACT_MISMATCH"
+  });
+});

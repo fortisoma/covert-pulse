@@ -318,3 +318,45 @@ test("rejects a source export bound to a different approved selection contract",
     code: "METRIC_SOURCE_SELECTION_CONTRACT_MISMATCH"
   });
 });
+
+test("rejects raw source-export byte tampering before coverage verification or calculation", async () => {
+  const trustedPrincipal = await principal();
+  const deps = dependencies();
+  const original = deps.sourceAdapters.crm.readMetricFacts;
+  let coverageChecks = 0;
+  deps.sourceCoverageVerifier.verifyCoverage = async (...args) => {
+    coverageChecks++;
+    return dependencies().sourceCoverageVerifier.verifyCoverage(...args);
+  };
+  deps.sourceAdapters.crm.readMetricFacts = async (...args) => {
+    const result = await original(...args);
+    const tampered = Buffer.from(result.rawExport.bytes);
+    tampered[tampered.length - 2] ^= 1;
+    return { ...result, rawExport: { ...result.rawExport, bytes: tampered } };
+  };
+  const service = createGovernedMetricMeasurementService(deps);
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "SOURCE_EXPORT_DIGEST_MISMATCH"
+  });
+  assert.equal(coverageChecks, 0);
+});
+
+test("requires raw export bytes to reference the governed export evidence", async () => {
+  const trustedPrincipal = await principal();
+  const service = createGovernedMetricMeasurementService(dependencies({
+    adapterOverrides: { crm: { rawExport: { evidenceRef: "evidence://other/export", bytes: Buffer.from("{}") } } }
+  }));
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "METRIC_SOURCE_EXPORT_BYTES_REQUIRED"
+  });
+});
+
+test("rejects a raw export whose evidence digest differs from the signed manifest", async () => {
+  const trustedPrincipal = await principal();
+  const service = createGovernedMetricMeasurementService(dependencies({
+    adapterOverrides: { crm: { evidence: [ { ...evidence("crm", "a".repeat(64)) } ] } }
+  }));
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), {
+    code: "METRIC_SOURCE_EXPORT_EVIDENCE_MISMATCH"
+  });
+});

@@ -1,3 +1,4 @@
+import { types as nodeTypes } from "node:util";
 import { DomainError } from "../domain/enquiries.mjs";
 
 const EVIDENCE_KEYS = [
@@ -12,6 +13,9 @@ function fail(code, message, status = 409) {
 }
 
 function exactObject(value, expectedKeys, field) {
+  if (value && typeof value === "object" && nodeTypes.isProxy(value)) {
+    fail("POSTGRES_TOPOLOGY_EVIDENCE_INVALID", field + " cannot be a Proxy object.");
+  }
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     fail("POSTGRES_TOPOLOGY_EVIDENCE_INVALID", field + " must be a plain object.");
@@ -64,9 +68,28 @@ function timestamp(value, field) {
  * provider adapter that independently authenticates authority and witness
  * proofs may call this validator and treat its output as authenticated input.
  */
-export function validatePostgresPrimaryTopologyEvidence({
-  evidence, expected, now = new Date(), maxAgeMs = 10_000, allowedClockSkewMs = 1_000
-} = {}) {
+export function validatePostgresPrimaryTopologyEvidence(options = {}) {
+  if (options && typeof options === "object" && nodeTypes.isProxy(options)) {
+    fail("POSTGRES_TOPOLOGY_EVIDENCE_INVALID", "validation options cannot be a Proxy object.");
+  }
+  if (!options || typeof options !== "object" || Array.isArray(options) ||
+      (Object.getPrototypeOf(options) !== Object.prototype && Object.getPrototypeOf(options) !== null)) {
+    fail("POSTGRES_TOPOLOGY_EVIDENCE_INVALID", "validation options must be a plain object.");
+  }
+  const optionKeys = Reflect.ownKeys(options);
+  const allowedOptions = new Set(["evidence", "expected", "now", "maxAgeMs", "allowedClockSkewMs"]);
+  if (optionKeys.some(key => {
+    if (typeof key !== "string" || !allowedOptions.has(key)) return true;
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    return !descriptor || descriptor.enumerable !== true || !Object.hasOwn(descriptor, "value");
+  }) || !Object.hasOwn(options, "evidence") || !Object.hasOwn(options, "expected")) {
+    fail("POSTGRES_TOPOLOGY_EVIDENCE_INVALID", "validation options must contain evidence and expected as enumerable data properties and only supported optional fields.");
+  }
+  const evidence = options.evidence;
+  const expected = options.expected;
+  const now = Object.hasOwn(options, "now") ? options.now : new Date();
+  const maxAgeMs = Object.hasOwn(options, "maxAgeMs") ? options.maxAgeMs : 10_000;
+  const allowedClockSkewMs = Object.hasOwn(options, "allowedClockSkewMs") ? options.allowedClockSkewMs : 1_000;
   exactObject(evidence, EVIDENCE_KEYS, "topology evidence");
   exactObject(expected, ["clusterId", "databaseName", "instanceId", "decisionNonce"], "expected topology scope");
 
@@ -106,9 +129,15 @@ export function validatePostgresPrimaryTopologyEvidence({
 
   const issuedAt = timestamp(evidence.issuedAt, "issuedAt");
   const expiresAt = timestamp(evidence.expiresAt, "expiresAt");
-  const nowMs = now instanceof Date
-    ? now.getTime()
-    : typeof now === "string" ? timestamp(now, "now") : Number.NaN;
+  if (now && typeof now === "object" && nodeTypes.isProxy(now)) {
+    fail("POSTGRES_TOPOLOGY_EVIDENCE_CLOCK_INVALID", "now cannot be a Proxy object.", 503);
+  }
+  let nowMs = Number.NaN;
+  if (typeof now === "string") nowMs = timestamp(now, "now");
+  else if (now instanceof Date) {
+    try { nowMs = Date.prototype.getTime.call(now); }
+    catch { fail("POSTGRES_TOPOLOGY_EVIDENCE_CLOCK_INVALID", "now must be a valid Date or explicit-timezone timestamp.", 503); }
+  }
   if (!Number.isFinite(nowMs) || !Number.isSafeInteger(maxAgeMs) || maxAgeMs < 1 ||
       !Number.isSafeInteger(allowedClockSkewMs) || allowedClockSkewMs < 0) {
     fail("POSTGRES_TOPOLOGY_EVIDENCE_CLOCK_INVALID", "Valid time and freshness settings are required.", 503);

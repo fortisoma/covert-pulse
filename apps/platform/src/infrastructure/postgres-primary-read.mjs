@@ -13,6 +13,14 @@ function requiredText(value, field) {
   return value;
 }
 
+function validateReadQuery(sql, parameters) {
+  if (typeof sql !== "string" || !sql.trim() ||
+      !/^(SELECT|WITH)\\b/i.test(sql.trim()) ||
+      sql.includes(";") || !Array.isArray(parameters)) {
+    throw new TypeError("Only one parameterised SELECT or WITH query is allowed in a primary-read transaction.");
+  }
+}
+
 function isPostgresServerError(error) {
   return typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code) &&
     typeof error?.severity === "string" &&
@@ -73,9 +81,7 @@ export function createPostgresPrimaryReadBoundary({ pool, expectedDatabase } = {
         // same connection and transaction as the primary identity check.
         const result = await work(Object.freeze({
           async query(sql, parameters = []) {
-            if (typeof sql !== "string" || !sql.trim() || !Array.isArray(parameters)) {
-              throw new TypeError("A SQL statement and parameter array are required.");
-            }
+            validateReadQuery(sql, parameters);
             try {
               return await client.query(sql, parameters);
             } catch (error) {

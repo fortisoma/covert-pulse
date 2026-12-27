@@ -26,7 +26,7 @@ UPDATE public.tenants
 SET status = 'suspended'
 WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
-SET LOCAL ROLE covert_pulse_test_runtime;
+SET LOCAL ROLE covert_pulse_test_runtime_guard;
 SELECT set_config('app.tenant_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
 SELECT set_config('app.user_id', '11111111-1111-4111-8111-111111111111', true);
 

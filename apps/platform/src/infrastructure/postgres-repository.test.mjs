@@ -8,7 +8,7 @@ const principal = {
   role: "tenant_owner"
 };
 
-function fakePool({ failOn, membershipRole = 'tenant_owner', tenantStatus = 'active' } = {}) {
+function fakePool({ failOn, membershipRole = 'tenant_owner', tenantStatus = 'active', commercialSummary = null } = {}) {
   const calls = [];
   let released = false;
   let releaseError = null;
@@ -445,4 +445,27 @@ test("invoice, payment, activity and audit writes share one rollback boundary", 
   assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO enquiry_activities")));
   assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO audit_events")));
   assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
+});
+
+
+test("commercial summary uses one tenant-scoped aggregate across pipeline and cash ledger", async () => {
+  const summary = {
+    enquiry_count: "8", accepted_quote_count: "3", accepted_enquiry_count: "2",
+    accepted_quote_value_minor: "25000", invoice_count: "2",
+    invoiced_value_minor: "18000", gross_receipts_minor: "12000",
+    refunds_minor: "2000", net_collected_minor: "10000", outstanding_minor: "8000"
+  };
+  const fake = fakePool({ commercialSummary: summary });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  const result = await repository.withTenantTransaction(principal, tx => tx.getCommercialSummary());
+  assert.deepEqual(result, summary);
+  const query = fake.calls.find(call => call.sql.includes("AS enquiry_count"));
+  assert.ok(query);
+  assert.deepEqual(query.values, [principal.tenantId]);
+  for (const table of ["enquiries", "quotes", "invoices", "invoice_payments"]) {
+    assert.ok(query.sql.includes(table), "aggregate includes " + table);
+  }
+  assert.ok(query.sql.includes("entry_type='receipt'"));
+  assert.ok(query.sql.includes("entry_type='refund'"));
+  assert.equal(fake.calls.at(-1).sql, "COMMIT");
 });

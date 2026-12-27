@@ -43,7 +43,7 @@ function emptyPopulationResult({ definition, operation, populationPolicy, exclud
     operation,
     unit: definition.unit,
     numeratorValue: value,
-    denominatorValue: operation === "count" ? null : 0,
+    denominatorValue: policy.action === "undefined" || operation === "count" ? null : 0,
     value,
     resultState: policy.action === "zero" ? "defined" : "undefined",
     emptyPopulationPolicyVersion: policy.version,

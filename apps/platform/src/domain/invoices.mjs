@@ -189,16 +189,29 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
       });
     },
 
-    async refundReceipt(p, { invoiceId, receiptId, amountMinor, reference = null, receivedAt } = {}) {
+    async refundReceipt(p, { invoiceId, receiptId, amountMinor, reference = null, receivedAt, idempotencyKey } = {}) {
       principal(p, WRITE);
       const id = requiredText(invoiceId, "invoiceId", 128);
       const originalId = requiredText(receiptId, "receiptId", 128);
       const refundMinor = amount(amountMinor);
       const cleanReference = reference == null || reference === "" ? null : requiredText(reference, "reference", 160);
       const received = date(receivedAt ?? clock().toISOString(), "receivedAt");
+      const key = paymentKey(idempotencyKey);
+      const requestHash = paymentRequestHash({ invoiceId: id, entryType: "refund", receiptId: originalId,
+        amountMinor: refundMinor, reference: cleanReference, receivedAt: received });
       return repository.withTenantTransaction(p, async tx => {
         const current = await tx.getInvoice(id, { forUpdate: true });
         if (!current) throw new DomainError("NOT_FOUND", "Invoice not found.", 404);
+        const claim = await tx.claimInvoicePaymentIdempotency({ idempotencyKey: key, requestHash, invoiceId: id, entryType: "refund" });
+        paymentReplay(claim, requestHash, id, "refund");
+        if (claim.paymentId) {
+          const refund = await tx.getInvoicePayment(claim.paymentId);
+          if (!refund) throw new DomainError("PAYMENT_IDEMPOTENCY_INVARIANT", "The original refund record is unavailable.", 500);
+          const entries = await tx.listInvoicePayments(id);
+          const net = entries.reduce((sum, entry) => sum + (entry.entryType === "receipt" ? entry.amountMinor : -entry.amountMinor), 0);
+          return Object.freeze({ invoice: snapshot(current), refund: snapshot(refund), netReceivedMinor: net,
+            outstandingMinor: current.amountMinor - net, replayed: true });
+        }
         if (!["issued", "partially_paid", "paid"].includes(current.status)) throw new DomainError("INVALID_INVOICE_TRANSITION", "This invoice cannot receive a refund.");
         const entries = await tx.listInvoicePayments(id);
         const original = entries.find(entry => entry.id === originalId && entry.entryType === "receipt");
@@ -214,6 +227,7 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
           reversalOfPaymentId: originalId, recordedBy: p.userId, receivedAt: received
         };
         await tx.insertInvoicePayment(payment);
+        if (!await tx.completeInvoicePaymentIdempotency(key, payment.id)) throw new DomainError("PAYMENT_IDEMPOTENCY_INVARIANT", "Payment idempotency claim could not be settled.", 500);
         const newNet = netReceived - refundMinor;
         const updated = await tx.updateInvoice(id, current.version, {
           status: newNet === 0 ? "issued" : "partially_paid",
@@ -230,7 +244,7 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
           action: "invoice.payment_refunded", occurredAt: now,
           metadata: { invoiceId: id, receiptId: originalId, amountMinor: refundMinor, version: updated.version }
         });
-        return Object.freeze({ invoice: snapshot(updated), refund: snapshot(payment), netReceivedMinor: newNet, outstandingMinor: current.amountMinor - newNet });
+        return Object.freeze({ invoice: snapshot(updated), refund: snapshot(payment), netReceivedMinor: newNet, outstandingMinor: current.amountMinor - newNet, replayed: false });
       });
     }
   });

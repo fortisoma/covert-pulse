@@ -35,6 +35,14 @@ function mapTask(row) {
     updatedAt: iso(row.updated_at), version: row.version
   };
 }
+function mapQuote(row) {
+  if (!row) return null;
+  return { id:row.id, tenantId:row.tenant_id, enquiryId:row.enquiry_id,
+    reference:row.reference, description:row.description, amountMinor:Number(row.amount_minor),
+    currency:row.currency, status:row.status, issuedAt:iso(row.issued_at),
+    expiresAt:iso(row.expires_at), decidedAt:iso(row.decided_at), createdBy:row.created_by,
+    createdAt:iso(row.created_at), updatedAt:iso(row.updated_at), version:row.version };
+}
 function mapActivity(row) {
   return {
     id: row.id, tenantId: row.tenant_id, enquiryId: row.enquiry_id,
@@ -189,6 +197,30 @@ export function createPostgresRepository({ pool }) {
                 patch.updatedAt, patch.version]
             );
             return mapTask(result.rows[0]);
+          },
+          async insertQuote(q) {
+            const r = await client.query(`INSERT INTO quotes
+              (id,tenant_id,enquiry_id,reference,description,amount_minor,currency,status,expires_at,created_by,created_at,updated_at,version)
+              VALUES ($1,$2,$3,$4,$5,$6,'GBP','draft',$7,$8,$9,$10,1) RETURNING ${QUOTE_COLUMNS}`,
+              [requireUuid(q.id,"quote.id"),tenantId,requireUuid(q.enquiryId,"quote.enquiryId"),q.reference,q.description,q.amountMinor,q.expiresAt,userId,q.createdAt,q.updatedAt]);
+            return mapQuote(r.rows[0]);
+          },
+          async getQuote(id) {
+            const r=await client.query(`SELECT ${QUOTE_COLUMNS} FROM quotes WHERE tenant_id=$1 AND id=$2 LIMIT 1`,[tenantId,requireUuid(id,"quoteId")]);
+            return mapQuote(r.rows[0]);
+          },
+          async listQuotes({enquiryId,status,limit}) {
+            const r=await client.query(`SELECT ${QUOTE_COLUMNS} FROM quotes WHERE tenant_id=$1
+              AND ($2::uuid IS NULL OR enquiry_id=$2) AND ($3::text IS NULL OR status=$3)
+              ORDER BY created_at DESC,id ASC LIMIT $4`,
+              [tenantId,enquiryId?requireUuid(enquiryId,"enquiryId"):null,status??null,limit]);
+            return r.rows.map(mapQuote);
+          },
+          async updateQuote(id,expectedVersion,patch) {
+            const r=await client.query(`UPDATE quotes SET status=$4,issued_at=$5,decided_at=$6,updated_at=$7,version=$8
+              WHERE tenant_id=$1 AND id=$2 AND version=$3 RETURNING ${QUOTE_COLUMNS}`,
+              [tenantId,requireUuid(id,"quoteId"),expectedVersion,patch.status,patch.issuedAt,patch.decidedAt,patch.updatedAt,patch.version]);
+            return mapQuote(r.rows[0]);
           },
           async appendActivity(event) {
             await client.query(

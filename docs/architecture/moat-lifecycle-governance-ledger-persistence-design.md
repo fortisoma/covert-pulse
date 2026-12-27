@@ -204,3 +204,14 @@ Implementation remains blocked pending approval of the relevant session-security
 A pure-domain command contract now exists at `apps/platform/src/domain/moat-lifecycle-command.mjs`. It creates a deterministic request digest bound to tenant, command type, actor, versioned canonical payload and opaque idempotency key. It resolves an existing receipt as absent, exact replay or key-reuse conflict, and classifies uncertain commit outcomes so an unresolved result is never retried with a new key. Canonical payload handling normalises Unicode, rejects unsupported values and bounds payload size/depth.
 
 This is a validation contract only. It does not authenticate the actor, establish command authority, read a database, persist receipts, enforce uniqueness or perform commit recovery. A caller must obtain receipt state from the authoritative primary and implement the transactional guarantees in sections 3–5. The module's in-memory outputs are not evidence of durable idempotency or exactly-once execution.
+
+
+## 11. Command-envelope integrity hardening
+
+The pure-domain command-envelope implementation now revalidates the complete envelope before receipt resolution. It recomputes the request digest from the tenant, command type, actor and canonical payload rather than trusting a caller-provided digest. The canonical payload is deeply frozen, object keys are normalised and sorted after Unicode normalisation, duplicate normalised keys are rejected, and prototype-sensitive keys are preserved as ordinary data. Sparse arrays, custom array properties, symbols, non-enumerable properties and unsupported values are rejected.
+
+Receipt timestamps now require strict calendar validity, explicit timezone and supported precision. The uncertain-commit classifier validates replay results and requires an explicit boolean for primary-read authority.
+
+Regression tests cover forged digests, altered payloads, unexpected envelope fields, mutation attempts, Unicode key canonicalisation, prototype-sensitive keys, sparse arrays, invalid offsets/timestamps and malformed replay outcomes.
+
+These are pure-domain input-integrity controls only. They do not authenticate command actors, prove authority, establish the trustworthiness of a database receipt, or provide durable exactly-once execution. Those properties still require the transactional persistence and independent security controls described above.

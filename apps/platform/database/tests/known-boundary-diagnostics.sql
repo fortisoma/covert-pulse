@@ -62,6 +62,19 @@ BEGIN
     RAISE NOTICE 'KNOWN GAP REPRODUCED: suspended tenant can read % row(s) from %',
       visible_rows, relation_name;
   END LOOP;
+
+  -- Read visibility is not the whole risk: prove a direct UPDATE also passes
+  -- the current RLS policy for a suspended tenant. The outer transaction rolls
+  -- this fixture mutation back.
+  UPDATE public.enquiries
+  SET summary = 'diagnostic: suspended-tenant write reproduction'
+  WHERE id = 'aaaaaaaa-0000-4000-8000-000000000001';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION
+      'suspension-gap write reproduction did not occur; expected suspended-tenant enquiry UPDATE to affect one fixture row';
+  END IF;
+  RAISE NOTICE
+    'KNOWN GAP REPRODUCED: suspended tenant can UPDATE its enquiry through the runtime role';
 END
 $suspension_gap$;
 
@@ -89,6 +102,18 @@ BEGIN
   RAISE NOTICE
     'KNOWN GAP REPRODUCED: runtime SQL role substituted a valid tenant/user pair and read % enquiry row(s), % invoice row(s)',
     visible_enquiries, visible_invoices;
+
+  -- Prove that the same caller-controlled context also authorises a write
+  -- against Tenant B while this connection originally represented Tenant A.
+  UPDATE public.enquiries
+  SET summary = 'diagnostic: cross-tenant context substitution write'
+  WHERE id = 'bbbbbbbb-0000-4000-8000-000000000001';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION
+      'identity-substitution write reproduction did not occur; expected Tenant B enquiry UPDATE after caller-set GUC replacement';
+  END IF;
+  RAISE NOTICE
+    'KNOWN GAP REPRODUCED: runtime SQL role substituted Tenant B context and UPDATEd a Tenant B enquiry';
 END
 $identity_substitution$;
 

@@ -131,3 +131,20 @@ The migrations define membership/tenant relations and the restricted pre-authent
 ### Negative-control bypass cases to add
 
 Hold an exclusive authority lock in one session and attempt protected work through: (1) direct SELECT/INSERT/UPDATE/DELETE on every RLS relation; (2) every granted SECURITY DEFINER function; (3) trigger-invoking writes and cascades; (4) repository reads, writes and aggregates; (5) a separate pool/client that never acquired the lock; (6) missing, malformed, mismatched and substituted GUC context; and (7) every discovered membership/tenant writer. A successful protected operation while the lock is held demonstrates a bypass. Positive controls after release are mandatory. The current implementation is expected to fail these negative controls; they characterize the gap and are not a security pass.
+
+
+## 8. RLS-enforced authority-fence prototype (CI pending)
+
+A new disposable prototype, `isolated-identity-authority-fence-prototype.mjs`, tests a stronger integration than the cooperative advisory-lock experiment:
+
+- The forced-RLS business-table policy invokes one VOLATILE SECURITY DEFINER predicate in both `USING` and `WITH CHECK`.
+- The predicate obtains the tenant's shared transaction-scoped advisory lock before checking active membership and active tenant status.
+- Membership INSERT/UPDATE/DELETE and tenant status UPDATE/DELETE triggers obtain the corresponding exclusive transaction-scoped lock.
+- The function owner is a dedicated NOLOGIN, non-superuser, NOBYPASSRLS role with SELECT on the authority lookup tables. The runtime role has no direct SELECT on membership or tenant tables and can invoke only the predicate.
+- The test covers a positive active-authority read, protected work ordered before revocation, protected direct SQL ordered after revocation, and a protected read ordered after tenant suspension.
+
+The critical concurrency assertion is that the RLS predicate waits for the exclusive lock, then its post-lock authority query sees the committed inactive/suspended state at READ COMMITTED. This is why the predicate is VOLATILE and why the exact post-wait integration outcome matters; merely acquiring a lock or declaring a function VOLATILE is not sufficient evidence.
+
+The prototype is now wired into PostgreSQL CI, but is **pending exact-head verification**. If it passes, it verifies these mechanics only for the disposable schema, one tenant, PostgreSQL 16 and READ COMMITTED. It does not prove all production RLS policies use the helper, every authority writer is covered, multi-tenant lock ordering is deadlock-safe, lock-key governance is adequate, or pooler/fleet behaviour is correct. It also does not solve caller-controlled GUC identity substitution: the user ID remains supplied through a caller-settable setting, so arbitrary SQL may still impersonate another valid principal. Identity provenance and authority freshness are separate security requirements.
+
+No production migration, grant, runtime role, repository path, provider, credential, or customer-data permission has been changed or approved by this experiment.

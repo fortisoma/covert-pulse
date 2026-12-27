@@ -108,6 +108,14 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test -f apps/platform/database/tests/isolated-identity-prototype.sql
+      - name: Prototype isolated PostgreSQL login identities (disposable credentials; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-login-prototype.sh
       - name: Reproduce tenant suspension ordering gap (diagnostic only; not a security pass)
         env:
           PGPASSWORD: postgres

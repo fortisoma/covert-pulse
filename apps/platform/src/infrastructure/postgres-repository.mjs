@@ -179,6 +179,17 @@ export function createPostgresRepository({ pool }) {
             );
             return mapTask(result.rows[0]);
           },
+          async cancelFollowUpTask(id, expectedVersion, patch) {
+            const result = await client.query(
+              `UPDATE follow_up_tasks SET status = 'cancelled', completed_at = NULL,
+                updated_at = $4, version = $5
+               WHERE tenant_id = $1 AND id = $2 AND version = $3 AND status = 'pending'
+               RETURNING ${TASK_COLUMNS}`,
+              [tenantId, requireUuid(id, "taskId"), expectedVersion,
+                patch.updatedAt, patch.version]
+            );
+            return mapTask(result.rows[0]);
+          },
           async appendActivity(event) {
             await client.query(
               `INSERT INTO enquiry_activities

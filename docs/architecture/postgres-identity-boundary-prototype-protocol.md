@@ -77,6 +77,8 @@ For concurrency cases, use two independent PostgreSQL sessions and explicit barr
 
 A separate issuer authenticates the application principal and current membership, then issues a short-lived proof. PostgreSQL verifies the proof before accepting tenant/user authority. The private signing authority must not be available to the ordinary runtime SQL credential.
 
+**Verifier placement is a hard test condition.** Under T2 (arbitrary SQL using the ordinary runtime database credential), verifying the proof only in the application process and then setting GUCs does not close the database trust boundary: injected SQL can bypass the application verifier and call the database directly. The database must authenticate the proof itself, or the architecture must prevent the untrusted SQL caller from reaching any database path that accepts unverified identity. A test that verifies a signature in Node and then trusts caller-set context is an interface test only; it is not a passing T2 security prototype. If PostgreSQL cannot perform the required verification with an independently reviewed, approved mechanism, mark this arm **BLOCKED** rather than substituting a weaker check.
+
 This prototype must not begin with a production cryptographic choice. First prove the interface and trust separation using a test-only issuer/verifier arrangement; any real cryptographic algorithm, library, key service and operational custody require a separate decision.
 
 ### Required proof semantics

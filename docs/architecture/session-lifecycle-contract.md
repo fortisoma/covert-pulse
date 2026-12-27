@@ -241,3 +241,49 @@ The fixture role is also NOLOGIN, whereas the startup guard expects the actual r
 5. Ensure all application SQL access paths are inventoried. A repository-only check is insufficient if the runtime role can reach protected tables directly.
 
 **Current status:** the source audit confirms that the active-tenant RLS predicate, server-authenticated tenant-context provenance, and authority-change serialization are not yet implemented or verified end-to-end. The existing CI suite passing does not close these gaps. Do not enable customer-data processing or production access on the strength of the current tests alone.
+
+### PostgreSQL 16 security-proof execution matrix (acceptance contract)
+
+The existing `tenant-isolation.sql` CI test is a baseline isolation/privilege test, not the complete security proof. The following matrix is the required next proof deliverable. Run it against a disposable PostgreSQL 16 database created from migrations 001–006 and the production-shaped LOGIN role; do not reuse a developer or production database.
+
+**Protected relation inventory and required suspension assertions**
+
+| Relation | Direct runtime-role read assertion | Direct runtime-role write assertion |
+|---|---|---|
+| `tenants` | Active tenant visible only in its own context; suspended tenant row not visible | Runtime role cannot change status |
+| `tenant_memberships` | Only the current active membership is visible | Runtime role cannot insert, revoke, suspend or change role |
+| `enquiries` | Active tenant fixture visible; suspended tenant fixture invisible | Every granted INSERT/UPDATE path rejected for suspended tenant |
+| `follow_up_tasks` | Same | Every granted INSERT/UPDATE path rejected |
+| `enquiry_activities` | Same | Granted INSERT rejected; UPDATE/DELETE remain privilege/immutability denied |
+| `audit_events` | Same | Granted INSERT rejected; UPDATE/DELETE remain privilege/immutability denied |
+| `quotes` | Same | Every granted INSERT/UPDATE path rejected |
+| `invoices` | Same | Every granted INSERT/UPDATE path rejected |
+| `invoice_payments` | Same | Granted INSERT rejected; UPDATE/DELETE remain privilege/immutability denied |
+| `invoice_payment_idempotency` | Same | Every granted INSERT/UPDATE path rejected, including one-time settlement |
+
+For each relation, assert both row visibility and DML outcome. A SELECT returning zero rows is not sufficient evidence for write denial: test INSERT, UPDATE of an existing fixture row, and DELETE where the runtime role has the corresponding privilege. For tables where DELETE is not granted, separately assert the privilege denial. Verify the active tenant can still perform its legitimate operations so a blanket deny policy cannot pass the suite. Include all policy predicates in both `USING` and `WITH CHECK` where those clauses apply. Include malformed and absent context as separate fail-closed cases.
+
+**Identity-context substitution is a separate adversarial test**
+
+The present design uses caller-settable custom GUCs. A test that sets `app.tenant_id` and `app.user_id` to a different *valid* tenant/user pair is expected to demonstrate the current limitation, not pass as an isolation guarantee. The current schema does not cryptographically bind those settings to the server-verified principal. Record this as a failing acceptance criterion until a separately reviewed trust mechanism or database-identity architecture is implemented. After that design is approved, test at minimum: replacing only tenant, replacing only user, replacing both with another valid pair, replaying a context proof across tenant/user pairs, expired proof, altered role/version, missing proof, malformed proof, and proof reuse after revocation/suspension. The SQL test must not silently downgrade this criterion to "GUCs are transaction-local".
+
+**Two-connection authority-ordering schedules**
+
+Use two independent PostgreSQL connections and explicit barriers (not sleeps as the sole synchronisation mechanism). Run each schedule for membership revocation, role downgrade, and tenant suspension:
+
+1. **Protected transaction wins:** Connection A begins and acquires the selected authority boundary, validates current authority, then pauses before its business write/commit. Connection B begins the authority mutation and must be observed waiting on the conflicting authority boundary. A completes and commits; B then completes and commits. A's work is ordered before the authority change.
+2. **Authority mutation wins:** B acquires the authority boundary, changes authority and commits. A then begins/acquires its boundary and must reject before any protected business read/write. Verify no partial business mutation exists.
+3. **Concurrent normal traffic:** Two protected transactions for the same active membership must both make progress; a design that serializes all same-user requests unnecessarily must be measured and justified.
+4. **Failure paths:** Exercise lock acquisition timeout, statement timeout, deadlock victim, connection loss before authority acquisition, connection loss while waiting, connection loss after mutation but before commit, and ambiguous client-side commit outcome. Protected work must fail closed when its authority result is unavailable or uncertain. A client must not infer rollback from a lost connection during COMMIT; use an idempotent, authoritative outcome check before retrying any authority mutation.
+
+Capture backend PIDs, transaction IDs, lock waits/holders from PostgreSQL lock views, SQLSTATEs, final authority rows and business-row counts. Assert bounded completion and the expected ordering; do not infer blocking solely from elapsed wall-clock time. Run under the exact production-shaped role grants and separately exercise the narrowly scoped privileged authority-change identity. Verify the privileged role/function cannot be assumed by the runtime role and cannot access unrelated tenant data.
+
+**Required result classification**
+
+- `PASS`: the exact assertion was executed on PostgreSQL 16 and its result was captured.
+- `FAIL`: the test ran and contradicted the invariant.
+- `NOT RUN`: no execution evidence exists.
+- `BLOCKED BY DESIGN`: the test cannot pass until the identity/authority mechanism is selected and approved.
+
+A passing baseline CI job must never be reported as a passing security proof while any required assertion remains `FAIL`, `NOT RUN`, or `BLOCKED BY DESIGN`. The proof report must include the PostgreSQL version, migration checksums, role attributes/grants, test command, connection schedule, captured outcomes and the exact commit SHA. No customer data, provider selection, production credentials, deployment or customer route enablement is part of this proof.
+

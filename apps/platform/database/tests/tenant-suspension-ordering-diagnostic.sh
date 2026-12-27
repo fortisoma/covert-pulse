@@ -16,18 +16,29 @@ TENANT_ID='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 USER_ID='11111111-1111-4111-8111-111111111111'
 ENQUIRY_ID='aaaaaaaa-0000-4000-8000-000000000001'
 LOCK_NAMESPACE=90123
-LOG_FILE="$(mktemp)"
-A_SQL="$(mktemp)"
+TMP_DIR="$(mktemp -d)"
+A_SQL="$TMP_DIR/application.sql"
+A_LOG="$TMP_DIR/application.log"
+CONTROLLER_FIFO="$TMP_DIR/controller.fifo"
+CONTROLLER_LOG="$TMP_DIR/controller.log"
 A_PID=''
+CONTROLLER_PID=''
+CONTROLLER_FD_OPEN=0
 
 cleanup() {
   if [[ -n "$A_PID" ]] && kill -0 "$A_PID" 2>/dev/null; then
     kill "$A_PID" 2>/dev/null || true
     wait "$A_PID" 2>/dev/null || true
   fi
+  if [[ -n "$CONTROLLER_PID" ]] && kill -0 "$CONTROLLER_PID" 2>/dev/null; then
+    kill "$CONTROLLER_PID" 2>/dev/null || true
+    wait "$CONTROLLER_PID" 2>/dev/null || true
+  fi
+  if [[ "$CONTROLLER_FD_OPEN" == 1 ]]; then
+    exec 3>&- || true
+  fi
   "${PSQL[@]}" -qAtc "UPDATE public.tenants SET status='active' WHERE id='$TENANT_ID';" >/dev/null 2>&1 || true
-  [[ -z "${CONTROLLER_SQL:-}" ]] || rm -f "$CONTROLLER_SQL"
-  rm -f "$LOG_FILE" "$A_SQL"
+  rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
 
@@ -51,8 +62,7 @@ BEGIN
   END IF;
 END
 \$preflight\$;
--- Signal that the preflight has completed, then block on the controller's
--- barrier until the concurrent suspension has committed.
+-- Signal that preflight has completed, then block until suspension commits.
 SELECT pg_advisory_lock($LOCK_NAMESPACE, 1);
 SELECT pg_advisory_lock($LOCK_NAMESPACE, 2);
 UPDATE public.enquiries
@@ -61,13 +71,40 @@ WHERE id = '$ENQUIRY_ID';
 ROLLBACK;
 SQL
 
-# The controller retains its session-level barrier lock in the same
-# connection that observes readiness, commits suspension and releases it.
-# Its persistent psql session observes the two-connection barrier,
-# commit suspension, then release the application-shaped transaction.
-CONTROLLER_SQL="$(mktemp)"
-cat > "$CONTROLLER_SQL" <<SQL
-SELECT pg_advisory_lock($LOCK_NAMESPACE, 2);
+mkfifo "$CONTROLLER_FIFO"
+# Start the controller first and wait for its explicit lock-held marker before
+# launching the application-shaped session. This removes the prior startup race.
+"${PSQL[@]}" -qAt < "$CONTROLLER_FIFO" > "$CONTROLLER_LOG" 2>&1 &
+CONTROLLER_PID=$!
+exec 3> "$CONTROLLER_FIFO"
+CONTROLLER_FD_OPEN=1
+printf "SELECT pg_advisory_lock(%s, 2);\nSELECT 'BARRIER_HELD';\n" "$LOCK_NAMESPACE" >&3
+
+barrier_held=false
+for _ in $(seq 1 200); do
+  if grep -q '^BARRIER_HELD$' "$CONTROLLER_LOG"; then
+    barrier_held=true
+    break
+  fi
+  if ! kill -0 "$CONTROLLER_PID" 2>/dev/null; then
+    cat "$CONTROLLER_LOG" >&2
+    echo "Controller exited before acquiring the release barrier." >&2
+    exit 1
+  fi
+  sleep 0.05
+done
+if [[ "$barrier_held" != true ]]; then
+  cat "$CONTROLLER_LOG" >&2
+  echo "Timed out waiting for controller to acquire the release barrier." >&2
+  exit 1
+fi
+
+# The controller already owns key 2, so this transaction cannot pass the
+# barrier before the controller observes the preflight and commits suspension.
+"${PSQL[@]}" -f "$A_SQL" >"$A_LOG" 2>&1 &
+A_PID=$!
+
+cat >&3 <<SQL
 DO \$wait_for_preflight\$
 DECLARE deadline timestamptz := clock_timestamp() + interval '15 seconds';
         ready boolean := false;
@@ -99,30 +136,49 @@ BEGIN;
 UPDATE public.tenants SET status='suspended' WHERE id='$TENANT_ID';
 COMMIT;
 SELECT pg_advisory_unlock($LOCK_NAMESPACE, 2);
+SELECT 'SUSPENSION_COMMITTED_AND_BARRIER_RELEASED';
 SQL
 
-# Start the protected transaction first. It will pause on advisory key 2.
-"${PSQL[@]}" -f "$A_SQL" >"$LOG_FILE" 2>&1 &
-A_PID=$!
-
-# Run the controller in its own connection; it waits on observed lock state,
-# not on an arbitrary sleep, then suspends the tenant and releases the barrier.
-if ! "${PSQL[@]}" -f "$CONTROLLER_SQL"; then
-  rm -f "$CONTROLLER_SQL"
-  cat "$LOG_FILE" >&2
+released=false
+for _ in $(seq 1 400); do
+  if grep -q '^SUSPENSION_COMMITTED_AND_BARRIER_RELEASED$' "$CONTROLLER_LOG"; then
+    released=true
+    break
+  fi
+  if ! kill -0 "$CONTROLLER_PID" 2>/dev/null; then
+    cat "$CONTROLLER_LOG" >&2
+    cat "$A_LOG" >&2
+    echo "Controller exited before releasing the application transaction." >&2
+    exit 1
+  fi
+  sleep 0.05
+done
+if [[ "$released" != true ]]; then
+  cat "$CONTROLLER_LOG" >&2
+  cat "$A_LOG" >&2
+  echo "Timed out waiting for suspension commit and barrier release." >&2
   exit 1
 fi
-rm -f "$CONTROLLER_SQL"
+
+exec 3>&-
+CONTROLLER_FD_OPEN=0
+if ! wait "$CONTROLLER_PID"; then
+  CONTROLLER_PID=''
+  cat "$CONTROLLER_LOG" >&2
+  cat "$A_LOG" >&2
+  exit 1
+fi
+CONTROLLER_PID=''
 
 if ! wait "$A_PID"; then
   A_PID=''
-  cat "$LOG_FILE" >&2
+  cat "$A_LOG" >&2
   exit 1
 fi
 A_PID=''
 
-if ! grep -q '^UPDATE 1$' "$LOG_FILE"; then
-  cat "$LOG_FILE" >&2
+if ! grep -q '^UPDATE 1$' "$A_LOG"; then
+  cat "$A_LOG" >&2
   echo "Expected the known suspended-tenant write to affect one row; reproduction did not occur." >&2
   exit 1
 fi

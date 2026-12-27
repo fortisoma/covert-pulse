@@ -20,7 +20,7 @@
 | Versioned assessment structure | Required owner, customer value, mechanism, domains, assets, dependencies, risks, evidence, metrics, lifecycle, maturity and next action | Implemented as a pure validator |
 | Twenty-domain taxonomy | Fixed domain identifiers; unknown domains rejected | Implemented; taxonomy version persistence remains open |
 | Ten lifecycle stages | Ordered stages; lifecycle and maturity kept separate; one-stage transitions | Implemented in domain service |
-| Ten replication tests | Each test requires an assessment and accepts uncertainty and governed evidence references | Partially implemented; competitor/substitute identity, research question, reviewer and next action are not separately modelled |
+| Ten replication tests | Each test requires explicit known/unknown/not-applicable status, research question, subject, assessment, uncertainty, evidence, next action and optional reviewer | Implemented as a domain contract; reviewer authority and evidence verification remain external |
 | Evidence provenance | Source, owner, capture time, declared rights basis, purpose, retention class/deadline and digest format | Metadata contract implemented; source existence, byte digest, legal basis and retention are not verified/enforced |
 | Metric definitions | Numerator, denominator where relevant, population, window, exclusions, source, calculation version, unit, direction and limitations | Definition contract implemented; calculation and reconciliation are not implemented |
 | Maturity gates | Nine levels, one-level proposals, evidence gates and independent review operations | Domain/service logic implemented; persistence and external reviewer authority are not implemented |
@@ -35,11 +35,11 @@
 | # | Criterion | Status | Evidence / remaining gate |
 |---:|---|---|---|
 | 1 | Significant proposals require an assessment or approved no-moat rationale before design approval | **Not implemented** | No design-approval state or portfolio-wide enforcement point exists. |
-| 2 | Every assessment has owner, customer value, mechanism, risk, evidence plan and next action | **Partially met** | Validator requires owner, customer value, mechanism, risks and next action; evidence plan is not a distinct required field. |
+| 2 | Every assessment has owner, customer value, mechanism, risk, evidence plan and next action | **Met in domain contract** | Validator requires owner, customer value, mechanism, risks, next action and a structured evidence plan with required evidence, gaps, accountable collector and target review time. |
 | 3 | Twenty versioned domains; multi-domain selection does not imply multiple economic benefits | **Partially met** | Twenty identifiers are validated; taxonomy versioning and economic de-duplication are not modelled. |
 | 4 | Lifecycle stage and maturity are separate | **Met in domain contract** | Separate fields and independent transition logic; persistence is not present. |
 | 5 | Maturity advances only with required evidence and reviewer authority | **Partially met** | One-level proposals, evidence thresholds, self-review rejection and reviewer operations exist; reviewer authority is currently an in-process role claim and not an authenticated, persistent approval record. |
-| 6 | Ten replication tests record evidence, uncertainty and unknowns explicitly | **Partially met** | All ten require an assessment and allow uncertainty/evidence; explicit unknown status, competitor/substitute, question, reviewer and next action are not first-class fields. |
+| 6 | Ten replication tests record evidence, uncertainty and unknowns explicitly | **Partially met** | All ten require explicit status, research question, subject, assessment, uncertainty, evidence and next action. Unknown/not-applicable states require an explanation. Competitor/substitute research quality and reviewer authority are not independently verified. |
 | 7 | Economic metrics have versioned definitions and traceable sources | **Partially met** | Versioned metric definitions and source labels exist; metric execution, source binding, reconciliation and attribution review do not. |
 | 8 | Generated content cannot self-approve, create evidence or raise maturity | **Partially met** | No AI approval implementation exists; there is not yet an explicit machine-actor policy or trusted evidence-ingestion boundary. |
 | 9 | Tenant A cannot read, infer, mutate or export Tenant B's assessment/evidence | **Not verified for moat data** | Service scopes repository transactions by principal tenant; no production moat schema, adapter, forced RLS or moat-specific cross-tenant tests exist. |
@@ -54,13 +54,11 @@
 
 M1 must remain **partially implemented** until the following domain-level work is complete and tested:
 
-1. Add an explicit evidence-plan contract to each assessment, including evidence required, evidence gaps, accountable collector and target review point.
-2. Complete replication-test records with a research question, competitor/substitute considered, explicit known, unknown or not-applicable status, evidence, uncertainty, reviewer and next research action. Unknown must never default to difficult to replicate.
-3. Add metric calculation and reconciliation contracts: input observations, source identity/version, period, units, missingness, duplicate handling, conflicting values, calculation version, output and limitations. Do not claim causal attribution without a declared method.
+1. Add metric calculation and reconciliation contracts: input observations, source identity/version, period, units, missingness, duplicate handling, conflicting values, calculation version, output and limitations. Do not claim causal attribution without a declared method.
 4. Define trusted evidence-source verification boundary: source retrieval permission, purpose check, byte-level digest verification, source version, retention/deletion and failure semantics. Do not implement external retrieval until authority and privacy review.
 5. Define machine/agent actor constraints and ensure no generated output can be treated as verified evidence or approval without an independently authorised human decision.
 6. Strengthen review decision identity and concurrency contracts with immutable decision IDs, proposal version, assessment version, actor authority provenance and idempotency semantics. Durable atomicity belongs to M2 after its gates.
-7. Add tests for all acceptance boundaries, including tenant-scope propagation, unknown replication states, duplicate/conflicting metric observations, stale evidence, machine actor restrictions and reviewer authority failure.
+5. Add tests for all acceptance boundaries, including tenant-scope propagation, unknown replication states, duplicate/conflicting metric observations, stale evidence, machine actor restrictions and reviewer authority failure.
 
 ## 5. Explicitly deferred to M2 or later
 

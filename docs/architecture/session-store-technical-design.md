@@ -191,6 +191,8 @@ The step-up service must bind the grant to the exact user, session generation, a
 
 Where grant storage and the protected business mutation share one transactional database boundary, consume the grant and commit the protected mutation in the same transaction. Where they do not share an atomic transaction, do not claim atomic single-use semantics: design a durable action-intent/idempotency protocol with explicit reservation, completion, retry and reconciliation states, then security-review it before use. Never solve a cross-store atomicity gap by making grants reusable.
 
+**Privilege-boundary constraint:** Sharing a PostgreSQL database or cluster does not, by itself, make this operation safe or executable under the proposed role separation. The session runtime role must not gain general access to business tables, and the business runtime role must not gain general access to session tables. If a single transaction is required, the implementation must provide a narrowly scoped, security-reviewed transaction coordinator or database function with fixed operations, pinned `search_path`, explicit actor/action/resource validation, least privilege and dedicated negative tests. Do not solve the atomicity requirement by merging the two runtime roles or granting either role broad cross-domain access. If that constrained coordinator cannot be justified, use the durable action-intent/idempotency protocol and document its consistency and recovery semantics.
+
 ## 6. Database and service privilege boundaries
 
 Proposed separation:

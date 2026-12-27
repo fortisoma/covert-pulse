@@ -107,7 +107,7 @@ function dependencies({ adapterOverrides = {}, evidenceVerifier = verifier(), ex
     sourceAdapters, sourceAccessPolicy: { authorizeMetricRead: async () => ({ allowed: true, policyVersion: "metric-access-1.0.0", decisionId: "metric-access-decision" }) },
     sourceSelectionContractRegistry: { getApprovedSourceSelectionContract: async ({ sourceSystem }) => selectionContract(sourceSystem) },
     evidenceVerifier,
-    sourceCoverageVerifier: { verifyCoverage: async ({ manifest, scope, facts }) => ({
+    sourceCoverageVerifier: { verifyCoverage: async ({ manifest, scope }) => ({
       outcome: "verified", independentSourceControlVerified: true,
       manifestDigest: manifest.integrity.digest, manifestDigestAlgorithm: manifest.integrity.algorithm,
       selectionContractDigest: manifest.selectionContractDigest,

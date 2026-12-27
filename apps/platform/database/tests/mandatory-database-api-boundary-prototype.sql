@@ -151,4 +151,4 @@ DELETE FROM public.tenants WHERE id IN (
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 );
 
-RAISE NOTICE 'B8 disposable database-API boundary prototype completed';
+DO $complete$ BEGIN RAISE NOTICE 'B8 disposable database-API boundary prototype completed'; END $complete$;

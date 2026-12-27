@@ -83,14 +83,19 @@ The app shell intentionally states that customer access is disabled. The health 
 
 These modules and their unit tests establish contracts and integration seams, not a complete end-to-end authentication implementation. Provider selection, session verification and issuance, runtime role provisioning/grants, actual protected route adoption, database provisioning and end-to-end security review remain required. No customer data may be accepted on this basis alone.
 
-
 ## Proposed Engineered Personalisation & Care (EPC)
 
-`docs/architecture/engineered-personalisation-and-care-architecture.md` defines the proposed platform architecture for context-aware experiences and demonstrable customer care. It distinguishes contractor client organisations, platform users and contractors' end-customer contacts; defines purpose-bound context and explicit preferences; and specifies care commitments, support/resolution workflows, customer controls, privacy safeguards and measurable service outcomes.
+The EPC architecture is intended to govern context-aware experiences and demonstrable customer care. It distinguishes contractor client organisations, platform users and contractors' end-customer contacts; defines purpose-bound context and explicit preferences; and specifies care commitments, support/resolution workflows, customer controls, privacy safeguards and measurable service outcomes.
 
 For COVERT PULSE, the intended progression is to build on existing tenant-scoped enquiries, follow-up tasks and append-only activity history: first add governed contractor-account context and explicit platform-user preferences, then commitment tracking and separate onboarding/support workflows, and finally bounded preference-aware experiences and evidence-backed recommendations. This is a design direction only. It does not mean those capabilities are implemented, and it does not authorise new sensitive-data collection, external communications or production customer-data processing.
 
-Personalisation must never weaken identity, permissions, tenant isolation, privacy or human approval boundaries. Explicit preferences take precedence over inferred signals; missing or stale context must fall back safely. See the architecture proposal for acceptance criteria and delivery gates.
+Personalisation must never weaken identity, permissions, tenant isolation, privacy or human approval boundaries. Explicit preferences take precedence over inferred signals; missing or stale context must fall back safely.
+
+## Proposed Deep Moat Engineering
+
+`docs/architecture/deep-moat-engineering-platform-architecture.md` translates the FORTISOMA Deep Moat Engineering doctrine into a proposed COVERT PULSE platform capability. It defines a moat portfolio, mandatory assessments for significant capabilities, a ten-stage development lifecycle, the twenty-domain taxonomy, competitor replication/substitution analysis, evidence-backed maturity, economic/customer-outcome measurement, governance and staged implementation gates.
+
+This is architecture only. No moat register, persistence, assessment workflow, maturity approval or operational competitive advantage is claimed as implemented. The platform remains unauthenticated and must not accept real customer data. The first commercial priority remains reliable enquiry-to-outcome delivery; moat work must support customer value rather than displace essential acquisition, cash flow and service delivery.
 
 ## Proposed session lifecycle contract
 

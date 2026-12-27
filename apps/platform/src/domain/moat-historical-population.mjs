@@ -174,6 +174,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
         });
       }
     }
+    postSnapshotChanges.push(...lifecycleChanges);
     if (unresolved) {
       recordLedger.push({
         recordId, eventAt: new Date(eventAt).toISOString(),
@@ -184,7 +185,6 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
     }
     includedRecordIds.push(recordId);
     recordLedger.push({ recordId, eventAt: new Date(eventAt).toISOString(), firstObservedAt: new Date(firstObservedAt).toISOString(), disposition: "included" });
-    postSnapshotChanges.push(...lifecycleChanges);
   }
   const visitedMergeNodes = new Set();
   for (const startId of effectiveKnownMergeEdges.keys()) {

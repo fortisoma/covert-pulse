@@ -10,6 +10,7 @@ test("accepts a reconciled percentage observation with governed evidence",()=>as
 test("rejects zero denominators and inconsistent percentage arithmetic",()=>{assert.throws(()=>validateMetricObservation(observation({denominatorValue:0})),{code:"METRIC_DENOMINATOR_INVALID"});assert.throws(()=>validateMetricObservation(observation({value:81})),{code:"METRIC_VALUE_MISMATCH"});});
 test("requires an explanation for partial or conflicting reconciliation",()=>assert.throws(()=>validateMetricObservation(observation({reconciliationState:"conflict"})),{code:"METRIC_RECONCILIATION_RATIONALE_REQUIRED"}));
 test("requires source evidence and a valid measurement period",()=>{assert.throws(()=>validateMetricObservation(observation({evidence:[]})),{code:"METRIC_EVIDENCE_REQUIRED"});assert.throws(()=>validateMetricObservation(observation({periodEnd:"2026-11-30T00:00:00Z"})),{code:"METRIC_PERIOD_INVALID"});});
+test("rejects an unsupported metric observation unit",()=>assert.throws(()=>validateMetricObservation(observation({unit:"imaginary_unit"})),{code:"METRIC_UNIT_INVALID"}));
 
 test("rejects observed source digests that differ from the governed reference",()=>assert.throws(()=>validateEvidenceVerification({
   evidenceRef:evidence.ref,verifierId:"adapter",checkedAt:"2026-12-27T08:10:00Z",outcome:"verified",

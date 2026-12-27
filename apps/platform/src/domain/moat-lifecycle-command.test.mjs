@@ -406,6 +406,20 @@ test("rejects accessor-backed commit resolution options and outcomes without inv
   assert.equal(outcomeGetterCalled, false);
 });
 
+test("rejects Proxy-backed receipt resolutions before descriptor inspection", () => {
+  let trapCalled = false;
+  const receiptResolution = new Proxy({ outcome: "absent" }, {
+    getOwnPropertyDescriptor() {
+      trapCalled = true;
+      return { configurable: true, enumerable: true, value: "absent", writable: true };
+    }
+  });
+  assert.throws(() => resolveMetricLifecycleCommitOutcome({ receiptResolution }), {
+    code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID"
+  });
+  assert.equal(trapCalled, false);
+});
+
 test("rejects unknown commit resolver options instead of accepting authority hints", () => {
   assert.throws(() => resolveMetricLifecycleCommitOutcome({
     receiptResolution: { outcome: "absent" },

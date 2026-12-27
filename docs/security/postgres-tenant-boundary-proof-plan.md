@@ -332,3 +332,17 @@ Use backend PIDs and observed lock waits, not sleep alone, to establish ordering
 B10 is accepted only if all positive and negative controls pass in both push and PR PostgreSQL 16 jobs on the exact head, with logs and independent review of the function and grants. Any unexpected success, timeout, missing assertion, or test-harness error is a failed or inconclusive experiment, not evidence of safety.
 
 Even a passing B10 does not establish human attribution, connection revocation, pooled credential isolation, production role administration, multi-region revocation, complete business-relation coverage, idempotency under uncertain commit, or production readiness. Keep PR #4 draft and unmerged. No production credentials, roles, grants, migration, deployment or customer-data access are authorized by this experiment.
+
+### Observed B10 CI evidence — 2026-12-27
+
+Executed test: `node apps/platform/database/tests/authenticated-mutation-b10-prototype.mjs`.
+
+Source head: `b10060bd2974a74dfcadb0f8e7c7f665150d8003`.
+
+- [Push run 52171413830](https://github.com/fortisoma/covert-pulse/actions/runs/52171413830): completed successfully; PostgreSQL job 161327243600 and application job 161327243132 passed.
+- [Pull-request run 52171419593](https://github.com/fortisoma/covert-pulse/actions/runs/52171419593): completed successfully; PostgreSQL job 161327266485 and application job 161327266857 passed.
+- Both PostgreSQL logs explicitly report both authority orderings passing for membership revocation and tenant suspension, followed by successful authenticated mutation, authority ordering, isolation rejection, rollback and timeout checks.
+- Earlier direct-SQL authority-lock bypass and stale-snapshot negative controls reproduced their expected diagnostic weaknesses. They are not B10 successes.
+- Earlier B10 timeouts were caused by querying a backend PID on the same queued client after issuing its blocking operation. The corrected runner obtains the PID before submitting the blocking operation and uses bounded timeouts.
+
+**Evidence status: CI-verified, acceptance review pending.** The successful jobs establish the executable assertions that actually ran. The runner does not independently assert every role attribute, effective PUBLIC privilege, function-owner privilege, or all controls against both tenant logins. Add these or independently review them before claiming complete B10 acceptance. The authority-changing path is an administrative fixture, not a hardened production API. No production readiness or authorization follows.

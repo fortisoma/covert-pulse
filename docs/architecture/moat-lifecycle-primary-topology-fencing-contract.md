@@ -24,6 +24,9 @@ A conforming deployment MUST provide all of the following:
 
 ## 3. Required topology evidence
 
+The provider-neutral normalised envelope and current schema-validation boundary are specified in [the PostgreSQL Primary Topology Evidence Envelope](./postgres-primary-topology-evidence-envelope.md). The schema validator does not authenticate the provider or witness proofs.
+
+
 A provider-specific adapter MUST translate its independently authenticated topology authority into a validated, immutable evidence object containing at least:
 
 - stable cluster identity;

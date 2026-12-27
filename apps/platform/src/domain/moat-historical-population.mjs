@@ -33,6 +33,24 @@ function instant(value, field) {
   return parsed;
 }
 
+function assertTimezoneOffset(value, field, timeZone) {
+  const epoch = instant(value, field);
+  const match = value.match(/(Z|[+-][0-9]{2}:[0-9]{2})$/i);
+  const declaredOffset = match[1].toUpperCase() === "Z" ? 0 :
+    (match[1][0] === "+" ? 1 : -1) *
+    (Number(match[1].slice(1, 3)) * 60 + Number(match[1].slice(4, 6)));
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+  }).formatToParts(new Date(epoch));
+  const values = Object.fromEntries(parts.filter(part => part.type !== "literal").map(part => [part.type, Number(part.value)]));
+  const localAsUtc = Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute, values.second);
+  const expectedOffset = (localAsUtc - Math.floor(epoch / 1000) * 1000) / 60000;
+  if (declaredOffset !== expectedOffset) {
+    fail("HISTORICAL_POPULATION_TIMEZONE_MISMATCH", field + " offset does not match the snapshot IANA timezone at that instant.");
+  }
+}
+
 /**
  * Evaluates a normalised, immutable source snapshot against event time and
  * knowledge time. Provider adapters must establish the meaning and trustworthiness
@@ -50,6 +68,8 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
   try { new Intl.DateTimeFormat("en", { timeZone: timezone }); }
   catch { fail("HISTORICAL_POPULATION_TIMEZONE_INVALID", "timezone must be a recognised IANA timezone."); }
   const asOf = instant(snapshot.asOf, "snapshot.asOf");
+  assertTimezoneOffset(snapshot.periodStart, "snapshot.periodStart", timezone);
+  assertTimezoneOffset(snapshot.periodEnd, "snapshot.periodEnd", timezone);
   const start = instant(snapshot.periodStart, "snapshot.periodStart");
   const end = instant(snapshot.periodEnd, "snapshot.periodEnd");
   if (end <= start || asOf < end) {

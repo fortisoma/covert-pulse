@@ -144,7 +144,11 @@ try {
     old_tenant uuid;
     new_tenant uuid;
   BEGIN
-    IF TG_OP <> 'INSERT' THEN old_tenant := OLD.tenant_id; END IF;
+    IF TG_OP <> 'INSERT' THEN
+      IF TG_TABLE_NAME = 'tenants' THEN old_tenant := OLD.id;
+      ELSE old_tenant := OLD.tenant_id;
+      END IF;
+    END IF;
     IF TG_OP <> 'DELETE' THEN
       IF TG_TABLE_NAME = 'tenants' THEN new_tenant := NEW.id;
       ELSE new_tenant := NEW.tenant_id;
@@ -260,11 +264,14 @@ try {
   await suspend.query("BEGIN");
   await suspend.query(`UPDATE "${schema}".tenants SET status = 'suspended' WHERE id = $1`, [tenantId]);
   const suspendedAttempt = await runtimeClient();
-  const suspendedRead = await suspendedAttempt.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);
-  assert.equal(suspendedRead.rowCount, 0,
-    "the common RLS predicate must deny a suspended tenant");
-  await suspendedAttempt.query("COMMIT");
+  const suspendedPid = await backendPid(suspendedAttempt);
+  const blockedSuspendedRead = suspendedAttempt.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);
+  await waitForAdvisoryWait(suspendedPid);
   await suspend.query("COMMIT");
+  const suspendedRead = await blockedSuspendedRead;
+  assert.equal(suspendedRead.rowCount, 0,
+    "RLS must re-check tenant status after the lock wait and deny the suspended tenant");
+  await suspendedAttempt.query("COMMIT");
   const finalRead = await pool.query(`SELECT status FROM "${schema}".tenants WHERE id = $1`, [tenantId]);
   assert.equal(finalRead.rows[0].status, "suspended");
 

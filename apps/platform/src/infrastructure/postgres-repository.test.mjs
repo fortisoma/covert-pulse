@@ -322,3 +322,45 @@ test("quote repository methods use a complete, defined PostgreSQL projection", a
   }
   assert.equal(fake.calls.at(-1).sql, "COMMIT");
 });
+
+
+test("quote expiry update, activity and audit share one rollback boundary", async () => {
+  const fake = fakePool({ failOn: "INSERT INTO audit_events" });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(repository.withTenantTransaction(principal, async tx => {
+    await tx.listDueQuotes({ asOf: "2026-12-27T13:00:00.000Z", limit: 10 });
+    await tx.updateQuote(
+      "aaaaaaaa-0000-4000-8000-000000000010",
+      2,
+      {
+        status: "expired",
+        issuedAt: "2026-12-26T12:00:00.000Z",
+        decidedAt: null,
+        updatedAt: "2026-12-27T13:00:00.000Z",
+        version: 3
+      }
+    );
+    await tx.appendActivity({
+      id: "aaaaaaaa-0000-4000-8000-000000000011",
+      enquiryId: "aaaaaaaa-0000-4000-8000-000000000001",
+      eventType: "quote.expired",
+      summary: "Quotation expired: CP-001",
+      metadata: { quoteId: "aaaaaaaa-0000-4000-8000-000000000010", version: 3 },
+      occurredAt: "2026-12-27T13:00:00.000Z"
+    });
+    await tx.appendAudit({
+      id: "aaaaaaaa-0000-4000-8000-000000000012",
+      entityType: "quote",
+      entityId: "aaaaaaaa-0000-4000-8000-000000000010",
+      action: "quote.expired",
+      occurredAt: "2026-12-27T13:00:00.000Z",
+      metadata: { enquiryId: "aaaaaaaa-0000-4000-8000-000000000001", version: 3 }
+    });
+  }), /simulated database failure/);
+  assert.ok(fake.calls.some(call => call.sql.includes("FOR UPDATE")));
+  assert.ok(fake.calls.some(call => call.sql.startsWith("UPDATE quotes")));
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO enquiry_activities")));
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO audit_events")));
+  assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
+  assert.equal(fake.released, true);
+});

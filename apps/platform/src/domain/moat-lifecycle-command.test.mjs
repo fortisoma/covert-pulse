@@ -124,3 +124,72 @@ test("classifies uncertain commit outcomes without retrying under a new key", ()
     receiptResolution: { outcome: "conflict" }
   }).outcome, "idempotency_conflict");
 });
+
+
+test("revalidates the complete envelope instead of trusting a caller-supplied digest", () => {
+  const command = createMetricLifecycleCommandEnvelope(base());
+  assert.throws(() => resolveMetricLifecycleCommandReceipt({
+    command: { ...command, requestDigest: "a".repeat(64) }
+  }), { code: "MOAT_LIFECYCLE_COMMAND_DIGEST_INVALID" });
+  assert.throws(() => resolveMetricLifecycleCommandReceipt({
+    command: { ...command, canonicalPayload: { ...command.canonicalPayload, decision: "reject" } }
+  }), { code: "MOAT_LIFECYCLE_COMMAND_DIGEST_INVALID" });
+  assert.throws(() => resolveMetricLifecycleCommandReceipt({
+    command: { ...command, unexpected: true }
+  }), { code: "MOAT_LIFECYCLE_COMMAND_INVALID" });
+});
+
+test("deep-freezes nested canonical payloads against post-digest mutation", () => {
+  const command = createMetricLifecycleCommandEnvelope({
+    ...base(), payload: { nested: { decision: "approve" }, items: ["a", "b"] }
+  });
+  assert.equal(Object.isFrozen(command.canonicalPayload), true);
+  assert.equal(Object.isFrozen(command.canonicalPayload.nested), true);
+  assert.equal(Object.isFrozen(command.canonicalPayload.items), true);
+  assert.throws(() => { command.canonicalPayload.nested.decision = "reject"; }, TypeError);
+  assert.throws(() => { command.canonicalPayload.items.push("c"); }, TypeError);
+});
+
+test("canonicalises normalised object keys and safely preserves __proto__ as data", () => {
+  const first = createMetricLifecycleCommandEnvelope({
+    ...base(), payload: { "\\u00e9": "accent", z: 1 }
+  });
+  const second = createMetricLifecycleCommandEnvelope({
+    ...base(), payload: { z: 1, "e\\u0301": "accent" }
+  });
+  assert.equal(first.requestDigest, second.requestDigest);
+  const special = createMetricLifecycleCommandEnvelope({
+    ...base(), payload: JSON.parse('{"__proto__":{"safe":true},"constructor":"data"}')
+  });
+  assert.equal(Object.hasOwn(special.canonicalPayload, "__proto__"), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(special.canonicalPayload)), {
+    "__proto__": { safe: true }, constructor: "data"
+  });
+});
+
+test("rejects sparse arrays and invalid receipt timestamps", () => {
+  const sparse = [];
+  sparse[1] = "value";
+  assert.throws(() => createMetricLifecycleCommandEnvelope({ ...base(), payload: { sparse } }), {
+    code: "MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID"
+  });
+  const command = createMetricLifecycleCommandEnvelope(base());
+  for (const recordedAt of [
+    "2026-02-30T13:00:00Z",
+    "2026-12-27T13:00:00+14:01",
+    "2026-12-27T13:00:00"
+  ]) {
+    assert.throws(() => resolveMetricLifecycleCommandReceipt({
+      command, receipt: receipt(command, { recordedAt })
+    }), { code: "MOAT_LIFECYCLE_RECEIPT_INVALID" });
+  }
+});
+
+test("validates replay result before classifying an uncertain commit as committed", () => {
+  assert.throws(() => resolveMetricLifecycleCommitOutcome({
+    receiptResolution: { outcome: "replay" }
+  }), { code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID" });
+  assert.throws(() => resolveMetricLifecycleCommitOutcome({
+    receiptResolution: { outcome: "absent" }, primaryReadAuthoritative: "yes"
+  }), { code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID" });
+});

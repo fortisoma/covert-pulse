@@ -242,12 +242,18 @@ export function validateSourceSelectionConformance({ contract, fixtures } = {}) 
         stableJson(actualExcluded) !== stableJson(expected.excludedRecords)) {
       fail("SOURCE_SELECTION_CONFORMANCE_FAILED", "The source adapter does not match the independently evaluated selection rules for fixture " + (fixtureId) + ".", 409);
     }
-    return Object.freeze({ fixtureId, snapshotId, apiVersion, evidenceRef, queryFingerprint, capturedAt, sourceRecordCount: expected.sourceRecordCount, includedRecordCount: expected.includedRecordIds.length, excludedRecordCount: expected.excludedRecords.length });
+    return Object.freeze({
+      fixtureId, sourceSystem: validatedContract.sourceSystem, metricId: validatedContract.metricId,
+      snapshotId, apiVersion, evidenceRef, queryFingerprint, capturedAt,
+      sourceRecordCount: expected.sourceRecordCount,
+      includedRecordCount: expected.includedRecordIds.length,
+      excludedRecordCount: expected.excludedRecords.length
+    });
   });
   return Object.freeze({
-    contractId: contract.contractId,
-    contractVersion: contract.version,
-    contractDigest: calculateSourceSelectionContractDigest(contract),
+    contractId: validatedContract.contractId,
+    contractVersion: validatedContract.version,
+    contractDigest: calculateSourceSelectionContractDigest(validatedContract),
     fixtureCount: results.length,
     fixtures: Object.freeze(results)
   });

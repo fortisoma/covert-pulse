@@ -117,6 +117,9 @@ export function validateMetricLifecyclePolicyProposal(input) {
     if (reason === "unknown" && action !== "block_measurement") {
       fail("MOAT_LIFECYCLE_POLICY_UNKNOWN_REASON", "Unknown deletion reasons must block measurement until classified.");
     }
+    if (reason === "customer_requested_removal" && action !== "block_measurement") {
+      fail("MOAT_LIFECYCLE_POLICY_CUSTOMER_REQUEST_BLOCK", "Customer-requested removals must block measurement until classified against the applicable privacy and metric rules.");
+    }
     if (reason !== "privacy_erasure" && action === "privacy_review_required") {
       fail("MOAT_LIFECYCLE_POLICY_ACTION_INVALID", "Privacy review is reserved for the privacy_erasure category.");
     }

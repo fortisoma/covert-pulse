@@ -164,8 +164,7 @@ BEGIN
     WHERE tenant_id = NEW.tenant_id
       AND invoice_id = NEW.invoice_id
       AND id = NEW.reversal_of_payment_id
-      AND entry_type = 'receipt'
-    FOR UPDATE;
+      AND entry_type = 'receipt';
 
     IF original_amount IS NULL THEN
       RAISE EXCEPTION 'refund must reference a receipt on the same invoice' USING ERRCODE = '23514';

@@ -35,6 +35,7 @@ let schemaCreated = false;
 const clients = [];
 const pendingQueries = [];
 const idlePoolErrors = [];
+const checkedOutClientErrors = [];
 app.on("error", error => idlePoolErrors.push(error));
 
 async function cleanup() {
@@ -73,6 +74,11 @@ try {
   // is returned idle to the pool. Revocation must abort active work and make
   // the pool discard the dead idle socket rather than handing it out again.
   const activeClient = await app.connect();
+  // A checked-out pg Client emits its own error event when the server
+  // terminates the backend. The pool only handles this automatically for
+  // idle clients, so observe the expected 57P01 instead of letting EventEmitter
+  // surface it as an uncaught exception.
+  activeClient.on("error", error => checkedOutClientErrors.push(error));
   clients.push(activeClient);
   await activeClient.query("BEGIN");
   await activeClient.query(
@@ -126,6 +132,7 @@ try {
   }
   assert.equal(app.totalCount, 0, "the pool must evict both terminated connections");
   assert.ok(idlePoolErrors.length >= 1, "the pool must surface and discard its terminated idle client");
+  assert.ok(checkedOutClientErrors.some(error => error.code === "57P01"), "the checked-out client must report the expected administrator termination");
 
   await assert.rejects(
     app.query("SELECT 1"),

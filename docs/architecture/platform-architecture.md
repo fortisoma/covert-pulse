@@ -215,4 +215,4 @@ The initial COVERT PULSE hypotheses focus on enquiry-to-outcome reliability, con
 
 All moat records and evidence must respect the existing tenant and internal-workspace boundaries. A tenant's business records are not automatically a FORTISOMA asset or a shared dataset. Cross-tenant analysis requires separately approved purpose, authority, privacy review and appropriate aggregation. The design explicitly rejects artificial lock-in, coercive dependency, unnecessary complexity, unsupported moat claims and inaccessible customer data.
 
-This is a proposed architecture. No moat register, persistence, assessment workflow or maturity approval is implemented by this section. It does not authorise production data processing or deployment.
+A pure domain-validation contract now exists in `apps/platform/src/domain/moat-assessments.mjs`, with unit tests for the taxonomy, required replication-test coverage, evidence references and one-level maturity gates. This is not a persisted moat register, authenticated assessment workflow, reviewer approval or evidence verification. It does not authorise production data processing or deployment.

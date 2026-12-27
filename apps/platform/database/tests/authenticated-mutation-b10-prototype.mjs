@@ -63,6 +63,23 @@ try {
     REVOKE ALL ON FUNCTION b9.mutate(uuid,text) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION b9.mutate(uuid,text) TO b9_tenant_a,b9_tenant_b;
     REVOKE CREATE ON SCHEMA b9 FROM b9_api_owner;`);
+  const owner = (await admin.query("SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication FROM pg_roles WHERE rolname='b9_api_owner'")).rows[0];
+  assert.deepEqual(owner, { rolcanlogin: false, rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false });
+  assert.equal((await admin.query("SELECT count(*)::int n FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname='b9_api_owner')")).rows[0].n, 0);
+  assert.notEqual((await admin.query("SELECT pg_get_userbyid(relowner) owner FROM pg_class WHERE oid='b9.enquiries'::regclass")).rows[0].owner, "b9_api_owner");
+  assert.equal((await admin.query("SELECT has_table_privilege('b9_api_owner','b9.enquiries','SELECT') s, has_column_privilege('b9_api_owner','b9.enquiries','payload','UPDATE') u")).rows[0].s, true);
+  assert.equal((await admin.query("SELECT has_column_privilege('b9_api_owner','b9.enquiries','payload','UPDATE')")).rows[0].has_column_privilege, true);
+  for (const login of ["b9_tenant_a", "b9_tenant_b"]) {
+    for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"]) {
+      assert.equal((await admin.query("SELECT has_table_privilege($1,'b9.enquiries',$2) allowed", [login, privilege])).rows[0].allowed, false, login + " unexpectedly has " + privilege);
+    }
+    assert.equal((await admin.query("SELECT has_table_privilege($1,'b9.tenant_identity','SELECT') allowed", [login])).rows[0].allowed, false);
+    assert.equal((await admin.query("SELECT has_function_privilege($1,'b9.current_tenant_id()','EXECUTE') allowed", [login])).rows[0].allowed, false);
+    assert.equal((await admin.query("SELECT has_function_privilege($1,'b9.mutate(uuid,text)','EXECUTE') allowed", [login])).rows[0].allowed, true);
+  }
+  const publicExec = await admin.query("SELECT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(COALESCE(p.proacl, acldefault('f',p.proowner))) a WHERE p.oid='b9.mutate(uuid,text)'::regprocedure AND a.grantee=0 AND a.privilege_type='EXECUTE') allowed");
+  assert.equal(publicExec.rows[0].allowed, false, "PUBLIC must not execute mutation API");
+  assert.equal((await admin.query("SELECT pg_get_userbyid(proowner) owner FROM pg_proc WHERE oid='b9.mutate(uuid,text)'::regprocedure")).rows[0].owner, "b9_api_owner");
   await a.query("SELECT set_config('app.tenant_id',$1,false), set_config('app.user_id','forged',false)", [tenantB]);
   assert.equal((await a.query("SELECT b9.mutate($1,'foreign') ok", [rowB])).rows[0].ok, false);
   assert.equal(await value(rowB), "tenant-b-record");

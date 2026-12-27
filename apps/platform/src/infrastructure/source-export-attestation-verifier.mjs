@@ -52,7 +52,7 @@ export function buildSourceExportAttestationPayload({ manifest, scope, attestati
   const sourceRecordIdsDigest = requiredText(manifest.sourceRecordIdsDigest, "manifest.sourceRecordIdsDigest", 64).toLowerCase();
   const selectionContractDigest = requiredText(manifest.selectionContractDigest, "manifest.selectionContractDigest", 64).toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(sourceRecordIdsDigest) || !/^[a-f0-9]{64}$/.test(selectionContractDigest)) {
-    fail("SOURCE_ATTESTATION_INVALID", "A SHA-256 digest of the complete source record-ID set is required.");
+    fail("SOURCE_ATTESTATION_INVALID", "SHA-256 digests of the complete source record-ID set and source-selection contract are required.");
   }
   const integrity = manifest.integrity;
   if (!integrity || !["sha256", "sha384", "sha512"].includes(integrity.algorithm) ||

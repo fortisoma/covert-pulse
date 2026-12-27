@@ -170,7 +170,7 @@ test("does not expose transaction-control or multi-statement SQL through the rea
     boundary.withVerifiedPrimaryRead(reader => reader.query("SELECT 1; SELECT 2")),
     /Only one parameterised SELECT or WITH query/
   );
-  assert.equal(fixture.calls.filter(call => call.sql === "COMMIT").length, 1);
+  assert.equal(fixture.calls.filter(call => call.sql === "COMMIT").length, 0);
   assert.equal(fixture.calls.filter(call => call.sql === "SELECT 1; SELECT 2").length, 0);
 });
 

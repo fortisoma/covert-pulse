@@ -41,7 +41,7 @@ export function parseGovernedSourceExport({ contract: rawContract, bytes, integr
     maximum: ["value"]
   };
   const configuredFactFields = Object.keys(contract.factFields).sort();
-  const requiredFields = requiredFactFields[operation];
+  const requiredFields = Object.hasOwn(requiredFactFields, operation) ? requiredFactFields[operation] : null;
   if (!requiredFields || configuredFactFields.length !== requiredFields.length ||
       requiredFields.some(field => !contract.factFields[field]) ||
       configuredFactFields.some(field => !requiredFields.includes(field))) {

@@ -16,7 +16,7 @@ The lifecycle ledger is a distinct persistence aggregate. It must not be added t
 - explicit handling of uncertain commit outcomes;
 - an authoritative-primary read path that cannot silently route to a replica.
 
-The existing repository is a useful transaction-context precedent, not a sufficient implementation. In particular, its generic catch path attempts `ROLLBACK` after any error, including an error returned by `COMMIT`. A lifecycle writer must distinguish failures before commit is attempted from a connection loss while commit outcome is unknown. It must not convert the latter into a claimed rollback.
+The existing repository is a useful transaction-context precedent, not a sufficient implementation. Its transaction boundary has now been hardened: a failed `COMMIT` acknowledgement is surfaced as `POSTGRES_COMMIT_OUTCOME_UNKNOWN`, no compensating `ROLLBACK` is attempted, and the uncertain connection is discarded rather than returned to the pool. A failed rollback acknowledgement also causes the connection to be discarded while preserving the original work error. This is conservative transport-state handling, not proof of whether the server committed. The lifecycle writer must still resolve the outcome through the authoritative primary using the original idempotency key.
 
 ## 2. Logical persistence decomposition
 

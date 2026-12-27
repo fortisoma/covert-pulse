@@ -135,6 +135,12 @@ test("rejects impossible calendar dates and invalid clock times", () => {
   })), { code: "MOAT_LIFECYCLE_POLICY_INPUT_INVALID" });
 });
 
+test("rejects sub-millisecond timestamps instead of silently truncating audit time", () => {
+  assert.throws(() => validateMetricLifecyclePolicyProposal(proposal({
+    proposedAt: "2026-12-27T12:00:00.0001Z"
+  })), { code: "MOAT_LIFECYCLE_POLICY_INPUT_INVALID" });
+});
+
 test("review requires an unchanged validated proposal digest", () => {
   const clean = validateMetricLifecyclePolicyProposal(proposal());
   assert.throws(() => validateMetricLifecyclePolicyReview({

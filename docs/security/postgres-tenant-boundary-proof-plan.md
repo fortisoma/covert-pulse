@@ -277,3 +277,17 @@ A SECURITY DEFINER API function can use the immutable connection-authenticated `
 A passing B9 experiment would demonstrate identity provenance for the tested PostgreSQL LOGIN + function + forced-RLS composition. It would not establish human-user attribution, membership revocation, tenant suspension, write safety, authority serialization, credential lifecycle, fleet-wide revocation, pooler compatibility, or production role/secret management. It also would not prove every protected relation and operation is covered.
 
 B9 uses disposable CI credentials and roles only. No production login, role, password, credential provider, migration, grant, deployment or customer-data permission is authorised. If B9 passes, the next experiment should add mutation and authority-changing functions and test their concurrency/revocation ordering; do not infer those properties from a read-only test.
+
+### Observed B9 evidence — 2026-12-27
+
+The read-only B9 experiment passed in both PostgreSQL CI jobs on exact head `850b01226f909a31f84f1067738870c9e42ebdf9`.
+
+- Push workflow: https://github.com/fortisoma/covert-pulse/actions/runs/52166092388 (PostgreSQL job 161310105156).
+- Pull-request workflow: https://github.com/fortisoma/covert-pulse/actions/runs/52166097298 (PostgreSQL job 161310108596).
+- Both authenticated tenant connections retained own-tenant visibility and saw zero foreign-tenant rows after forging both identity GUCs.
+- Push logs explicitly record direct table SELECT denial, cross-tenant role-assumption denial, and direct identity-resolver execution denial for each tenant login.
+- Both complete PostgreSQL jobs concluded successfully, including the preceding B7/B8 and negative-control steps. Negative-control completion means the expected diagnostic outcome was observed, not that the diagnosed weakness was fixed.
+
+Earlier B9 failures were test-harness defects: the second connection attempted to assume its own role instead of the other tenant's role, and a shell default-variable escaping defect was corrected before the successful runs. These corrections must not be interpreted as changes to PostgreSQL's security model.
+
+The result is limited to the synthetic read function and tested PostgreSQL 16 CI environment. It does not prove write authorization, membership freshness, tenant suspension, human attribution, credential lifecycle, pooler compatibility, or production readiness. B10 remains the next disposable proof obligation: authenticated identity plus narrowly granted mutations and authority changes, with two-connection ordering and explicit isolation-level rejection or proof. No production roles, grants, migrations, credentials, or customer-data permissions are approved by this evidence.

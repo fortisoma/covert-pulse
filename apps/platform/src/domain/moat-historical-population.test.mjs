@@ -20,7 +20,7 @@ test("late arrivals are excluded from the frozen population and identified", () 
   ] });
   assert.deepEqual(result.includedRecordIds, ["on-time"]);
   assert.deepEqual(result.excludedRecords, [{ recordId: "late", reason: "observed_after_snapshot_cutoff" }]);
-  assert.equal(result.complete, true);
+  assert.equal(result.hasBlockingIssues, false);
 });
 
 test("deletion first observed after the cutoff does not rewrite the frozen population", () => {
@@ -50,7 +50,7 @@ test("merge known at the cutoff blocks completeness until metric grain is govern
     firstObservedAt: "2026-12-01T12:01:00Z", mergedInto: "canonical",
     mergeEffectiveAt: "2026-12-02T12:00:00Z", mergeObservedAt: "2026-12-02T13:00:00Z"
   }] });
-  assert.equal(result.complete, false);
+  assert.equal(result.hasBlockingIssues, true);
   assert.equal(result.blockingIssues[0].code, "MERGE_GRAIN_POLICY_REQUIRED");
 });
 

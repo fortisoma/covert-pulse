@@ -1,5 +1,6 @@
 import { DomainError } from "./enquiries.mjs";
 import { validateGovernedEvidenceReferences } from "./moat-measurements.mjs";
+import { MOAT_LIFECYCLE_STAGES } from "./moat-assessments.mjs";
 
 const EVENT_TYPES = Object.freeze([
   "moat.assessment_created",
@@ -63,6 +64,9 @@ export function validateMoatEvent(input) {
       lifecycleStage: requiredText(metadata.lifecycleStage, "metadata.lifecycleStage", 80),
       maturityLevel: integer(metadata.maturityLevel, "metadata.maturityLevel", 0)
     };
+    if (cleanMetadata.maturityLevel > 8 || !MOAT_LIFECYCLE_STAGES.includes(cleanMetadata.lifecycleStage)) {
+      throw new DomainError("MOAT_EVENT_TRANSITION_INVALID", "Assessment creation must use a known lifecycle stage and maturity level 0 to 8.");
+    }
   } else if (eventType === "moat.no_opportunity_proposed") {
     cleanMetadata = {
       scopeType: requiredText(metadata.scopeType, "metadata.scopeType", 80),
@@ -85,6 +89,10 @@ export function validateMoatEvent(input) {
       evidence: validateGovernedEvidenceReferences(metadata.evidence ?? [], "event.metadata.evidence"),
       maturityLevelUnchanged: integer(metadata.maturityLevelUnchanged, "metadata.maturityLevelUnchanged", 0)
     };
+    const fromIndex = MOAT_LIFECYCLE_STAGES.indexOf(cleanMetadata.from);
+    if (fromIndex < 0 || MOAT_LIFECYCLE_STAGES[fromIndex + 1] !== cleanMetadata.to) {
+      throw new DomainError("MOAT_EVENT_TRANSITION_INVALID", "Lifecycle events must advance exactly one known stage.");
+    }
   } else if (eventType === "moat.maturity_proposed") {
     cleanMetadata = {
       proposalId: requiredText(metadata.proposalId, "metadata.proposalId", 128),
@@ -92,7 +100,7 @@ export function validateMoatEvent(input) {
       proposedLevel: integer(metadata.proposedLevel, "metadata.proposedLevel", 1),
       status: requiredText(metadata.status, "metadata.status", 40)
     };
-    if (cleanMetadata.proposedLevel !== cleanMetadata.fromLevel + 1 || cleanMetadata.status !== "pending_review") {
+    if (cleanMetadata.fromLevel > 7 || cleanMetadata.proposedLevel > 8 || cleanMetadata.proposedLevel !== cleanMetadata.fromLevel + 1 || cleanMetadata.status !== "pending_review") {
       throw new DomainError("MOAT_EVENT_TRANSITION_INVALID", "Maturity proposal events must describe a one-level pending proposal.");
     }
   } else {
@@ -107,7 +115,8 @@ export function validateMoatEvent(input) {
     };
     if (!["maturity", "no_opportunity"].includes(cleanMetadata.subjectType) ||
         !["approve", "reject"].includes(cleanMetadata.decision) ||
-        cleanMetadata.proposerUserId === cleanMetadata.reviewerUserId) {
+        cleanMetadata.proposerUserId === cleanMetadata.reviewerUserId ||
+        common.actorUserId !== cleanMetadata.reviewerUserId) {
       throw new DomainError("MOAT_REVIEW_INVALID", "Review events require a supported subject, decision and independent reviewer.");
     }
   }

@@ -11,6 +11,7 @@ const principal = {
 function fakePool({ failOn, membershipRole = 'tenant_owner', tenantStatus = 'active' } = {}) {
   const calls = [];
   let released = false;
+  let releaseError = null;
   const client = {
     async query(sql, values) {
       calls.push({ sql: sql.replace(/\s+/g, " ").trim(), values });
@@ -24,11 +25,12 @@ function fakePool({ failOn, membershipRole = 'tenant_owner', tenantStatus = 'act
       }
       return { rows: [], rowCount: 0 };
     },
-    release() { released = true; }
+    release(error) { released = true; releaseError = error ?? null; }
   };
   return {
     calls,
     get released() { return released; },
+    get releaseError() { return releaseError; },
     pool: { async connect() { return client; } }
   };
 }
@@ -129,4 +131,30 @@ test("follow-up task and activity writes share one transaction and roll back tog
   assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO enquiry_activities")));
   assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
   assert.equal(fake.released, true);
+});
+
+test("does not misclassify a failed COMMIT as rollback and destroys the uncertain connection", async () => {
+  const fake = fakePool({ failOn: "COMMIT" });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(
+    repository.withTenantTransaction(principal, async () => "work completed"),
+    error => error.code === "POSTGRES_COMMIT_OUTCOME_UNKNOWN" &&
+      error.cause?.message === "simulated database failure"
+  );
+  assert.equal(fake.calls.filter(call => call.sql === "COMMIT").length, 1);
+  assert.equal(fake.calls.some(call => call.sql === "ROLLBACK"), false);
+  assert.equal(fake.released, true);
+  assert.ok(fake.releaseError, "uncertain client must be discarded rather than returned to the pool");
+});
+
+test("destroys a connection when rollback acknowledgement fails but preserves the work error", async () => {
+  const fake = fakePool({ failOn: "ROLLBACK" });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(
+    repository.withTenantTransaction(principal, async () => { throw new Error("original work failure"); }),
+    error => error.message === "original work failure"
+  );
+  assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
+  assert.equal(fake.released, true);
+  assert.ok(fake.releaseError, "connection with uncertain transaction state must be discarded");
 });

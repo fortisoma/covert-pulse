@@ -103,6 +103,23 @@ test("rejects a session that expires while the membership lookup is in progress"
   assert.equal(membershipLookups, 1);
 });
 
+test("fails closed if trusted time becomes invalid or regresses during membership lookup", async () => {
+  for (const readings of [[1_000, Number.NaN], [1_000, 900]]) {
+    let clockReads = 0;
+    const resolver = createTenantPrincipalResolver({
+      sessionVerifier: { async verify() { return claims; } },
+      membershipDirectory: { async resolveActiveMembership() { return membership; } },
+      clock() { return readings[clockReads++]; }
+    });
+
+    await assert.rejects(
+      resolver.resolve({ sessionToken: "opaque-session", requestedTenantId: tenantId }),
+      error => error.code === "SESSION_SERVICE_UNAVAILABLE" && error.status === 503
+    );
+    assert.equal(clockReads, 2);
+  }
+});
+
 test("rejects an invalid workspace identifier before verifying a session", async () => {
   const { resolver, calls } = fixture();
   await assert.rejects(

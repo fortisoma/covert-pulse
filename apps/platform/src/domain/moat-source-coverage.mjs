@@ -47,6 +47,7 @@ export function validateSourcePopulationCoverage({
     if (actual !== value) fail("METRIC_COVERAGE_SCOPE_MISMATCH", "The source coverage manifest does not match the requested " + key + ".", 403);
   }
   const snapshotId = text(manifest.snapshotId, "manifest.snapshotId", 300);
+  const manifestEvidenceRef = text(manifest.evidenceRef, "manifest.evidenceRef", 500);
   text(manifest.selectionVersion, "manifest.selectionVersion", 100);
   timestamp(manifest.extractedAt, "manifest.extractedAt");
   const expectedRecordCount = nonNegativeInteger(manifest.expectedRecordCount, "manifest.expectedRecordCount", 1);
@@ -65,6 +66,7 @@ export function validateSourcePopulationCoverage({
       fail("METRIC_COVERAGE_INVALID", "Every returned fact must have a stable record ID and explicit eligibility.");
     }
     const id = fact.recordId.trim();
+    if (fact.evidenceRef !== manifestEvidenceRef) fail("METRIC_COVERAGE_RECORD_EVIDENCE_MISMATCH", "Every source fact must point to the governed export evidence that contains it.", 403);
     if (factById.has(id)) fail("METRIC_COVERAGE_DUPLICATE_RECORD", "The source returned a duplicate record ID.");
     factById.set(id, fact);
   }
@@ -96,7 +98,6 @@ export function validateSourcePopulationCoverage({
       !new RegExp("^[a-f0-9]{" + ({sha256:64,sha384:96,sha512:128}[integrity.algorithm]) + "}$", "i").test(integrity.digest)) {
     fail("METRIC_COVERAGE_INVALID", "A supported source-manifest integrity digest is required.");
   }
-  const manifestEvidenceRef = text(manifest.evidenceRef, "manifest.evidenceRef", 500);
   if (!Array.isArray(evidenceReferences) || !evidenceReferences.some(item =>
     item?.ref === manifestEvidenceRef && item.sourceSystem === scope.sourceSystem &&
     item.integrity?.algorithm === integrity.algorithm &&

@@ -51,6 +51,7 @@ export function validateSourceSelectionContract(input) {
       deletedAt: requiredText(input.fields?.deletedAt, "fields.deletedAt", 100),
       mergedInto: requiredText(input.fields?.mergedInto, "fields.mergedInto", 100)
     },
+    factFields: input.factFields ?? {},
     intervalBoundary: input.intervalBoundary,
     deletedRecordPolicy: input.deletedRecordPolicy,
     mergedRecordPolicy: input.mergedRecordPolicy,
@@ -65,6 +66,18 @@ export function validateSourceSelectionContract(input) {
   }
   if (new Set(Object.values(contract.fields)).size !== Object.keys(contract.fields).length) {
     fail("SOURCE_SELECTION_CONTRACT_INVALID", "Source field mappings must be distinct.");
+  }
+  if (!contract.factFields || typeof contract.factFields !== "object" || Array.isArray(contract.factFields) ||
+      Object.getPrototypeOf(contract.factFields) !== Object.prototype ||
+      Object.keys(contract.factFields).some(key => !["numerator", "denominator", "value"].includes(key))) {
+    fail("SOURCE_SELECTION_CONTRACT_INVALID", "Metric fact field mappings may contain only numerator, denominator and value.");
+  }
+  contract.factFields = Object.fromEntries(Object.entries(contract.factFields).map(([key, value]) =>
+    [key, requiredText(value, "factFields." + key, 100)]
+  ));
+  const allMappedFields = [...Object.values(contract.fields), ...Object.values(contract.factFields)];
+  if (new Set(allMappedFields).size !== allMappedFields.length) {
+    fail("SOURCE_SELECTION_CONTRACT_INVALID", "Selection and metric fact mappings must use distinct source fields.");
   }
   if (contract.intervalBoundary !== "[start,end)" ||
       contract.deletedRecordPolicy !== "exclude" ||
@@ -86,6 +99,7 @@ export function validateSourceSelectionContract(input) {
   return Object.freeze({
     ...contract,
     fields: Object.freeze(contract.fields),
+    factFields: Object.freeze(contract.factFields),
     includedStatuses: Object.freeze(contract.includedStatuses),
     excludedStatuses: Object.freeze(contract.excludedStatuses)
   });

@@ -28,6 +28,13 @@ async function backendPid(client) {
   return result.rows[0].pid;
 }
 
+async function finishTransaction(client, command = "COMMIT") {
+  await client.query(command);
+  client.release();
+  const index = clients.indexOf(client);
+  if (index !== -1) clients.splice(index, 1);
+}
+
 async function waitForAdvisoryWait(pid) {
   for (let attempt = 0; attempt < 160; attempt += 1) {
     const result = await pool.query(
@@ -218,7 +225,7 @@ try {
   const positive = await runtimeClient();
   const positiveRead = await positive.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);
   assert.deepEqual(positiveRead.rows, [{ value: "original" }]);
-  await positive.query("COMMIT");
+  await finishTransaction(positive);
 
   // Ordering A: a protected SQL operation obtains the shared lock through RLS.
   const protectedFirst = await runtimeClient();
@@ -234,9 +241,9 @@ try {
   const revokeQuery = revokeSecond.query(`UPDATE "${schema}".memberships SET active = false
     WHERE tenant_id = $1 AND user_id = $2`, [tenantId, userId]);
   await waitForAdvisoryWait(revokePid);
-  await protectedFirst.query("COMMIT");
+  await finishTransaction(protectedFirst);
   await revokeQuery;
-  await revokeSecond.query("COMMIT");
+  await finishTransaction(revokeSecond);
   const afterA = await pool.query(`SELECT active FROM "${schema}".memberships WHERE tenant_id = $1 AND user_id = $2`, [tenantId, userId]);
   const recordA = await pool.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);
   assert.equal(afterA.rows[0].active, false);
@@ -254,14 +261,14 @@ try {
   const protectedPid = await backendPid(protectedSecond);
   const blockedRead = protectedSecond.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);
   await waitForAdvisoryWait(protectedPid);
-  await revokeFirst.query("COMMIT");
+  await finishTransaction(revokeFirst);
   const deniedRead = await blockedRead;
   assert.equal(deniedRead.rowCount, 0,
     "RLS must re-check membership after the lock wait and deny the now-revoked principal");
   const deniedWrite = await protectedSecond.query(`UPDATE "${schema}".records SET value = 'must-not-commit'
     WHERE tenant_id = $1 AND id = 1 RETURNING value`, [tenantId]);
   assert.equal(deniedWrite.rowCount, 0);
-  await protectedSecond.query("COMMIT");
+  await finishTransaction(protectedSecond);
 
   // Tenant suspension uses the same tenant-keyed exclusive fence.
   await pool.query(`UPDATE "${schema}".memberships SET active = true WHERE tenant_id = $1 AND user_id = $2`, [tenantId, userId]);
@@ -274,11 +281,11 @@ try {
   const suspendedPid = await backendPid(suspendedAttempt);
   const blockedSuspendedRead = suspendedAttempt.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);
   await waitForAdvisoryWait(suspendedPid);
-  await suspend.query("COMMIT");
+  await finishTransaction(suspend);
   const suspendedRead = await blockedSuspendedRead;
   assert.equal(suspendedRead.rowCount, 0,
     "RLS must re-check tenant status after the lock wait and deny the suspended tenant");
-  await suspendedAttempt.query("COMMIT");
+  await finishTransaction(suspendedAttempt);
   const finalRead = await pool.query(`SELECT status FROM "${schema}".tenants WHERE id = $1`, [tenantId]);
   assert.equal(finalRead.rows[0].status, "suspended");
 
@@ -294,7 +301,7 @@ try {
   const staleSnapshotRead = await repeatableReader.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);
   assert.equal(staleSnapshotRead.rowCount, 1,
     "expected negative control: REPEATABLE READ should retain the pre-revocation authority snapshot");
-  await repeatableReader.query("COMMIT");
+  await finishTransaction(repeatableReader);
 
   console.log("EXPECTED ISOLATION-LEVEL NEGATIVE CONTROL PASSED: REPEATABLE READ retained the pre-revocation snapshot and admitted a protected read after revocation committed.");
   console.log("DISPOSABLE AUTHORITY-FENCE PROTOTYPE PASSED: RLS acquired a shared tenant lock through a VOLATILE SECURITY DEFINER predicate; membership and tenant mutations acquired the matching exclusive transaction lock.");

@@ -1,0 +1,125 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  MOAT_DOMAINS,
+  MOAT_LIFECYCLE_STAGES,
+  MOAT_REPLICATION_TESTS,
+  validateMoatAssessment,
+  validateMaturityPromotion
+} from "./moat-assessments.mjs";
+
+function replicationTests() {
+  return Object.fromEntries(MOAT_REPLICATION_TESTS.map(test => [test, {
+    assessment: "Not yet assessed; evidence gathering required.",
+    uncertainty: "Competitor research not complete.",
+    evidence: []
+  }]));
+}
+
+function evidence(ref = "evidence://pilot/001") {
+  return [{ ref, evidenceType: "pilot_metric", capturedAt: "2026-12-27T08:00:00Z", limitation: "Small pilot cohort." }];
+}
+
+function assessment(overrides = {}) {
+  return {
+    id: "assessment-1",
+    tenantId: "tenant-1",
+    scopeType: "platform_capability",
+    scopeId: "enquiry-workflow",
+    title: "Enquiry-to-outcome reliability",
+    ownerUserId: "user-1",
+    proposedAdvantage: "More reliable handling of contractor enquiries.",
+    customerValue: "Fewer enquiries lost through missed next actions.",
+    mechanism: "Tenant-scoped workflow, follow-up ownership and outcome measurement.",
+    domainIds: ["D10_EXECUTION_OPERATIONS", "D12_PRODUCT_SERVICE"],
+    assets: ["Workflow history"],
+    dependencies: ["Authenticated tenant workspace"],
+    replicationTests: replicationTests(),
+    economicHypothesis: "Improved conversion may increase collected revenue.",
+    investment: "Engineering and pilot delivery time.",
+    risks: ["Insufficient baseline data"],
+    verificationMethod: "Compare reconciled pilot cohort with documented baseline.",
+    evidence: [],
+    lifecycleStage: "design",
+    maturityLevel: 2,
+    maturityRationale: "Mechanism specified; no deployment evidence yet.",
+    nextAction: "Validate with contractor discovery.",
+    reviewAt: "2027-01-15T12:00:00Z",
+    ...overrides
+  };
+}
+
+test("exposes all twenty moat domains and ten replication tests", () => {
+  assert.equal(MOAT_DOMAINS.length, 20);
+  assert.equal(MOAT_REPLICATION_TESTS.length, 10);
+  assert.equal(MOAT_LIFECYCLE_STAGES.length, 10);
+});
+
+test("normalises a valid assessment without conflating lifecycle and maturity", () => {
+  const result = validateMoatAssessment(assessment());
+  assert.equal(result.lifecycleStage, "design");
+  assert.equal(result.maturityLevel, 2);
+  assert.equal(result.replicationTests.substitution.uncertainty, "Competitor research not complete.");
+  assert.ok(Object.isFrozen(result));
+});
+
+test("rejects an unknown moat domain", () => {
+  assert.throws(() => validateMoatAssessment(assessment({ domainIds: ["D99_MAGIC"] })), { code: "INVALID_MOAT_DOMAIN" });
+});
+
+test("requires all ten replication tests, including explicit unknowns", () => {
+  const tests = replicationTests();
+  delete tests.substitution;
+  assert.throws(() => validateMoatAssessment(assessment({ replicationTests: tests })), { code: "VALIDATION_ERROR" });
+});
+
+test("does not permit prototype maturity without evidence", () => {
+  assert.throws(() => validateMoatAssessment(assessment({ maturityLevel: 3 })), { code: "MATURITY_EVIDENCE_REQUIRED" });
+});
+
+test("requires one-level-at-a-time maturity progression", () => {
+  assert.throws(() => validateMaturityPromotion({
+    currentLevel: 2, proposedLevel: 4, evidence: evidence(), rationale: "Prototype deployed."
+  }), { code: "MATURITY_STEP_REQUIRED" });
+});
+
+test("requires evidence and an identified reviewer for operational validation", () => {
+  assert.throws(() => validateMaturityPromotion({
+    currentLevel: 4, proposedLevel: 5, evidence: evidence(), rationale: "Works in pilot."
+  }), { code: "MATURITY_REVIEW_REQUIRED" });
+});
+
+test("requires both customer and economic evidence for commercial validation", () => {
+  assert.throws(() => validateMaturityPromotion({
+    currentLevel: 5, proposedLevel: 6, evidence: evidence(), reviewerUserId: "reviewer-1",
+    rationale: "Commercial case.", customerEvidenceConfirmed: true
+  }), { code: "ECONOMIC_EVIDENCE_REQUIRED" });
+});
+
+test("requires replication evidence before defensible maturity", () => {
+  assert.throws(() => validateMaturityPromotion({
+    currentLevel: 6, proposedLevel: 7, evidence: evidence(), reviewerUserId: "reviewer-1",
+    rationale: "Commercial case.", customerEvidenceConfirmed: true,
+    economicEvidenceConfirmed: true
+  }), { code: "REPLICATION_EVIDENCE_REQUIRED" });
+});
+
+test("requires compounding evidence before level eight", () => {
+  assert.throws(() => validateMaturityPromotion({
+    currentLevel: 7, proposedLevel: 8, evidence: evidence(), reviewerUserId: "reviewer-1",
+    rationale: "Evidence compounds.", customerEvidenceConfirmed: true,
+    economicEvidenceConfirmed: true, replicationEvidenceConfirmed: true
+  }), { code: "COMPOUNDING_EVIDENCE_REQUIRED" });
+});
+
+test("accepts a fully evidenced one-level maturity proposal while leaving approval external", () => {
+  const result = validateMaturityPromotion({
+    currentLevel: 7, proposedLevel: 8, evidence: evidence(), reviewerUserId: "reviewer-1",
+    rationale: "Repeated cohorts show improved performance from accumulated operating knowledge.",
+    customerEvidenceConfirmed: true, economicEvidenceConfirmed: true,
+    replicationEvidenceConfirmed: true, compoundingEvidenceConfirmed: true
+  });
+  assert.equal(result.proposedLevel, 8);
+  assert.equal(result.reviewerUserId, "reviewer-1");
+  assert.ok(Object.isFrozen(result));
+});

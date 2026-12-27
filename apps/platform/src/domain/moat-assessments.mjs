@@ -175,9 +175,6 @@ export function validateMaturityPromotion(input) {
   if (proposedLevel >= 3 && evidence.length === 0) {
     throw new DomainError("MATURITY_EVIDENCE_REQUIRED", "This maturity level requires evidence references.");
   }
-  if (proposedLevel >= 5 && !input.reviewerUserId) {
-    throw new DomainError("MATURITY_REVIEW_REQUIRED", "Operational validation and above require an identified reviewer.");
-  }
   if (proposedLevel >= 6 && !input.customerEvidenceConfirmed) {
     throw new DomainError("CUSTOMER_EVIDENCE_REQUIRED", "Commercial validation requires confirmed customer-value evidence.");
   }
@@ -194,7 +191,6 @@ export function validateMaturityPromotion(input) {
     currentLevel,
     proposedLevel,
     evidence,
-    reviewerUserId: input.reviewerUserId == null ? null : requiredText(input.reviewerUserId, "reviewerUserId", 128),
     rationale: requiredText(input.rationale, "rationale", MAX_TEXT),
     customerEvidenceConfirmed: input.customerEvidenceConfirmed === true,
     economicEvidenceConfirmed: input.economicEvidenceConfirmed === true,

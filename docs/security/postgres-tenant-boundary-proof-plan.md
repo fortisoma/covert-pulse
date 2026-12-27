@@ -346,3 +346,15 @@ Source head: `b10060bd2974a74dfcadb0f8e7c7f665150d8003`.
 - Earlier B10 timeouts were caused by querying a backend PID on the same queued client after issuing its blocking operation. The corrected runner obtains the PID before submitting the blocking operation and uses bounded timeouts.
 
 **Evidence status: CI-verified, acceptance review pending.** The successful jobs establish the executable assertions that actually ran. The runner does not independently assert every role attribute, effective PUBLIC privilege, function-owner privilege, or all controls against both tenant logins. Add these or independently review them before claiming complete B10 acceptance. The authority-changing path is an administrative fixture, not a hardened production API. No production readiness or authorization follows.
+
+### B10 least-privilege acceptance assertions — 2026-12-27
+
+Code head: `9d86e4104681dc70ee439a000d074224d1006f21`.
+
+The B10 disposable PostgreSQL runner now asserts API-owner role attributes (NOLOGIN, NOSUPERUSER, NOBYPASSRLS, no database/role creation or replication), absence of inherited role memberships, non-ownership of the protected enquiries table, required narrow owner privileges, both tenant logins' lack of direct table/identity privileges, resolver non-executability, mutation API executability, exact mutation function ownership and absence of PUBLIC EXECUTE.
+
+- Push workflow [52172595144](https://github.com/fortisoma/covert-pulse/actions/runs/52172595144): PostgreSQL job 161331076411 and build-and-test job 161331076852 passed.
+- Pull-request workflow [52172603908](https://github.com/fortisoma/covert-pulse/actions/runs/52172603908): PostgreSQL job 161331097556 and build-and-test job 161331097311 passed.
+- Both PostgreSQL logs include the B10 pass assertions for membership and tenant authority ordering, plus authenticated mutation, isolation rejection, rollback and timeout.
+
+**Status: disposable PostgreSQL CI-verified.** This is not production role approval, independent security review, or evidence that the administrative authority path is production-safe. Provider/pooler compatibility, durable identity lifecycle, revocation integration, production migration/operations and customer-data controls remain open.

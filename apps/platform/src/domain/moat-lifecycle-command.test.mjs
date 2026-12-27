@@ -192,3 +192,34 @@ test("validates replay result before classifying an uncertain commit as committe
     receiptResolution: { outcome: "absent" }, primaryReadAuthoritative: "yes"
   }), { code: "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID" });
 });
+
+
+test("rejects symbol and non-enumerable fields on command envelopes and receipts", () => {
+  const command = createMetricLifecycleCommandEnvelope(base());
+  const symbolEnvelope = { ...command, [Symbol("hidden")]: true };
+  assert.throws(() => resolveMetricLifecycleCommandReceipt({ command: symbolEnvelope }), {
+    code: "MOAT_LIFECYCLE_COMMAND_INVALID"
+  });
+  const hiddenEnvelope = { ...command };
+  Object.defineProperty(hiddenEnvelope, "hidden", { value: true, enumerable: false });
+  assert.throws(() => resolveMetricLifecycleCommandReceipt({ command: hiddenEnvelope }), {
+    code: "MOAT_LIFECYCLE_COMMAND_INVALID"
+  });
+  const symbolReceipt = { ...receipt(command), [Symbol("hidden")]: true };
+  assert.throws(() => resolveMetricLifecycleCommandReceipt({
+    command, receipt: symbolReceipt
+  }), { code: "MOAT_LIFECYCLE_RECEIPT_INVALID" });
+  const hiddenReceipt = { ...receipt(command) };
+  Object.defineProperty(hiddenReceipt, "hidden", { value: true, enumerable: false });
+  assert.throws(() => resolveMetricLifecycleCommandReceipt({
+    command, receipt: hiddenReceipt
+  }), { code: "MOAT_LIFECYCLE_RECEIPT_INVALID" });
+});
+
+test("accepts valid early-year ISO calendar dates without JavaScript year remapping", () => {
+  const command = createMetricLifecycleCommandEnvelope(base());
+  const result = resolveMetricLifecycleCommandReceipt({
+    command, receipt: receipt(command, { recordedAt: "0001-01-01T00:00:00Z" })
+  });
+  assert.equal(result.result.recordedAt, "0001-01-01T00:00:00.000Z");
+});

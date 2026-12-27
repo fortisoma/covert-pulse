@@ -137,6 +137,39 @@ A future bounded lease/cache optimisation is a separate design decision. It woul
 
 This means the witness is on the authentication availability path. That cost is deliberate in the conservative proposal and must be reflected in availability objectives and load/latency testing rather than bypassed with an implicit cache.
 
+
+## 5C. Independent approval and separation of duties
+
+Witness-side transition validation must include approval authority, not only state-machine legality. A valid primary service identity or a syntactically valid approval claim supplied by the primary is not sufficient evidence that a high-impact transition was authorised.
+
+The proposed approval model distinguishes protective actions from actions that could weaken or replace the trust boundary:
+
+| Transition class | Proposed approval rule | Rationale |
+|---|---|---|
+| Mark a key COMPROMISED; deny a key; raise the session-security epoch to invalidate sessions | One separately authenticated, explicitly authorised emergency security actor may initiate immediately; independent review and evidence preservation follow | Delaying containment to obtain a second approver can prolong exposure. These transitions are restrictive and must not be reversible |
+| Activate or introduce a new key; change accepted key bindings or algorithms | Two distinct authorised approvers, neither being the sole executor | These changes can affect which credentials are trusted |
+| Change witness policy, signer trust, identity bindings, recovery configuration, retention controls or administrative roles | Two distinct approvers from separately governed roles; at least one must be outside primary-authority administration | These changes can weaken the witness boundary itself |
+| Restore or re-establish the witness, replace its trust root, or declare a control-plane recovery complete | Two-person approval across security and independent operations/witness custody, with separately preserved evidence | Recovery is a high-risk opportunity to legitimise rolled-back or attacker-controlled state |
+| Routine monotonic checkpoint append under an already approved policy | Automated witness policy validation; no fresh human approval per event unless the event class requires it | Avoid turning ordinary verification into an impractical manual bottleneck |
+
+These are proposed control classes, not approved role names or final policy. Emergency restrictive actions must never provide a path to reactivate a compromised key, lower an epoch or weaken witness policy. A later corrective action uses new identifiers and a separately approved forward transition.
+
+For every approval that is required, the witness must independently verify:
+
+- each approver's immutable identity, current authorisation, role and approval validity through a trust path not administered solely by the primary authority;
+- separation of duties: requester, approvers, executor and witness-policy administrator cannot collapse into one person or one compromised credential for a high-impact change;
+- distinct human principals, not merely two API keys or two sessions belonging to the same principal;
+- approval freshness, expiry, revocation and replay protection;
+- cryptographic binding of each approval to the exact environment, event ID, canonical event digest, transition class, policy version and requested action;
+- that no approver is approving their own request or an action outside their scope;
+- dual-control evidence and the witness receipt are independently retained and auditable.
+
+Approval must be collected before the witness commits the checkpoint. A primary administrator must not be able to manufacture, substitute, replay or downgrade approval evidence. If the independent approval identity source is unavailable or its status is ambiguous, high-impact permissive or trust-boundary-changing transitions are rejected. Emergency restrictive transitions may proceed only under a narrowly pre-authorised emergency capability whose use is immediately alerted and independently reviewed.
+
+The witness's own policy/configuration changes require a separate administrative path from checkpoint append. A checkpoint writer must not be able to change the policy that authorises its own writes. Changes to that policy require independent approval, versioned policy activation, immutable audit and a tested rollback-safe recovery procedure. Rollback to a weaker policy version is prohibited; recovery must move forward to a newly approved version.
+
+**Acceptance evidence to add:** test a compromised primary administrator attempting to submit fabricated, self-approved, replayed, expired, cross-environment or digest-mismatched approvals; test colluding or common-identity approvers; test emergency key invalidation during approval-service outage; and test witness-policy change attempted by a checkpoint-writer identity. All must produce the defined fail-closed or narrowly restrictive outcome.
+
 ## 6. Verifier acceptance rule
 
 A verifier must not infer freshness from a primary response alone.

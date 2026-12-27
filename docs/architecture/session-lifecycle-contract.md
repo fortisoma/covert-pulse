@@ -320,3 +320,28 @@ The diagnostic harness also attempts two rollback-only writes through the produc
 - After replacing both caller-set context GUCs with Tenant B's valid fixture pair, it updates Tenant B's existing enquiry while the connection began the diagnostic under Tenant A's context. This demonstrates whether the same identity-substitution weakness crosses the write boundary.
 
 Each update must affect the expected fixture row or the diagnostic fails. The enclosing transaction is rolled back, so the test does not persist fixture changes. These are deliberately expected reproductions of the current weakness, not desired behaviour and not passing security assertions. The acceptance matrix remains unchanged: the future security proof must instead assert that these writes are rejected for the correct reason while active-tenant positive controls continue to work.
+
+#### Concurrent tenant-suspension ordering diagnostic (reproduction only)
+
+The PostgreSQL CI workflow also runs
+`apps/platform/database/tests/tenant-suspension-ordering-diagnostic.sh`.
+It coordinates two independent PostgreSQL sessions with an observed advisory-lock
+barrier rather than relying on a fixed sleep:
+
+1. The application-shaped session starts a READ COMMITTED transaction, assumes
+   the production-shaped runtime fixture role, establishes its transaction-local
+   context, and completes the same active-membership/active-tenant preflight
+   currently performed by the repository adapter.
+2. That session pauses at the barrier while the controller session commits
+   `tenants.status = 'suspended'`.
+3. The controller releases the barrier; the first session attempts to update
+   its existing enquiry and rolls the transaction back.
+
+The expected diagnostic outcome is that the update still affects one row,
+because the current enquiry RLS policy checks active membership but does not
+check active tenant status. The script restores the tenant status on exit and
+rolls back the enquiry update. It is explicitly labelled a known-gap
+reproduction, not a security pass. The test does not implement or imply an
+approved lock protocol. It provides concrete two-connection evidence that the
+repository's preflight tenant-status read is not serialised against suspension
+and that the current RLS predicate does not close the race.

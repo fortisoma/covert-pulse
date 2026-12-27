@@ -43,12 +43,23 @@ export function createPostgresPrimaryReadBoundary({ pool, expectedDatabase } = {
       let commitAttempted = false;
       let discardError = null;
       try {
-        await client.query("BEGIN READ ONLY");
-        transactionOpen = true;
+        try {
+          await client.query("BEGIN READ ONLY");
+          transactionOpen = true;
+        } catch (error) {
+          if (!isPostgresServerError(error)) discardError = error instanceof Error ? error : new Error("PostgreSQL read transaction could not be started.");
+          throw error;
+        }
 
-        const identity = await client.query(
-          "SELECT pg_is_in_recovery() AS in_recovery, current_database() AS database_name, current_setting('transaction_read_only') AS transaction_read_only"
-        );
+        let identity;
+        try {
+          identity = await client.query(
+            "SELECT pg_is_in_recovery() AS in_recovery, current_database() AS database_name, current_setting('transaction_read_only') AS transaction_read_only"
+          );
+        } catch (error) {
+          if (!isPostgresServerError(error)) discardError = error instanceof Error ? error : new Error("PostgreSQL primary identity could not be read.");
+          throw error;
+        }
         const row = identity?.rows?.[0];
         if (!row || row.in_recovery !== false || row.database_name !== database ||
             row.transaction_read_only !== "on") {
@@ -65,7 +76,14 @@ export function createPostgresPrimaryReadBoundary({ pool, expectedDatabase } = {
             if (typeof sql !== "string" || !sql.trim() || !Array.isArray(parameters)) {
               throw new TypeError("A SQL statement and parameter array are required.");
             }
-            return client.query(sql, parameters);
+            try {
+              return await client.query(sql, parameters);
+            } catch (error) {
+              if (!isPostgresServerError(error)) {
+                discardError = error instanceof Error ? error : new Error("PostgreSQL primary query connection failed.");
+              }
+              throw error;
+            }
           }
         }));
 

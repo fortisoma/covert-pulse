@@ -235,18 +235,26 @@ export function resolveMetricLifecycleCommandReceipt({ command, receipt = null }
  * indeterminate until a future provider-authenticated topology capability is
  * implemented; a caller-supplied boolean is not an authority proof.
  */
-export function resolveMetricLifecycleCommitOutcome({ receiptResolution } = {}) {
-  if (!receiptResolution || typeof receiptResolution !== "object" ||
-      !["replay", "conflict", "absent"].includes(receiptResolution.outcome)) {
+export function resolveMetricLifecycleCommitOutcome(options = {}) {
+  exactKeys(options, ["receiptResolution"],
+    "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "commit resolution options");
+  const receiptResolution = options.receiptResolution;
+  if (!receiptResolution || typeof receiptResolution !== "object" || Array.isArray(receiptResolution)) {
     fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "A valid command receipt resolution is required.");
   }
+  const outcomeDescriptor = Object.getOwnPropertyDescriptor(receiptResolution, "outcome");
+  if (!outcomeDescriptor || !Object.hasOwn(outcomeDescriptor, "value") ||
+      !["replay", "conflict", "absent"].includes(outcomeDescriptor.value)) {
+    fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "A valid data-property receipt outcome is required.");
+  }
+  const outcome = outcomeDescriptor.value;
   exactKeys(
     receiptResolution,
-    receiptResolution.outcome === "replay" ? ["outcome", "result"] : ["outcome"],
+    outcome === "replay" ? ["outcome", "result"] : ["outcome"],
     "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID",
     "receipt resolution"
   );
-  if (receiptResolution.outcome === "replay") {
+  if (outcome === "replay") {
     const result = receiptResolution.result;
     exactKeys(result, ["eventId", "sequence", "recordedAt"],
       "MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "replay result");
@@ -261,7 +269,7 @@ export function resolveMetricLifecycleCommitOutcome({ receiptResolution } = {}) 
       result: Object.freeze({ eventId, sequence, recordedAt })
     });
   }
-  if (receiptResolution.outcome === "conflict") {
+  if (outcome === "conflict") {
     return Object.freeze({ outcome: "idempotency_conflict" });
   }
   return Object.freeze({ outcome: "unknown_do_not_retry_with_new_key" });

@@ -1,0 +1,85 @@
+# Deep Moat Engineering — M1 Domain Acceptance Record
+
+**Status:** Engineering acceptance assessment; not a production approval.  
+**Scope:** Pure-domain contracts and repository-agnostic service on the COVERT PULSE platform branch.  
+**Assessment basis:** Current implementation and automated tests at the recorded commit.  
+**Decision:** **M1 is partially implemented and is not accepted as complete.** M2 persistence must not begin until the separate authentication, session, privacy and data-governance gates are approved.
+
+## 1. Acceptance principles
+
+- Proposed, implemented, verified and operational are distinct states.
+- A passing unit test establishes only the tested contract; it does not establish evidence authenticity, legal authority, database isolation or production readiness.
+- No customer data, external evidence bytes, production credentials or live integrations are used by this implementation.
+- The in-memory repository is a test fixture, not a durable audit system.
+- This record does not approve the strategic doctrine or authorise deployment.
+
+## 2. M1 implementation inventory
+
+| Capability | Current implementation | M1 assessment |
+|---|---|---|
+| Versioned assessment structure | Required owner, customer value, mechanism, domains, assets, dependencies, risks, evidence, metrics, lifecycle, maturity and next action | Implemented as a pure validator |
+| Twenty-domain taxonomy | Fixed domain identifiers; unknown domains rejected | Implemented; taxonomy version persistence remains open |
+| Ten lifecycle stages | Ordered stages; lifecycle and maturity kept separate; one-stage transitions | Implemented in domain service |
+| Ten replication tests | Each test requires an assessment and accepts uncertainty and governed evidence references | Partially implemented; competitor/substitute identity, research question, reviewer and next action are not separately modelled |
+| Evidence provenance | Source, owner, capture time, declared rights basis, purpose, retention class/deadline and digest format | Metadata contract implemented; source existence, byte digest, legal basis and retention are not verified/enforced |
+| Metric definitions | Numerator, denominator where relevant, population, window, exclusions, source, calculation version, unit, direction and limitations | Definition contract implemented; calculation and reconciliation are not implemented |
+| Maturity gates | Nine levels, one-level proposals, evidence gates and independent review operations | Domain/service logic implemented; persistence and external reviewer authority are not implemented |
+| No-opportunity review | Pending rationale and independent approve/reject service operations | Domain/service logic implemented; persistent decision history is absent |
+| Governed events | Finite event vocabulary and event payload validation before repository append | Schema validation implemented; append-only durability and tamper resistance are absent |
+| Tenant boundaries | Tenant and actor are supplied by server principal; repository transaction receives tenant context | Service contract implemented; no production moat adapter or moat-table RLS exists |
+| AI approval restrictions | No AI approval pathway is implemented | No automated approval pathway exists; future AI/agent callers still require an explicit authority boundary |
+| Failure and stale-state handling | Domain errors for stale versions, resolved proposals and invalid transitions | Partially implemented; durable idempotency, retry/uncertain-commit and source-outage behaviour are not implemented |
+
+## 3. Architecture acceptance criteria review
+
+| # | Criterion | Status | Evidence / remaining gate |
+|---:|---|---|---|
+| 1 | Significant proposals require an assessment or approved no-moat rationale before design approval | **Not implemented** | No design-approval state or portfolio-wide enforcement point exists. |
+| 2 | Every assessment has owner, customer value, mechanism, risk, evidence plan and next action | **Partially met** | Validator requires owner, customer value, mechanism, risks and next action; evidence plan is not a distinct required field. |
+| 3 | Twenty versioned domains; multi-domain selection does not imply multiple economic benefits | **Partially met** | Twenty identifiers are validated; taxonomy versioning and economic de-duplication are not modelled. |
+| 4 | Lifecycle stage and maturity are separate | **Met in domain contract** | Separate fields and independent transition logic; persistence is not present. |
+| 5 | Maturity advances only with required evidence and reviewer authority | **Partially met** | One-level proposals, evidence thresholds, self-review rejection and reviewer operations exist; reviewer authority is currently an in-process role claim and not an authenticated, persistent approval record. |
+| 6 | Ten replication tests record evidence, uncertainty and unknowns explicitly | **Partially met** | All ten require an assessment and allow uncertainty/evidence; explicit unknown status, competitor/substitute, question, reviewer and next action are not first-class fields. |
+| 7 | Economic metrics have versioned definitions and traceable sources | **Partially met** | Versioned metric definitions and source labels exist; metric execution, source binding, reconciliation and attribution review do not. |
+| 8 | Generated content cannot self-approve, create evidence or raise maturity | **Partially met** | No AI approval implementation exists; there is not yet an explicit machine-actor policy or trusted evidence-ingestion boundary. |
+| 9 | Tenant A cannot read, infer, mutate or export Tenant B's assessment/evidence | **Not verified for moat data** | Service scopes repository transactions by principal tenant; no production moat schema, adapter, forced RLS or moat-specific cross-tenant tests exist. |
+| 10 | Group views use separate authority and approved aggregates | **Not implemented** | No group-level moat view or aggregate pipeline exists. |
+| 11 | Evidence access respects permissions, purpose, retention and deletion | **Not implemented** | Metadata is validated only; no evidence resolver, policy enforcement, retention/deletion worker or legal-hold control exists. |
+| 12 | Customer export, correction, deletion and integration revocation remain supported | **Not implemented for moat records** | No persistent moat data or export/deletion workflow exists. |
+| 13 | Audit history is append-only and records material decisions | **Partially met in service contract** | Events are validated and sent to repository append methods; the in-memory fixture is mutable/non-durable and no database append-only enforcement exists. |
+| 14 | Failure, stale evidence, unavailable sources and conflicting measurements fail visibly | **Partially met** | Stale versions and invalid domain states fail visibly; evidence-source outage and metric conflict/reconciliation handling do not exist. |
+| 15 | Documentation, implementation or a high score alone never proves a moat | **Met as current status policy** | Architecture and README explicitly state that no operational or commercial moat is demonstrated; no durable promotion-to-proven workflow exists. |
+
+## 4. M1 completion blockers
+
+M1 must remain **partially implemented** until the following domain-level work is complete and tested:
+
+1. Add an explicit evidence-plan contract to each assessment, including evidence required, evidence gaps, accountable collector and target review point.
+2. Complete replication-test records with a research question, competitor/substitute considered, explicit known, unknown or not-applicable status, evidence, uncertainty, reviewer and next research action. Unknown must never default to difficult to replicate.
+3. Add metric calculation and reconciliation contracts: input observations, source identity/version, period, units, missingness, duplicate handling, conflicting values, calculation version, output and limitations. Do not claim causal attribution without a declared method.
+4. Define trusted evidence-source verification boundary: source retrieval permission, purpose check, byte-level digest verification, source version, retention/deletion and failure semantics. Do not implement external retrieval until authority and privacy review.
+5. Define machine/agent actor constraints and ensure no generated output can be treated as verified evidence or approval without an independently authorised human decision.
+6. Strengthen review decision identity and concurrency contracts with immutable decision IDs, proposal version, assessment version, actor authority provenance and idempotency semantics. Durable atomicity belongs to M2 after its gates.
+7. Add tests for all acceptance boundaries, including tenant-scope propagation, unknown replication states, duplicate/conflicting metric observations, stale evidence, machine actor restrictions and reviewer authority failure.
+
+## 5. Explicitly deferred to M2 or later
+
+The following are not M1 domain-contract completion tasks and must not be smuggled into the current in-memory service:
+
+- PostgreSQL moat tables, migrations, tenant-scoped persistence and forced RLS.
+- Durable append-only event/decision history, transactional outbox or idempotency storage.
+- Authenticated routes, user sessions, role provisioning or reviewer identity integration.
+- Evidence downloads, external source connectors, raw evidence storage or cross-tenant analytics.
+- UI, workflow automation, notifications, AI-generated assessments or production metrics.
+- Retention/deletion enforcement, export and legal-hold execution.
+
+M2 may begin only after the existing authentication/session architecture and data-governance decisions have been explicitly approved, and after a least-privilege database design and threat review are complete.
+
+## 6. Release decision
+
+**M1: NOT ACCEPTED AS COMPLETE.**  
+**M2: BLOCKED pending approval of authentication/session, privacy, evidence governance and database security gates.**  
+**Operational status: NOT OPERATIONAL.**  
+**Commercial moat status: NOT DEMONSTRATED.**
+
+A later acceptance must cite a specific commit, test runs and reviewer decision. A green CI run alone cannot change this decision.

@@ -5,6 +5,11 @@ function requireUuid(value, field) {
   return value;
 }
 function iso(value) { return value instanceof Date ? value.toISOString() : value; }
+// PostgreSQL server errors carry a five-character SQLSTATE. Transport and
+// client-side failures do not; those leave the COMMIT outcome indeterminate.
+function isPostgresServerError(error) {
+  return typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code);
+}
 
 function mapEnquiry(row) {
   if (!row) return null;
@@ -212,7 +217,7 @@ export function createPostgresRepository({ pool }) {
         commitAttempted = false;
         return result;
       } catch (error) {
-        if (commitAttempted) {
+        if (commitAttempted && !isPostgresServerError(error)) {
           discardClientError = error instanceof Error ? error : new Error("PostgreSQL commit acknowledgement was lost.");
           const unknown = new Error(
             "The PostgreSQL commit outcome is unknown; resolve using the original idempotency key.",
@@ -220,6 +225,11 @@ export function createPostgresRepository({ pool }) {
           );
           unknown.code = "POSTGRES_COMMIT_OUTCOME_UNKNOWN";
           throw unknown;
+        }
+        if (commitAttempted && isPostgresServerError(error)) {
+          // A SQLSTATE is an explicit server response, unlike a dropped
+          // connection. The commit was rejected; clean up the transaction.
+          commitAttempted = false;
         }
         if (begun) {
           try {

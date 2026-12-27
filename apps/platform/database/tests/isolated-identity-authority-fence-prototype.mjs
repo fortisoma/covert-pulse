@@ -47,14 +47,17 @@ async function cleanup() {
     try { await client.query("RESET ROLE"); } catch {}
     try { client.release(); } catch {}
   }
+  // Drop dependent policies/triggers/functions first, then clear any remaining
+  // grants owned by the disposable roles. DROP OWNED before the schema would
+  // fail because policies and triggers depend on the SECURITY DEFINER functions.
+  if (schemaCreated) {
+    try { await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); } catch {}
+  }
   if (runtimeCreated) {
     try { await pool.query(`DROP OWNED BY "${runtimeRole}"`); } catch {}
   }
   if (ownerCreated) {
     try { await pool.query(`DROP OWNED BY "${ownerRole}"`); } catch {}
-  }
-  if (schemaCreated) {
-    try { await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); } catch {}
   }
   if (runtimeCreated) {
     try { await pool.query(`DROP ROLE IF EXISTS "${runtimeRole}"`); } catch {}
@@ -275,9 +278,25 @@ try {
   const finalRead = await pool.query(`SELECT status FROM "${schema}".tenants WHERE id = $1`, [tenantId]);
   assert.equal(finalRead.rows[0].status, "suspended");
 
+  // Isolation-level negative control: REPEATABLE READ pins a transaction
+  // snapshot before revocation. The later RLS predicate still acquires its
+  // shared lock, but its authority SELECT is constrained by that old snapshot.
+  // This deliberately proves the prototype is not safe at REPEATABLE READ.
+  await pool.query(`UPDATE "${schema}".tenants SET status = 'active' WHERE id = $1`, [tenantId]);
+  await pool.query(`UPDATE "${schema}".memberships SET active = true WHERE tenant_id = $1 AND user_id = $2`, [tenantId, userId]);
+  const repeatableReader = await runtimeClient();
+  await repeatableReader.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+  await repeatableReader.query("SELECT txid_current_snapshot()");
+  await pool.query(`UPDATE "${schema}".memberships SET active = false WHERE tenant_id = $1 AND user_id = $2`, [tenantId, userId]);
+  const staleSnapshotRead = await repeatableReader.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);
+  assert.equal(staleSnapshotRead.rowCount, 1,
+    "expected negative control: REPEATABLE READ should retain the pre-revocation authority snapshot");
+  await repeatableReader.query("COMMIT");
+
+  console.log("EXPECTED ISOLATION-LEVEL NEGATIVE CONTROL PASSED: REPEATABLE READ retained the pre-revocation snapshot and admitted a protected read after revocation committed.");
   console.log("DISPOSABLE AUTHORITY-FENCE PROTOTYPE PASSED: RLS acquired a shared tenant lock through a VOLATILE SECURITY DEFINER predicate; membership and tenant mutations acquired the matching exclusive transaction lock.");
   console.log("VERIFIED MECHANICS: protected work committed before revocation; post-revocation direct SQL waited, then RLS denied it; suspended-tenant reads were denied.");
-  console.log("LIMITATIONS: disposable PostgreSQL 16 only; READ COMMITTED only; single tenant-keyed hash lock; no proof of production role topology, collision governance, all-table policy coverage, deadlock-free multi-tenant operations, pooler/fleet behaviour, or caller-controlled GUC identity provenance.");
+  console.log("LIMITATIONS: disposable PostgreSQL 16 only; safe ordering demonstrated at READ COMMITTED only; REPEATABLE READ negative control confirms stale-snapshot admission; SERIALIZABLE not yet tested; single tenant-keyed hash lock; no proof of production role topology, collision governance, all-table policy coverage, deadlock-free multi-tenant operations, pooler/fleet behaviour, or caller-controlled GUC identity provenance.");
   console.log("SECURITY CAVEAT: the current user GUC remains caller-settable. This experiment tests authority freshness/ordering only, not resistance to tenant/user identity substitution under arbitrary SQL.");
 } finally {
   await cleanup();

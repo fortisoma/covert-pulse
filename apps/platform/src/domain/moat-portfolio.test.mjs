@@ -168,7 +168,7 @@ test("lifecycle rejects unvalidated evidence references", async () => {
   await assert.rejects(service.advanceLifecycle(ownerA, {
     assessmentId: created.id, expectedVersion: 1, rationale: "Advance.",
     evidence: [{ ref: "evidence://bad", evidenceType: "pilot", capturedAt: "last week" }]
-  }), { code: "VALIDATION_ERROR" });
+  }), { code: "EVIDENCE_INTEGRITY_REQUIRED" });
 });
 
 test("lifecycle rejects stale versions", async () => {

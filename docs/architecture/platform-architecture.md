@@ -201,3 +201,18 @@ A capability is done only when:
 8. CI and deployment evidence are green and reproducible.
 
 “Perfect” is not a credible engineering status. The target is a dependable, secure, maintainable product that is continuously verified against explicit acceptance criteria.
+
+
+## 11. Deep Moat Engineering integration
+
+The platform's proposed Deep Moat Engineering capability is specified in `docs/architecture/deep-moat-engineering-platform-architecture.md`. It turns defensibility into a governed design and evidence discipline rather than a marketing assertion.
+
+Significant capabilities, products, services, architecture changes and operational mechanisms should carry a moat assessment or an approved rationale for why no credible moat opportunity applies. The assessment records customer value, mechanism, moat domains, dependencies, owner, investment, replication/substitution analysis, risks, economic measures, verification evidence and next action.
+
+The twenty-domain taxonomy and ten-stage lifecycle follow the FORTISOMA doctrine. Lifecycle stage is separate from the nine-level evidence maturity scale. Maturity cannot advance merely because a document, prototype or deployment exists; commercial validation, defensibility and compounding require distinct evidence and review.
+
+The initial COVERT PULSE hypotheses focus on enquiry-to-outcome reliability, contractor-specific operational context, follow-up execution, evidence-backed performance intelligence, reusable contractor operating methods and trustworthy integrations. These are hypotheses for validation, not claims of proven advantage. The platform must not prioritise speculative moat administration over reliable customer delivery, acquisition, cash flow and service quality.
+
+All moat records and evidence must respect the existing tenant and internal-workspace boundaries. A tenant's business records are not automatically a FORTISOMA asset or a shared dataset. Cross-tenant analysis requires separately approved purpose, authority, privacy review and appropriate aggregation. The design explicitly rejects artificial lock-in, coercive dependency, unnecessary complexity, unsupported moat claims and inaccessible customer data.
+
+This is a proposed architecture. No moat register, persistence, assessment workflow or maturity approval is implemented by this section. It does not authorise production data processing or deployment.

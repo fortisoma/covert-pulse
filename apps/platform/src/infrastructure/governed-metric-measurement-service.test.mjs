@@ -167,3 +167,21 @@ test("does not access metric source facts until source-access policy preflight a
   await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), { code: "METRIC_SOURCE_ACCESS_DENIED" });
   assert.equal(reads, 0);
 });
+
+test("rejects source metadata when governance postflight does not approve it", async () => {
+  const deps = dependencies();
+  let reads = 0;
+  for (const adapter of Object.values(deps.sourceAdapters)) {
+    const original = adapter.readMetricFacts;
+    adapter.readMetricFacts = async (...args) => { reads++; return original(...args); };
+  }
+  deps.sourceAccessPolicy.authorizeMetricRead = async ({ stage }) => ({
+    allowed: stage === "preflight",
+    policyVersion: "metric-access-1.0.0",
+    decisionId: stage + "-decision"
+  });
+  const service = createGovernedMetricMeasurementService(deps);
+  const trustedPrincipal = await principal();
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), { code: "METRIC_SOURCE_ACCESS_DENIED" });
+  assert.equal(reads, 1);
+});

@@ -150,7 +150,9 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
   }
   includedRecordIds.sort();
   excludedRecords.sort((a, b) => a.recordId.localeCompare(b.recordId));
+  unresolvedRecords.sort((a, b) => a.recordId.localeCompare(b.recordId));
   postSnapshotChanges.sort((a, b) => a.recordId.localeCompare(b.recordId));
+  blockingIssues.sort((a, b) => a.recordId.localeCompare(b.recordId) || a.code.localeCompare(b.code));
   const result = {
     snapshotId, contractId, contractVersion, metricId, timezone,
     snapshotAsOf: new Date(asOf).toISOString(),

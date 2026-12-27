@@ -74,9 +74,8 @@ try {
   for (let index = 0; index < pools.length; index += 1) {
     const pool = pools[index];
     const active = await pool.connect();
-    // node-postgres emits a Client-level error for an unexpectedly terminated
-    // checked-out socket in addition to rejecting the in-flight query promise.
-    // Attach a listener before the administrator can terminate that backend.
+    // Keep a defensive Client-level listener on each checked-out socket.
+    // The in-flight query promise has its own immediate rejection handler.
     active.on("error", error => clientErrors.push(error));
     checkedOut.push(active);
     await active.query("BEGIN");

@@ -4,6 +4,8 @@ import { evaluateHistoricalPopulation } from "./moat-historical-population.mjs";
 
 const snapshot = {
   snapshotId: "snap-2026-12-03T00:00Z",
+  sourceSystem: "fixture-crm",
+  queryFingerprint: "a".repeat(64),
   contractId: "crm-events",
   contractVersion: "2.0.0",
   metricId: "lead-created",
@@ -120,6 +122,12 @@ test("reporting boundaries must use the declared IANA timezone offset", () => {
   assert.throws(() => evaluateHistoricalPopulation({ snapshot: { ...snapshot, periodStart: "2026-12-01T00:00:00+01:00" }, records: [
     { recordId: "one", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" }
   ] }), { code: "HISTORICAL_POPULATION_TIMEZONE_MISMATCH" });
+});
+
+test("snapshot query fingerprint must be a SHA-256 digest", () => {
+  assert.throws(() => evaluateHistoricalPopulation({
+    snapshot: { ...snapshot, queryFingerprint: "not-a-digest" }, records: []
+  }), { code: "HISTORICAL_POPULATION_QUERY_FINGERPRINT_INVALID" });
 });
 
 test("snapshot cutoff cannot precede the reporting period end", () => {

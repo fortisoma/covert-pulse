@@ -105,6 +105,38 @@ A timeout is not proof of failure. Every transition must be resolvable by stable
 
 The witness must serialize or otherwise safely order checkpoint updates. Two primary writers must not both commit different events against the same prior generation. The primary authority also needs a concurrency lock or compare-and-swap against the latest witnessed generation. The witness must reject duplicate generation with a different event digest and duplicate event ID with different content.
 
+## 5A. Required witness-side policy enforcement
+
+A witness that merely stores a hash, counter or signed receipt is not sufficient protection against a compromised primary writer. A compromised primary authority could otherwise ask the witness to acknowledge a semantically invalid but correctly sequenced state.
+
+The witness must independently enforce a small, explicit security-state transition policy before acknowledging a checkpoint:
+
+- reject any transition from COMPROMISED or RETIRED to another state;
+- reject key-ID reuse and environment/key binding changes;
+- reject epoch decrement, reset, reuse or gaps not explained by the approved recovery protocol;
+- reject duplicate event IDs with different canonical content;
+- reject a generation already occupied by a different event digest;
+- require the approved signer/approval evidence for high-impact transitions;
+- bind the receipt to the exact environment, authority identity, prior checkpoint, next generation, event ID, canonical event digest and policy version;
+- preserve the complete minimum canonical event record needed for independent replay/reconstruction, not only its digest;
+- reject unknown event classes and policy versions rather than interpreting them permissively.
+
+The witness policy should be intentionally small and independently reviewed. It must not become a second general-purpose session authority or accept arbitrary state snapshots from the primary. For key lifecycle and epoch changes, it must validate the transition against its own witnessed state, not trust the primary's assertion of the prior state.
+
+A primary writer compromise must therefore be unable to use its valid service identity to reactivate a terminal key ID, reuse an identifier or lower the epoch. If the witness cannot independently validate a requested transition, it rejects the request and authentication remains fenced while the incident is investigated.
+
+**Residual risk:** compromise of both primary and witness policy/administrative domains, or a common root capable of changing witness code and policy, remains outside this protection boundary and requires global fencing and controlled trust-anchor re-establishment.
+
+## 5B. Witness read freshness contract
+
+A signed witness receipt proves authenticity and integrity of a checkpoint; it does not prove that the receipt is the latest checkpoint. A verifier must not accept an old, validly signed receipt as current.
+
+**Proposed conservative default:** every authentication decision obtains a fresh, authoritative witness read (or a response from a formally specified linearizable read endpoint) and verifies that the primary checkpoint exactly matches the latest witness checkpoint. No process-local or regional cache is authoritative. If the witness is unavailable, stale, partitioned or ambiguous, authentication fails closed.
+
+A future bounded lease/cache optimisation is a separate design decision. It would require a cryptographically authenticated lease with explicit expiry, fencing of partitioned instances, trustworthy clock assumptions, proof that no committed invalidation can be hidden during the lease, and acceptance tests under clock skew, delayed delivery, region partition and long process suspension. It is not part of this proposed baseline.
+
+This means the witness is on the authentication availability path. That cost is deliberate in the conservative proposal and must be reflected in availability objectives and load/latency testing rather than bypassed with an implicit cache.
+
 ## 6. Verifier acceptance rule
 
 A verifier must not infer freshness from a primary response alone.

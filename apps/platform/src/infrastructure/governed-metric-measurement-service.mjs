@@ -5,8 +5,6 @@ import { calculateMetric } from "../domain/moat-calculations.mjs";
 import { reconcileMetricObservations } from "../domain/moat-reconciliation.mjs";
 import { isVerifiedTenantPrincipal } from "./tenant-principal.mjs";
 
-const MAX_PERIOD_TEXT = 80;
-
 function fail(code, message, status = 400) {
   throw new DomainError(code, message, status);
 }

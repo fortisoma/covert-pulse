@@ -124,11 +124,14 @@ export function evaluateSourceSelection({ contract: rawContract, records, period
     const eventAt = timestamp(record[contract.fields.timestamp], "records[" + index + "].timestamp");
     const deletedAt = record[contract.fields.deletedAt];
     const mergedInto = record[contract.fields.mergedInto];
+    if (deletedAt === "" || mergedInto === "") {
+      fail("SOURCE_SELECTION_INPUT_INVALID", "Empty strings are not accepted as null deletion or merge markers.");
+    }
     let reason = null;
-    if (deletedAt !== null && deletedAt !== undefined && deletedAt !== "") {
+    if (deletedAt !== null && deletedAt !== undefined) {
       timestamp(deletedAt, "records[" + index + "].deletedAt");
       reason = "deleted";
-    } else if (mergedInto !== null && mergedInto !== undefined && mergedInto !== "") {
+    } else if (mergedInto !== null && mergedInto !== undefined) {
       requiredText(mergedInto, "records[" + index + "].mergedInto", 200);
       reason = "merged";
     } else if (contract.excludedStatuses.includes(status)) {

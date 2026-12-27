@@ -251,3 +251,29 @@ This is a disposable PostgreSQL 16 prototype using synthetic tenants and data. I
 
 A passing prototype would demonstrate that a database API can close the direct SQL coverage gap for the tested operations. It would not, by itself, prove authenticated identity provenance, revocation freshness, safe isolation-level semantics, complete relation coverage, production least privilege, or operational readiness. Candidate D remains a research candidate and may need to be composed with an independently authenticated context mechanism.
 
+
+
+## 12. B9 composition experiment — authenticated login identity inside mandatory database API
+
+B8 established that removing direct table privileges and exposing a narrow SECURITY DEFINER function blocks the tested direct SQL paths, but the function still trusted caller-settable GUC identity. B9 tests a composition of two independently demonstrated primitives: an authenticated PostgreSQL LOGIN identity and a narrow database API.
+
+### Hypothesis
+
+A SECURITY DEFINER API function can use the immutable connection-authenticated `session_user` as the tenant identity anchor, resolve it through a protected login-to-tenant mapping, and enforce that mapping through forced RLS. Changing caller-settable custom GUCs must not change the tenant visible through the API.
+
+### Disposable fixture and assertions
+
+- Create two separate LOGIN roles and authenticate over independent TCP connections using their own disposable credentials.
+- Create a non-login, non-superuser, NOBYPASSRLS API owner; it is not a member of either runtime role.
+- Store the login-to-tenant mapping in a table unavailable to runtime logins.
+- Use a SECURITY DEFINER identity resolver that derives its lookup key from `session_user`, not `current_user`, caller parameters or custom GUCs.
+- Force RLS on the synthetic tenant data table. Its policy calls the protected resolver.
+- Expose only a narrow read function to the two tenant login roles. Revoke PUBLIC execution and keep the resolver itself ungranted to runtime logins.
+- For each authenticated connection, attempt to read both tenant records after deliberately forging both `app.tenant_id` and `app.user_id` to the other tenant.
+- Assert own-tenant access, zero cross-tenant rows, direct table SELECT denial, cross-tenant SET ROLE denial, and direct resolver execution denial.
+
+### Interpretation boundary
+
+A passing B9 experiment would demonstrate identity provenance for the tested PostgreSQL LOGIN + function + forced-RLS composition. It would not establish human-user attribution, membership revocation, tenant suspension, write safety, authority serialization, credential lifecycle, fleet-wide revocation, pooler compatibility, or production role/secret management. It also would not prove every protected relation and operation is covered.
+
+B9 uses disposable CI credentials and roles only. No production login, role, password, credential provider, migration, grant, deployment or customer-data permission is authorised. If B9 passes, the next experiment should add mutation and authority-changing functions and test their concurrency/revocation ordering; do not infer those properties from a read-only test.

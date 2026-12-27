@@ -358,3 +358,20 @@ The PostgreSQL job output confirms:
 - The REPEATABLE READ negative control reproduced stale-snapshot admission after revocation committed.
 
 **Interpretation:** B5 is verified as a set of bounded disposable PostgreSQL mechanics experiments only. The complete paired-GUC substitution and REPEATABLE READ admission are successful vulnerability reproductions, not security passes. The authority fence is demonstrated only at READ COMMITTED in the disposable fixture. SERIALIZABLE remains untested. No production identity, role, lock, session, provider, key, migration, deployment or customer-data architecture is approved by these results.
+
+
+### Prototype B6 — corrected pool event handling and expanded identity-boundary evidence
+
+At commit `3f637488e447dd8047bbbb2af9115ad555d47788`, push workflow `52157742994` completed the `postgres-tenant-isolation` job `161283266896` successfully.
+
+The exact-head PostgreSQL output confirms:
+- The node-postgres pool-revocation test passed after moving client error-listener registration to the pool's `connect` event, covering physical clients from creation rather than attaching only to one checked-out client.
+- Independent-pool revocation passed for two separate pools.
+- Transaction-scoped advisory-lock ordering passed both intended orderings.
+- The direct-SQL bypass negative control reproduced the expected missing-lock bypass.
+- The RLS authority-fence experiment passed the disposable READ COMMITTED ordering and suspended-tenant denial checks.
+- The paired-GUC identity-provenance negative control reproduced the complete valid-pair substitution; one-sided changes were denied.
+- The REPEATABLE READ negative control reproduced stale-snapshot admission after revocation committed.
+- The tenant-suspension ordering diagnostic reproduced the existing repository preflight race; its attempted enquiry update was rolled back during cleanup.
+
+**Interpretation:** B6 verifies the above disposable PostgreSQL mechanics and expected negative-control reproductions on the exact commit. It does not convert the negative controls into security passes. Identity provenance remains unresolved; the authority-fence result remains limited to READ COMMITTED; SERIALIZABLE is untested; direct SQL can bypass voluntary lock acquisition; and the repository-level tenant-suspension race remains reproducible. The separate `build-and-test` job and pull-request workflow were still running when this evidence entry was written. Do not describe the full workflow as green until both complete on this head. No production design, customer-data processing, migration, provider, key, role or deployment is approved by this evidence.

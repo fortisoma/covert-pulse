@@ -291,3 +291,7 @@ The pure-domain evaluator `src/domain/moat-historical-population.mjs` models a n
 The lifecycle proposal/review/history validators now have a separate provider-neutral [persistence design proposal](./moat-lifecycle-governance-ledger-persistence-design.md). It specifies tenant-scoped logical records, immutable event history, command idempotency, transaction sequencing, uncertain-commit recovery, server-verified authority, independent hash-chain checkpoints, restore epochs and retention/privacy boundaries.
 
 The document is design-only. It does not authorise a schema migration, writer, authenticated route, source connector or policy activation. M2 remains blocked pending explicit session-security, privacy/data-governance, database-threat and implementation approvals. The historical evaluator continues to block unresolved effective-and-known lifecycle events; M1 remains unaccepted.
+
+## 18. Lifecycle command idempotency contract
+
+A pure-domain command envelope now binds tenant, command type, actor, a versioned canonical payload digest and an opaque idempotency key. Receipt resolution distinguishes exact replay from key reuse with a different request digest; uncertain commit classification permits retry only after authoritative primary absence and always with the same key. This supports the future transactional ledger design but does not implement durable receipts, authenticated authority, database writes or exactly-once execution. M2 remains blocked pending its explicit security and governance approvals.

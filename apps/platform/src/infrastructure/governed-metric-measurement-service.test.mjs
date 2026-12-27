@@ -48,7 +48,7 @@ function sourceResult(sourceSystem, overrides = {}) {
     tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",
     periodStart, periodEnd, snapshotId: "snapshot-" + sourceSystem,
     selectionVersion: "lead-response-selection-1.0.0", extractedAt: "2026-12-27T08:30:00Z",
-    expectedRecordCount: facts.length, includedRecordIds: facts.map(item => item.recordId),
+    expectedRecordCount: facts.length, evidenceRef: "evidence://" + sourceSystem + "/response-events", includedRecordIds: facts.map(item => item.recordId),
     excludedRecords: [], pagination: { complete: true, pageCount: 1, terminalCursor: null },
     integrity: { algorithm: "sha256", digest }
   };
@@ -85,7 +85,7 @@ function dependencies({ adapterOverrides = {}, evidenceVerifier = verifier(), ex
     sourceCoverageVerifier: { verifyCoverage: async ({ manifest, scope, facts }) => ({
       outcome: "verified", independentSourceControlVerified: true,
       manifestDigest: manifest.integrity.digest, manifestDigestAlgorithm: manifest.integrity.algorithm,
-      snapshotId: manifest.snapshotId, ...scope,
+      snapshotId: manifest.snapshotId, evidenceRef: manifest.evidenceRef, ...scope,
       expectedRecordCount: manifest.expectedRecordCount,
       includedRecordCount: manifest.includedRecordIds.length,
       excludedRecordCount: manifest.excludedRecords.length,

@@ -358,3 +358,20 @@ The B10 disposable PostgreSQL runner now asserts API-owner role attributes (NOLO
 - Both PostgreSQL logs include the B10 pass assertions for membership and tenant authority ordering, plus authenticated mutation, isolation rejection, rollback and timeout.
 
 **Status: disposable PostgreSQL CI-verified.** This is not production role approval, independent security review, or evidence that the administrative authority path is production-safe. Provider/pooler compatibility, durable identity lifecycle, revocation integration, production migration/operations and customer-data controls remain open.
+
+### B11 proposed next experiment: least-privilege authority mutation API
+
+B10 proves the shared/exclusive advisory-lock protocol only when the authority-changing actor voluntarily follows the fixture's lock sequence. The current administrative fixture performs direct table updates after acquiring the lock. This does not prove that the lock protocol is mandatory for every authority mutation.
+
+B11 should test a separate, narrow authority API rather than grant the mutation API owner authority to change membership or tenant state:
+
+1. Introduce a distinct NOLOGIN, NOSUPERUSER, NOBYPASSRLS authority-function owner with only the column-level authority-update privileges required by the test. It must not own protected tables or inherit other roles.
+2. Expose a SECURITY DEFINER authority function with a pinned search_path, row_security enabled, PUBLIC execution revoked, and EXECUTE granted only to a synthetic authority-operator login.
+3. The function must acquire the exclusive transaction-scoped authority lock itself before changing membership or tenant state. Callers must not be able to update authority columns directly or assume the authority owner role.
+4. Keep the B10 mutation function owner separate and verify it cannot change membership or tenant state. Tenant logins must not execute the authority function.
+5. Repeat both B10 concurrency orderings through the authority API, including operator API calls racing with an admitted mutation and a mutation waiting behind a committed revocation/suspension.
+6. Assert effective privileges for PUBLIC, both tenant logins, the mutation owner and the authority operator; verify role membership, table ownership, function owner, SECURITY DEFINER attributes and pinned function settings.
+7. Include a negative control demonstrating that direct authority-table UPDATE is denied to all non-owner application/operator roles. Ensure no fixture grants a broad table UPDATE privilege to either function owner.
+8. Preserve bounded lock/statement/connection timeouts and deterministic cleanup. Run only in disposable PostgreSQL 16 CI.
+
+B11 is proposed, not implemented or accepted. Even a passing prototype would not establish production operator authentication, approval separation, human attribution, emergency recovery, durable audit, connection revocation, provider/pooler compatibility or operational safety. No production authority roles, credentials, migrations or deployment are authorised.

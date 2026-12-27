@@ -392,3 +392,17 @@ The runner drives both authority-ordering cases for both `membership_active` and
 - The exact-head change corrected the authority owner's column-level SELECT grant: PostgreSQL evaluates existing column values in the UPDATE expressions, so the function owner needs SELECT on those specific columns. The grant remains column-scoped; no table-wide SELECT or UPDATE was added.
 
 **Residual limitations:** this is synthetic PostgreSQL 16 CI evidence only. It does not establish operator authentication or approval separation in production, human attribution, durable audit, emergency recovery, credential lifecycle, connection revocation, pooler/fleet compatibility, all-relation coverage, independent security review, or production readiness. The B9 caller-settable GUC paired-substitution negative control and the REPEATABLE READ stale-snapshot negative control remain known limitations in their separate experiments. The authority API is not approved for production use. PR #4 remains draft, open and unmerged; no production roles, credentials, grants, migrations, deployment or customer-data access are authorised by this evidence.
+
+### B10/B11 rerun after deterministic rejection-handler correction — 2026-12-27
+
+**Exact code head:** `5a0f746dc6e21531ce85e73c1683f2f9c6d95453`.
+
+A CI-only timing defect in the B10 runner was corrected. The test previously started a blocked PostgreSQL query, waited for the authority lock to release, and only then attached `assert.rejects`. The query could reject immediately after the first transaction committed, briefly leaving an unhandled rejection under Node's strict CI policy. The assertion is now attached at query creation and awaited after the lock ordering is exercised. This changes test-harness rejection handling only; it does not change the authority protocol or production application behaviour.
+
+- Push workflow [52188100920](https://github.com/fortisoma/covert-pulse/actions/runs/52188100920): PostgreSQL job **161381189233** passed; build-and-test job **161381189551** passed.
+- Pull-request workflow [52188104064](https://github.com/fortisoma/covert-pulse/actions/runs/52188104064): PostgreSQL job **161381240792** passed; build-and-test job **161381241074** passed.
+- Both PostgreSQL logs show the B10 membership and tenant authority-ordering assertions, authenticated mutation / isolation rejection / rollback / timeout pass output, and the B11 disposable authority-fence pass output.
+- Both logs also reproduce the expected identity-provenance negative control (paired caller-settable GUC substitution admits a cross-tenant identity) and REPEATABLE READ negative control (a stale snapshot can retain a pre-revocation view). These are documented vulnerabilities/limitations, not security passes.
+- Both build-and-test jobs completed, including the platform test suite (69 browser checks passed in the PR run).
+
+**Status:** B10/B11 disposable PostgreSQL prototype is reproducibly CI-verified on this exact code head across push and pull-request events. Production security remains unproven. The identity-provenance weakness, REPEATABLE READ limitation, direct-SQL bypass boundary, incomplete production relation/role/pooler/fleet coverage, and operational controls remain open. PR #4 is still draft, open and unmerged. No production use is authorised.

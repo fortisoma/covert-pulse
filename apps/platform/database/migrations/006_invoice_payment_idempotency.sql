@@ -51,6 +51,12 @@ CREATE POLICY invoice_payment_idempotency_active_membership_isolation
 CREATE FUNCTION guard_invoice_payment_idempotency_mutation() RETURNS trigger
 LANGUAGE plpgsql AS $payment_idempotency_guard$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.payment_id IS NOT NULL THEN
+      RAISE EXCEPTION 'payment idempotency claims must begin unsettled' USING ERRCODE = '55000';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'payment idempotency claims are append-only' USING ERRCODE = '55000';
   END IF;
@@ -70,7 +76,7 @@ END;
 $payment_idempotency_guard$;
 
 CREATE TRIGGER invoice_payment_idempotency_guard
-  BEFORE UPDATE OR DELETE ON invoice_payment_idempotency
+  BEFORE INSERT OR UPDATE OR DELETE ON invoice_payment_idempotency
   FOR EACH ROW EXECUTE FUNCTION guard_invoice_payment_idempotency_mutation();
 
 COMMIT;

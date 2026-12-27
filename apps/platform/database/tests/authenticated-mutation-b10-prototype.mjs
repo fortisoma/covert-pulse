@@ -7,7 +7,7 @@ const env = process.env;
 for (const key of ["PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE"]) {
   if (!env[key]) throw new Error("Missing disposable PostgreSQL setting: " + key);
 }
-const config = { host: env.PGHOST, database: env.PGDATABASE };
+const config = { host: env.PGHOST, database: env.PGDATABASE, statement_timeout: 10000, connectionTimeoutMillis: 5000 };
 const admin = new Pool({ ...config, user: env.PGUSER, password: env.PGPASSWORD });
 const a = new Pool({ ...config, user: "b9_tenant_a", password: "b9_ci_tenant_a_only" });
 const b = new Pool({ ...config, user: "b9_tenant_b", password: "b9_ci_tenant_b_only" });
@@ -77,8 +77,9 @@ try {
     await writer.query("BEGIN");
     assert.equal((await writer.query("SELECT b9.mutate($1,'before') ok", [rowA])).rows[0].ok, true);
     await revoker.query("BEGIN");
+    const revokerPid = await pid(revoker);
     const revoke = authority(revoker, column);
-    await waitForLock(await pid(revoker));
+    await waitForLock(revokerPid);
     assert.equal((await admin.query("SELECT " + column + " active FROM b9.tenant_identity WHERE tenant_id=$1", [tenantA])).rows[0].active, true);
     await writer.query("COMMIT");
     await revoke;
@@ -91,8 +92,9 @@ try {
     await first.query("BEGIN");
     await authority(first, column);
     await second.query("BEGIN");
+    const secondPid = await pid(second);
     const blocked = second.query("SELECT b9.mutate($1,'forbidden')", [rowA]);
-    await waitForLock(await pid(second));
+    await waitForLock(secondPid);
     await first.query("COMMIT");
     await assert.rejects(blocked, e => e.code === "42501");
     await second.query("ROLLBACK");

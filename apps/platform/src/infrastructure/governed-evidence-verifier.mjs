@@ -37,6 +37,24 @@ export function createGovernedEvidenceVerifier({ sourceAdapters, governancePolic
       const adapter = adapters.get(evidence.sourceSystem);
       if (!adapter) fail("EVIDENCE_SOURCE_NOT_REGISTERED", "The evidence source is not registered for this service.", 503);
 
+      // Authorise before touching the source. A second decision below can
+      // incorporate authoritative metadata returned by the registered adapter.
+      let preflight;
+      try {
+        preflight = await governancePolicy.evaluateEvidence({
+          principal, evidence, purpose:selectedPurpose, sourceMetadata:null, stage:"preflight"
+        });
+      } catch {
+        return unavailable(evidence, verifierId, clock, "The evidence governance decision is unavailable.");
+      }
+      if (!affirmativeGovernanceDecision(preflight)) {
+        return Object.freeze({
+          evidenceRef:evidence.ref, verifierId, checkedAt:timestamp(clock),
+          outcome:"rejected", reason:"The configured governance policy did not authorise source access.",
+          sourceAvailable:false
+        });
+      }
+
       let source;
       try {
         source = await adapter.readEvidence({
@@ -68,18 +86,13 @@ export function createGovernedEvidenceVerifier({ sourceAdapters, governancePolic
       let decision;
       try {
         decision = await governancePolicy.evaluateEvidence({
-          principal,
-          evidence,
-          purpose:selectedPurpose,
-          sourceMetadata:source.metadata ?? null
+          principal, evidence, purpose:selectedPurpose,
+          sourceMetadata:source.metadata ?? null, stage:"postflight"
         });
       } catch {
         return unavailable(evidence, verifierId, clock, "The evidence governance decision is unavailable.");
       }
-      if (!decision || decision.allowed !== true || decision.rightsConfirmed !== true ||
-          decision.purposeAuthorised !== true || decision.retentionEnforceable !== true ||
-          typeof decision.policyVersion !== "string" || !decision.policyVersion.trim() ||
-          typeof decision.decisionId !== "string" || !decision.decisionId.trim()) {
+      if (!affirmativeGovernanceDecision(decision)) {
         return Object.freeze({
           evidenceRef:evidence.ref, verifierId, checkedAt:timestamp(clock),
           outcome:"rejected", reason:"The configured governance policy did not affirm every required control.",
@@ -110,4 +123,12 @@ function unavailable(evidence, verifierId, clock, reason) {
     evidenceRef:evidence.ref, verifierId, checkedAt:timestamp(clock),
     outcome:"unavailable", reason, sourceAvailable:false
   });
+}
+
+function affirmativeGovernanceDecision(decision) {
+  return Boolean(decision && decision.allowed === true &&
+    decision.rightsConfirmed === true && decision.purposeAuthorised === true &&
+    decision.retentionEnforceable === true &&
+    typeof decision.policyVersion === "string" && decision.policyVersion.trim() &&
+    typeof decision.decisionId === "string" && decision.decisionId.trim());
 }

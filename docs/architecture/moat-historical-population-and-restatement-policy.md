@@ -88,3 +88,16 @@ A zero-record snapshot is permitted: an empty population can be a valid measurem
 This remains a deterministic domain contract only. It does not authenticate timestamps, prove source snapshot completeness, establish provider change-feed semantics, resolve metric-specific lifecycle policy, execute durable restatements, enforce privacy erasure or persist immutable runs. Existing golden-fixture provenance fields do not authenticate source-side query semantics or population completeness. No vendor-specific source contract, production connector or source-native historical fixture has been approved.
 
 **Acceptance consequence:** Until a vendor-specific contract, metric-specific lifecycle rules and source-native fixtures demonstrate these semantics, historical population coverage and restatement correctness remain open M1 acceptance blockers. Do not describe current source-selection logic as historically complete.
+
+## 9. Empty populations and denominator semantics
+
+A source snapshot may validly contain zero records, and a non-empty source snapshot may contain zero eligible records after governed selection. Neither case may be converted automatically into a numeric zero for every metric.
+
+The calculation boundary now requires an explicit empty-population decision bound to the metric ID and calculation version whenever no eligible facts exist:
+
+- **zero:** permitted only for additive count and sum operations, where zero is mathematically defined;
+- **undefined:** produces a null value and an explicit undefined result state; it does not manufacture a denominator or imply a measured zero;
+- **block:** withholds the calculation.
+
+The decision carries its own policy version. A policy for another metric or calculation version is rejected. This is a domain contract, not an approved metric policy; the business meaning and authorised choice must still be reviewed for each metric. Source completeness remains an independent prerequisite: an empty array alone is not evidence of a complete empty source population.
+

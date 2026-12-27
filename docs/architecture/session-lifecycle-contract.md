@@ -287,3 +287,27 @@ Capture backend PIDs, transaction IDs, lock waits/holders from PostgreSQL lock v
 
 A passing baseline CI job must never be reported as a passing security proof while any required assertion remains `FAIL`, `NOT RUN`, or `BLOCKED BY DESIGN`. The proof report must include the PostgreSQL version, migration checksums, role attributes/grants, test command, connection schedule, captured outcomes and the exact commit SHA. No customer data, provider selection, production credentials, deployment or customer route enablement is part of this proof.
 
+
+
+### Known-boundary diagnostic harness (reproduction evidence only)
+
+The disposable PostgreSQL 16 workflow now runs
+`apps/platform/database/tests/known-boundary-diagnostics.sql` immediately after
+the baseline tenant-isolation test. It deliberately reproduces the two known
+limitations above: business/tenant records that remain visible after tenant
+suspension where the runtime role has SELECT privilege, and caller substitution
+of both custom tenant/user GUCs with another valid fixture identity.
+
+The diagnostic checks SQL SELECT grants before querying each relation. A
+relation such as `audit_events`, for which the runtime role has no SELECT
+grant, is reported as a privilege denial rather than misclassified as an RLS
+result. This distinction matters: a missing SQL grant is an effective denial
+even when a table's RLS predicate is incomplete.
+
+The workflow step is explicitly labelled **diagnostic only; not a security
+pass**. Its successful completion means only that the expected known-boundary
+behaviour was reproduced against disposable fixtures. It does not mean tenant
+suspension isolation or authenticated identity provenance has passed. The
+diagnostic transaction rolls back its tenant-status change and does not modify
+the application schema or runtime role. It does not replace the acceptance
+matrix or the required two-connection concurrency proof.

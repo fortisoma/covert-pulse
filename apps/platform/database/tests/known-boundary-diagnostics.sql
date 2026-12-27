@@ -13,9 +13,7 @@
 --
 -- No production credentials or customer data. All state changes are rolled
 -- back. The script requires an administrative test connection and the fixture
--- role covert_pulse_test_runtime.
-
-\\set ON_ERROR_STOP on
+-- production-shaped fixture login role covert_pulse_test_runtime_guard.
 
 BEGIN;
 

@@ -279,3 +279,10 @@ The capability is not ready for operational use until all applicable criteria pa
 - Operational or commercial moat: **Not demonstrated**.
 
 This architecture document does not authorise production data processing, cross-tenant data use, deployment or a claim that COVERT PULSE has a proven moat.
+
+
+## 16. Historical population and restatement semantics
+
+A separate proposal now defines event time versus source knowledge time, immutable snapshot cutoffs, late-arrival handling, deletion and merge lineage, append-only restatement revisions, privacy-erasure constraints and source-specific golden-fixture requirements: [Historical Population and Restatement Policy](./moat-historical-population-and-restatement-policy.md).
+
+This is a proposed policy, not an implemented capability or production approval. The current evaluator does not model per-record first-observed time, snapshot as-of cutoffs, tombstone/change history, merge effective/observed time or restatement lineage. Vendor-specific source semantics and source-native fixtures remain required. Historical population completeness must not be claimed until those gates are satisfied.

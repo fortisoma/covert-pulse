@@ -1,5 +1,5 @@
 import { DomainError } from "./enquiries.mjs";
-import { validateMetricObservation } from "./moat-verification.mjs";
+import { validateEvidenceVerification, validateMetricObservation } from "./moat-verification.mjs";
 
 function fail(code, message) { throw new DomainError(code, message); }
 function requiredText(value, field, max = 200) {
@@ -11,7 +11,7 @@ function requiredText(value, field, max = 200) {
  * Reconciles independently sourced observations under an explicit, versioned policy.
  * It reports agreement/completeness; it does not average sources or establish causality.
  */
-export function reconcileMetricObservations({ observations, policy }) {
+export function reconcileMetricObservations({ observations, policy, evidenceVerifications = [] }) {
   if (!policy || typeof policy !== "object" || Array.isArray(policy)) fail("METRIC_RECONCILIATION_POLICY_REQUIRED", "An explicit reconciliation policy is required.");
   const policyVersion = requiredText(policy.version, "policy.version", 80);
   const asOf = requiredText(policy.asOf, "policy.asOf", 80);
@@ -33,6 +33,24 @@ export function reconcileMetricObservations({ observations, policy }) {
   if (!Array.isArray(observations) || observations.length < 1 || observations.length > 30) fail("METRIC_OBSERVATIONS_INVALID", "Provide 1 to 30 source observations.");
 
   const validated = observations.map(item => validateMetricObservation(item));
+  if (!Array.isArray(evidenceVerifications) || evidenceVerifications.length > 3000) fail("METRIC_EVIDENCE_VERIFICATIONS_INVALID", "Evidence verifications must be an array of at most 3000 results.");
+  const verificationResults = evidenceVerifications.map(item => validateEvidenceVerification(item));
+  if (new Set(verificationResults.map(item => item.evidenceRef)).size !== verificationResults.length) fail("METRIC_EVIDENCE_VERIFICATION_DUPLICATE", "Each evidence reference may have only one verification result.");
+  const verificationByRef = new Map(verificationResults.map(item => [item.evidenceRef, item]));
+  const unverifiedEvidenceRefs = [];
+  for (const observation of validated) {
+    for (const evidence of observation.evidence) {
+      const verification = verificationByRef.get(evidence.ref);
+      if (!verification || verification.outcome !== "verified") {
+        unverifiedEvidenceRefs.push(evidence.ref);
+        continue;
+      }
+      if (verification.expectedIntegrity.algorithm !== evidence.integrity.algorithm || verification.expectedIntegrity.digest !== evidence.integrity.digest) {
+        fail("METRIC_EVIDENCE_VERIFICATION_REFERENCE_MISMATCH", "The verification result does not match the governed evidence integrity reference.");
+      }
+    }
+  }
+  const uniqueUnverifiedEvidenceRefs = [...new Set(unverifiedEvidenceRefs)].sort();
   if (new Set(validated.map(item => item.observationId)).size !== validated.length) fail("METRIC_OBSERVATION_DUPLICATE", "Observation IDs must be unique.");
   const first = validated[0];
   for (const item of validated) {
@@ -70,7 +88,7 @@ export function reconcileMetricObservations({ observations, policy }) {
   const upstreamConflict = validated.some(item => item.reconciliationState === "conflict");
   const upstreamIncomplete = validated.some(item => item.reconciliationState !== "reconciled");
   const state = sourceConflict || upstreamConflict ? "conflict" :
-    (missingSourceSystems.length > 0 || staleSourceSystems.length > 0 || upstreamIncomplete ? "partial" : "reconciled");
+    (missingSourceSystems.length > 0 || staleSourceSystems.length > 0 || upstreamIncomplete || uniqueUnverifiedEvidenceRefs.length > 0 ? "partial" : "reconciled");
 
   return Object.freeze({
     metricId: first.metricId,
@@ -85,11 +103,12 @@ export function reconcileMetricObservations({ observations, policy }) {
     expectedSourceCount: expected.length,
     missingSourceSystems: Object.freeze(missingSourceSystems),
     staleSourceSystems: Object.freeze(staleSourceSystems),
+    unverifiedEvidenceRefs: Object.freeze(uniqueUnverifiedEvidenceRefs),
     sourceValues: Object.freeze(values.map(item => Object.freeze(item))),
     minimumValue: minValue,
     maximumValue: maxValue,
     spread,
     toleranceSatisfied: withinTolerance,
-    limitations: "Source observations are compared under the declared policy. This result does not verify source bytes, legal rights, population completeness, causal attribution or the correctness of upstream calculations."
+    limitations: "Source observations are compared under the declared policy. A reconciled result requires a supplied verified evidence envelope for every governed evidence reference, but this function does not itself retrieve or hash source bytes, establish legal rights, enforce retention, prove population completeness, establish causal attribution or validate the correctness of upstream calculations."
   });
 }

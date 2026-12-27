@@ -16,7 +16,7 @@ import {
   validateMaturityPromotion
 } from "./moat-assessments.mjs";
 import { validateGovernedEvidenceReferences } from "./moat-measurements.mjs";
-import { validateMoatEvent } from "./moat-governance.mjs";
+import { validateIndependentReviewDecision, validateMoatEvent } from "./moat-governance.mjs";
 
 const READ_ROLES = new Set(["tenant_owner", "administrator", "manager", "team_member", "read_only"]);
 const WRITE_ROLES = new Set(["tenant_owner", "administrator", "manager"]);

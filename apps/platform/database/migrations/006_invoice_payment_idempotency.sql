@@ -24,6 +24,10 @@ CREATE TABLE invoice_payment_idempotency (
 CREATE INDEX invoice_payment_idempotency_invoice_idx
   ON invoice_payment_idempotency (tenant_id, invoice_id, created_at DESC);
 
+CREATE UNIQUE INDEX invoice_payment_idempotency_payment_unique
+  ON invoice_payment_idempotency (tenant_id, payment_id)
+  WHERE payment_id IS NOT NULL;
+
 ALTER TABLE invoice_payment_idempotency ENABLE ROW LEVEL SECURITY;
 ALTER TABLE invoice_payment_idempotency FORCE ROW LEVEL SECURITY;
 CREATE POLICY invoice_payment_idempotency_active_membership_isolation
@@ -62,7 +66,8 @@ BEGIN
   END IF;
   IF OLD.payment_id IS NOT NULL OR NEW.payment_id IS NULL
      OR NOT EXISTS (SELECT 1 FROM invoice_payments p
-       WHERE p.tenant_id = NEW.tenant_id AND p.invoice_id = NEW.invoice_id AND p.id = NEW.payment_id)
+       WHERE p.tenant_id = NEW.tenant_id AND p.invoice_id = NEW.invoice_id
+         AND p.id = NEW.payment_id AND p.entry_type = NEW.entry_type)
      OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
      OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
      OR NEW.request_hash IS DISTINCT FROM OLD.request_hash

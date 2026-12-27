@@ -206,3 +206,8 @@ Before customer data can be processed, the approved implementation must pass the
 - exact migration, role/grant and test evidence tied to the tested commit.
 
 Until then, current RLS is defense-in-depth only for ordinary application query mistakes, and customer-data processing remains blocked.
+
+
+## 9. Controlled prototype protocol
+
+The three candidate patterns are to be compared using the common PostgreSQL 16 experiment protocol in [PostgreSQL Identity Boundary Prototype Protocol](./postgres-identity-boundary-prototype-protocol.md). It defines the shared attacker model, positive and negative controls, replay/pooling/concurrency exercises, hard-gate failures and evidence record. The protocol authorises disposable experiments only; it selects no architecture and grants no implementation authority.

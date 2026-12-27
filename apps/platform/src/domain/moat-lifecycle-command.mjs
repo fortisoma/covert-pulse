@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { types as nodeTypes } from "node:util";
 import { DomainError } from "./enquiries.mjs";
 
 const COMMAND_TYPES = new Set(["proposal_submit", "review_decide", "policy_revoke"]);
@@ -24,6 +25,9 @@ function requiredText(value, field, min = 1, max = 160) {
 }
 
 function exactKeysOneOf(value, expectedSets, code, field) {
+  if (value && typeof value === "object" && nodeTypes.isProxy(value)) {
+    fail(code, field + " cannot be a Proxy object.");
+  }
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     fail(code, field + " must be a plain object.");
@@ -49,6 +53,9 @@ function exactKeys(value, expected, code, field) {
 }
 
 function canonicalValue(value, depth = 0) {
+  if (value && typeof value === "object" && nodeTypes.isProxy(value)) {
+    fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads cannot contain Proxy objects.");
+  }
   if (depth > 12) {
     fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "The command payload exceeds the supported nesting depth.");
   }

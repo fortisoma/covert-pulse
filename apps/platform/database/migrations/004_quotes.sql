@@ -17,7 +17,7 @@ CREATE TABLE quotes (
  CHECK((status='draft' AND issued_at IS NULL AND decided_at IS NULL)
  OR (status='issued' AND issued_at IS NOT NULL AND decided_at IS NULL)
  OR (status IN ('accepted','rejected') AND issued_at IS NOT NULL AND decided_at IS NOT NULL)
- OR (status IN ('expired','withdrawn') AND issued_at IS NOT NULL)),
+ OR (status IN ('expired','withdrawn') AND issued_at IS NOT NULL AND decided_at IS NULL)),
  CHECK(expires_at IS NULL OR issued_at IS NULL OR expires_at>issued_at)
 );
 CREATE INDEX quotes_tenant_enquiry_created_idx ON quotes(tenant_id,enquiry_id,created_at DESC,id ASC);

@@ -39,7 +39,11 @@ function canonicalValue(value, depth = 0) {
     if (value[key] === undefined) {
       fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads cannot contain undefined values.");
     }
-    output[key.normalize("NFC")] = canonicalValue(value[key], depth + 1);
+    const normalisedKey = key.normalize("NFC");
+    if (Object.hasOwn(output, normalisedKey)) {
+      fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payload keys must remain unique after Unicode normalisation.");
+    }
+    output[normalisedKey] = canonicalValue(value[key], depth + 1);
   }
   return output;
 }
@@ -71,7 +75,9 @@ export function createMetricLifecycleCommandEnvelope({
   if (Buffer.byteLength(serialised, "utf8") > 65536) {
     fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_TOO_LARGE", "The canonical command payload exceeds 64 KiB.");
   }
+  const canonicalisationVersion = "metric-lifecycle-command/v1";
   const requestDigest = sha256(JSON.stringify({
+    canonicalisationVersion,
     tenantId: tenant,
     commandType: type,
     actorUserId: actor,
@@ -82,6 +88,7 @@ export function createMetricLifecycleCommandEnvelope({
     commandType: type,
     idempotencyKey: key,
     actorUserId: actor,
+    canonicalisationVersion,
     requestDigest,
     canonicalPayload
   });

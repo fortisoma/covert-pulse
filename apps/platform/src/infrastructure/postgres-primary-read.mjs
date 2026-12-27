@@ -82,28 +82,35 @@ export function createPostgresPrimaryReadBoundary({ pool, expectedDatabase } = {
         // Close the reader when the callback settles so a retained facade
         // cannot issue SQL after this connection has been returned to the pool.
         let callbackActive = true;
-        const pendingQueries = new Set();
+        // Keep every operation started by the callback until the callback has
+        // settled. Removing a rejected, unawaited query as soon as it settles
+        // would otherwise let the transaction commit without observing failure.
+        const pendingQueries = [];
         const reader = Object.freeze({
-          async query(sql, parameters = []) {
+          query(sql, parameters = []) {
             if (!callbackActive) {
-              throw makeError(
+              return Promise.reject(makeError(
                 "POSTGRES_PRIMARY_READ_SCOPE_CLOSED",
                 "The primary-read callback has completed; its reader is no longer usable."
-              );
+              ));
             }
             validateReadQuery(sql, parameters);
-            const pending = client.query(sql, parameters);
-            pendingQueries.add(pending);
-            try {
-              return await pending;
-            } catch (error) {
-              if (!isPostgresServerError(error)) {
-                discardError = error instanceof Error ? error : new Error("PostgreSQL primary query connection failed.");
+            const operation = (async () => {
+              try {
+                return await client.query(sql, parameters);
+              } catch (error) {
+                if (!isPostgresServerError(error)) {
+                  discardError = error instanceof Error ? error : new Error("PostgreSQL primary query connection failed.");
+                }
+                throw error;
               }
-              throw error;
-            } finally {
-              pendingQueries.delete(pending);
-            }
+            })();
+            pendingQueries.push(operation);
+            // The boundary also observes this promise after the callback settles.
+            // Attach a handler now so an intentionally unawaited rejection is
+            // not reported as unhandled before that observation takes place.
+            void operation.catch(() => {});
+            return operation;
           }
         });
         let result;
@@ -114,8 +121,8 @@ export function createPostgresPrimaryReadBoundary({ pool, expectedDatabase } = {
         }
         // Also settle queries that callback code accidentally started without
         // awaiting. Do not commit/release the connection while they are in flight.
-        if (pendingQueries.size > 0) {
-          await Promise.all([...pendingQueries]);
+        if (pendingQueries.length > 0) {
+          await Promise.all(pendingQueries);
         }
 
         commitAttempted = true;

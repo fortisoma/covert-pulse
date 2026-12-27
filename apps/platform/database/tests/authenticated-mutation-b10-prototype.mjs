@@ -167,10 +167,13 @@ try {
     await authority(first, column);
     await second.query("BEGIN");
     const secondPid = await pid(second);
-    const blocked = second.query("SELECT b9.mutate($1,'forbidden')", [rowA]);
+    // Attach the rejection assertion immediately: the blocked query may fail as soon as
+    // the authority transaction commits, and a delayed handler can become an unhandled
+    // rejection under Node's strict CI rejection policy.
+    const blocked = assert.rejects(second.query("SELECT b9.mutate($1,'forbidden')", [rowA]), e => e.code === "42501");
     await waitForLock(secondPid);
     await first.query("COMMIT");
-    await assert.rejects(blocked, e => e.code === "42501");
+    await blocked;
     await second.query("ROLLBACK");
     assert.equal(await value(rowA), "tenant-a-record");
     console.log("B10 PASS: both authority orderings for", column);

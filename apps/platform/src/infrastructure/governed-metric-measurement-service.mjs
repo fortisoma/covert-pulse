@@ -132,6 +132,23 @@ export function createGovernedMetricMeasurementService({
             timestamp(result.periodEnd, "source.periodEnd") !== periodEnd) {
           fail("METRIC_SOURCE_SCOPE_MISMATCH", "A metric adapter returned data outside the requested source, metric, version or period.", 403);
         }
+
+        let postflightDecision;
+        try {
+          postflightDecision = await sourceAccessPolicy.authorizeMetricRead({
+            principal, tenantId: principal.tenantId, metricId, sourceSystem,
+            periodStart, periodEnd, purpose, sourceMetadata: result.metadata ?? null,
+            preflightDecisionId: accessDecision.decisionId, stage: "postflight"
+          });
+        } catch {
+          fail("METRIC_SOURCE_ACCESS_POLICY_UNAVAILABLE", "The metric source-access policy could not validate returned source metadata.", 503);
+        }
+        if (!postflightDecision || postflightDecision.allowed !== true ||
+            postflightDecision.policyVersion !== accessDecision.policyVersion ||
+            typeof postflightDecision.decisionId !== "string" || !postflightDecision.decisionId.trim()) {
+          fail("METRIC_SOURCE_ACCESS_DENIED", "The metric source-access policy did not approve the returned source metadata.", 403);
+        }
+
         const evidence = validateGovernedEvidenceReferences(result.evidence, "source.evidence");
         if (evidence.length === 0) fail("METRIC_EVIDENCE_REQUIRED", "Every source observation must include governed evidence.");
         if (evidence.some(item => item.sourceSystem !== sourceSystem || item.permittedPurpose !== purpose)) {
@@ -162,7 +179,7 @@ export function createGovernedMetricMeasurementService({
         evidenceVerifications.push(...verificationResults);
         sourceResults.push(Object.freeze({
           sourceSystem, status: population.status, accessPolicyVersion: accessDecision.policyVersion,
-          accessDecisionId: accessDecision.decisionId, includedRecordCount: calculated.includedRecordCount,
+          accessDecisionId: accessDecision.decisionId, postflightDecisionId: postflightDecision.decisionId, includedRecordCount: calculated.includedRecordCount,
           excludedRecordCount: calculated.excludedRecordCount, evidenceCount: evidence.length,
           unverifiedEvidenceCount: verificationResults.filter(item => item.outcome !== "verified").length,
           populationRationale: rationale

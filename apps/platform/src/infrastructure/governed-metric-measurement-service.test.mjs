@@ -81,7 +81,7 @@ const request = { metricId: "lead-response", periodStart, periodEnd, purpose };
 
 test("composes tenant-scoped source facts, evidence verification, calculation and reconciliation", async () => {
   const service = createGovernedMetricMeasurementService(dependencies());
-  const result = await service.measure({ principal: await principal(), ...request });
+  const result = await service.measure({ principal: trustedPrincipal, ...request });
   assert.equal(result.status, "reconciled");
   assert.equal(result.reconciliation.state, "reconciled");
   assert.equal(result.reconciliation.sourceCount, 2);
@@ -91,61 +91,68 @@ test("composes tenant-scoped source facts, evidence verification, calculation an
 });
 
 test("returns partial when an expected source adapter is not registered", async () => {
+  const trustedPrincipal = await principal();
   const deps = dependencies();
   delete deps.sourceAdapters.telephony;
   const service = createGovernedMetricMeasurementService(deps);
-  const result = await service.measure({ principal: await principal(), ...request });
+  const result = await service.measure({ principal: trustedPrincipal, ...request });
   assert.equal(result.status, "partial");
   assert.deepEqual(result.reconciliation.missingSourceSystems, ["telephony"]);
 });
 
 test("rejects source results outside the verified tenant or requested metric scope", async () => {
+  const trustedPrincipal = await principal();
   const crossTenant = createGovernedMetricMeasurementService(dependencies({
     adapterOverrides: { crm: { tenantId: "33333333-3333-4333-8333-333333333333" } }
   }));
-  await assert.rejects(() => crossTenant.measure({ principal: await principal(), ...request }), { code: "METRIC_SOURCE_TENANT_SCOPE_MISMATCH" });
+  await assert.rejects(() => crossTenant.measure({ principal: trustedPrincipal, ...request }), { code: "METRIC_SOURCE_TENANT_SCOPE_MISMATCH" });
   const wrongMetric = createGovernedMetricMeasurementService(dependencies({
     adapterOverrides: { crm: { metricId: "different-metric" } }
   }));
-  await assert.rejects(() => wrongMetric.measure({ principal: await principal(), ...request }), { code: "METRIC_SOURCE_SCOPE_MISMATCH" });
+  await assert.rejects(() => wrongMetric.measure({ principal: trustedPrincipal, ...request }), { code: "METRIC_SOURCE_SCOPE_MISMATCH" });
 });
 
 test("preserves incomplete population declarations and unverified evidence as partial", async () => {
+  const trustedPrincipal = await principal();
   const incomplete = createGovernedMetricMeasurementService(dependencies({
     adapterOverrides: { crm: { populationAssessment: { status: "partial", rationale: "Historical records are missing." } } }
   }));
-  const populationResult = await incomplete.measure({ principal: await principal(), ...request });
+  const populationResult = await incomplete.measure({ principal: trustedPrincipal, ...request });
   assert.equal(populationResult.status, "partial");
   assert.equal(populationResult.sourceResults[0].status, "partial");
   const unverified = createGovernedMetricMeasurementService(dependencies({ evidenceVerifier: verifier("unavailable") }));
-  const evidenceResult = await unverified.measure({ principal: await principal(), ...request });
+  const evidenceResult = await unverified.measure({ principal: trustedPrincipal, ...request });
   assert.equal(evidenceResult.status, "partial");
   assert.equal(evidenceResult.reconciliation.unverifiedEvidenceRefs.length, 2);
 });
 
 test("returns unavailable when every expected source is offline", async () => {
+  const trustedPrincipal = await principal();
   const deps = dependencies();
   for (const adapter of Object.values(deps.sourceAdapters)) adapter.readMetricFacts = async () => ({ available: false });
   const service = createGovernedMetricMeasurementService(deps);
-  const result = await service.measure({ principal: await principal(), ...request });
+  const result = await service.measure({ principal: trustedPrincipal, ...request });
   assert.equal(result.status, "unavailable");
   assert.equal(result.sourceResults.length, 2);
 });
 
 test("rejects evidence whose source or purpose does not match the measurement request", async () => {
+  const trustedPrincipal = await principal();
   const service = createGovernedMetricMeasurementService(dependencies({
     adapterOverrides: { crm: { evidence: [{ ...evidence("crm"), permittedPurpose: "Unrelated purpose." }] } }
   }));
-  await assert.rejects(() => service.measure({ principal: await principal(), ...request }), { code: "METRIC_EVIDENCE_SCOPE_MISMATCH" });
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), { code: "METRIC_EVIDENCE_SCOPE_MISMATCH" });
 });
 
 test("requires a verified tenant principal and an explicit period", async () => {
+  const trustedPrincipal = await principal();
   const service = createGovernedMetricMeasurementService(dependencies());
   await assert.rejects(() => service.measure({ principal: { tenantId, userId }, ...request }), { code: "AUTHENTICATION_REQUIRED" });
-  await assert.rejects(() => service.measure({ principal: await principal(), ...request, periodEnd: "2026-11-30T00:00:00Z" }), { code: "METRIC_PERIOD_INVALID" });
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request, periodEnd: "2026-11-30T00:00:00Z" }), { code: "METRIC_PERIOD_INVALID" });
 });
 
 test("does not access metric source facts until source-access policy preflight authorises the request", async () => {
+  const trustedPrincipal = await principal();
   const deps = dependencies();
   let reads = 0;
   for (const adapter of Object.values(deps.sourceAdapters)) {
@@ -156,6 +163,6 @@ test("does not access metric source facts until source-access policy preflight a
     allowed: false, policyVersion: "metric-access-1.0.0", decisionId: "denied-decision"
   });
   const service = createGovernedMetricMeasurementService(deps);
-  await assert.rejects(() => service.measure({ principal: await principal(), ...request }), { code: "METRIC_SOURCE_ACCESS_DENIED" });
+  await assert.rejects(() => service.measure({ principal: trustedPrincipal, ...request }), { code: "METRIC_SOURCE_ACCESS_DENIED" });
   assert.equal(reads, 0);
 });

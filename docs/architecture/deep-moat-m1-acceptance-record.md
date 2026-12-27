@@ -55,9 +55,9 @@
 M1 must remain **partially implemented** until the following domain-level work is complete and tested:
 
 1. Add metric calculation and reconciliation contracts: input observations, source identity/version, period, units, missingness, duplicate handling, conflicting values, calculation version, output and limitations. Do not claim causal attribution without a declared method.
-4. Define trusted evidence-source verification boundary: source retrieval permission, purpose check, byte-level digest verification, source version, retention/deletion and failure semantics. Do not implement external retrieval until authority and privacy review.
-5. Define machine/agent actor constraints and ensure no generated output can be treated as verified evidence or approval without an independently authorised human decision.
-6. Strengthen review decision identity and concurrency contracts with immutable decision IDs, proposal version, assessment version, actor authority provenance and idempotency semantics. Durable atomicity belongs to M2 after its gates.
+2. Define trusted evidence-source verification boundary: source retrieval permission, purpose check, byte-level digest verification, source version, retention/deletion and failure semantics. Do not implement external retrieval until authority and privacy review.
+3. Define machine/agent actor constraints and ensure no generated output can be treated as verified evidence or approval without an independently authorised human decision.
+4. Strengthen review decision identity and concurrency contracts with immutable decision IDs, proposal version, assessment version, actor authority provenance and idempotency semantics. Durable atomicity belongs to M2 after its gates.
 5. Add tests for all acceptance boundaries, including tenant-scope propagation, unknown replication states, duplicate/conflicting metric observations, stale evidence, machine actor restrictions and reviewer authority failure.
 
 ## 5. Explicitly deferred to M2 or later

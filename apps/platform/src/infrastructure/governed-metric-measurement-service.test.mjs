@@ -41,8 +41,8 @@ function evidence(sourceSystem) {
 }
 function sourceResult(sourceSystem, overrides = {}) {
   const facts = [
-    { recordId: sourceSystem + "-1", eligible: true, numerator: true },
-    { recordId: sourceSystem + "-2", eligible: true, numerator: false }
+    { recordId: sourceSystem + "-1", eligible: true, numerator: true, evidenceRef: "evidence://" + sourceSystem + "/response-events" },
+    { recordId: sourceSystem + "-2", eligible: true, numerator: false, evidenceRef: "evidence://" + sourceSystem + "/response-events" }
   ];
   const manifest = {
     tenantId, sourceSystem, metricId: "lead-response", calculationVersion: "1.0.0",

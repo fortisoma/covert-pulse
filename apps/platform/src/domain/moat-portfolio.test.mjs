@@ -76,6 +76,7 @@ function metricDefinitions() {
 }
 
 
+function replicationTests() {
   return Object.fromEntries(MOAT_REPLICATION_TESTS.map(key => [key, {
     assessment: "Not yet assessed; research required.",
     uncertainty: "Unknown",

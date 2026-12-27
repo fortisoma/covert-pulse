@@ -74,6 +74,13 @@ The following are not M1 domain-contract completion tasks and must not be smuggl
 
 M2 may begin only after the existing authentication/session architecture and data-governance decisions have been explicitly approved, and after a least-privilege database design and threat review are complete.
 
+
+## 7. Historical population and restatement policy update
+
+A proposed provider-neutral policy has been added in [Historical Population and Restatement Policy](./moat-historical-population-and-restatement-policy.md). It separates event time from source knowledge time; requires immutable snapshot cutoffs and append-only restatement revisions; and defines proposed treatment for late arrivals, deletions, merges and privacy erasure.
+
+This closes a documentation gap only. The evaluator and source contracts do not yet implement per-record observation time, snapshot cutoffs, tombstone/change history, merge lineage or restatement workflows. Vendor-specific source semantics, authenticated source-native fixtures and independent approval remain open. M1 remains **NOT ACCEPTED AS COMPLETE**; this policy does not authorise M2, production connectors or customer-data processing.
+
 ## 6. Release decision
 
 **M1: NOT ACCEPTED AS COMPLETE.**  

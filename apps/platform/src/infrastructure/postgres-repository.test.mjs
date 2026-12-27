@@ -364,3 +364,77 @@ test("quote expiry update, activity and audit share one rollback boundary", asyn
   assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
   assert.equal(fake.released, true);
 });
+
+
+test("invoice and payment repository methods are tenant-scoped and lock invoices for financial writes", async () => {
+  const fake = fakePool();
+  const repository = createPostgresRepository({ pool: fake.pool });
+  const invoiceId = "aaaaaaaa-0000-4000-8000-000000000020";
+  const enquiryId = "aaaaaaaa-0000-4000-8000-000000000001";
+  const paymentId = "aaaaaaaa-0000-4000-8000-000000000030";
+  await repository.withTenantTransaction(principal, async tx => {
+    await tx.insertInvoice({
+      id: invoiceId, enquiryId, quoteId: null, reference: "INV-001",
+      description: "Office cleaning", amountMinor: 12500, dueAt: null,
+      createdAt: "2026-12-27T12:00:00.000Z", updatedAt: "2026-12-27T12:00:00.000Z"
+    });
+    await tx.getInvoice(invoiceId, { forUpdate: true });
+    await tx.listInvoices({ enquiryId, status: "issued", limit: 25 });
+    await tx.insertInvoicePayment({
+      id: paymentId, invoiceId, entryType: "receipt", amountMinor: 5000,
+      reference: "BANK-001", paymentMethod: "bank_transfer", reversalOfPaymentId: null,
+      receivedAt: "2026-12-27T13:00:00.000Z"
+    });
+    await tx.listInvoicePayments(invoiceId);
+    await tx.updateInvoice(invoiceId, 1, {
+      status: "partially_paid", issuedAt: "2026-12-27T12:30:00.000Z",
+      updatedAt: "2026-12-27T13:00:00.000Z", version: 2
+    });
+  });
+  const invoiceCalls = fake.calls.filter(call => call.sql.includes("invoices"));
+  assert.equal(invoiceCalls.length, 4);
+  for (const call of invoiceCalls) assert.match(call.sql, /tenant_id=\$1/);
+  assert.ok(invoiceCalls.some(call => call.sql.includes("FOR UPDATE")));
+  const paymentCalls = fake.calls.filter(call => call.sql.includes("invoice_payments"));
+  assert.equal(paymentCalls.length, 2);
+  for (const call of paymentCalls) assert.match(call.sql, /tenant_id=\$1/);
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO invoice_payments")));
+  assert.equal(fake.calls.at(-1).sql, "COMMIT");
+});
+
+test("invoice, payment, activity and audit writes share one rollback boundary", async () => {
+  const fake = fakePool({ failOn: "INSERT INTO audit_events" });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await assert.rejects(repository.withTenantTransaction(principal, async tx => {
+    await tx.insertInvoice({
+      id: "aaaaaaaa-0000-4000-8000-000000000020",
+      enquiryId: "aaaaaaaa-0000-4000-8000-000000000001",
+      reference: "INV-002", description: "Office cleaning", amountMinor: 12500,
+      dueAt: null, createdAt: "2026-12-27T12:00:00.000Z", updatedAt: "2026-12-27T12:00:00.000Z"
+    });
+    await tx.insertInvoicePayment({
+      id: "aaaaaaaa-0000-4000-8000-000000000030",
+      invoiceId: "aaaaaaaa-0000-4000-8000-000000000020",
+      entryType: "receipt", amountMinor: 5000, reference: null, paymentMethod: null,
+      reversalOfPaymentId: null, receivedAt: "2026-12-27T13:00:00.000Z"
+    });
+    await tx.appendActivity({
+      id: "aaaaaaaa-0000-4000-8000-000000000031",
+      enquiryId: "aaaaaaaa-0000-4000-8000-000000000001",
+      eventType: "invoice.payment_received", summary: "Payment received",
+      metadata: {}, occurredAt: "2026-12-27T13:00:00.000Z"
+    });
+    await tx.appendAudit({
+      id: "aaaaaaaa-0000-4000-8000-000000000032",
+      entityType: "invoice_payment",
+      entityId: "aaaaaaaa-0000-4000-8000-000000000030",
+      action: "invoice.payment_received", occurredAt: "2026-12-27T13:00:00.000Z",
+      metadata: {}
+    });
+  }), /simulated database failure/);
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO invoices")));
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO invoice_payments")));
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO enquiry_activities")));
+  assert.ok(fake.calls.some(call => call.sql.startsWith("INSERT INTO audit_events")));
+  assert.equal(fake.calls.at(-1).sql, "ROLLBACK");
+});

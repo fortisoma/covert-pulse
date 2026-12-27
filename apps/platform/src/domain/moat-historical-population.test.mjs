@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { evaluateHistoricalPopulation } from "./moat-historical-population.mjs";
+
+const snapshot = {
+  snapshotId: "snap-2026-12-03T00:00Z",
+  contractId: "crm-events",
+  contractVersion: "2.0.0",
+  metricId: "lead-created",
+  timezone: "Europe/London",
+  periodStart: "2026-12-01T00:00:00Z",
+  periodEnd: "2026-12-02T00:00:00Z",
+  asOf: "2026-12-03T00:00:00Z"
+};
+
+test("late arrivals are excluded from the frozen population and identified", () => {
+  const result = evaluateHistoricalPopulation({ snapshot, records: [
+    { recordId: "on-time", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" },
+    { recordId: "late", eventAt: "2026-12-01T13:00:00Z", firstObservedAt: "2026-12-03T00:00:01Z" }
+  ] });
+  assert.deepEqual(result.includedRecordIds, ["on-time"]);
+  assert.deepEqual(result.excludedRecords, [{ recordId: "late", reason: "observed_after_snapshot_cutoff" }]);
+  assert.equal(result.complete, true);
+});
+
+test("deletion first observed after the cutoff does not rewrite the frozen population", () => {
+  const result = evaluateHistoricalPopulation({ snapshot, records: [{
+    recordId: "deleted-later", eventAt: "2026-12-01T12:00:00Z",
+    firstObservedAt: "2026-12-01T12:01:00Z", deletedAt: "2026-12-01T18:00:00Z",
+    deletionObservedAt: "2026-12-04T09:00:00Z", deletionReason: "duplicate_cleanup"
+  }] });
+  assert.deepEqual(result.includedRecordIds, ["deleted-later"]);
+  assert.equal(result.postSnapshotChanges[0].change, "deletion");
+  assert.equal(result.postSnapshotChanges[0].reason, "duplicate_cleanup");
+});
+
+test("deletion known at the cutoff is excluded with its effective time and reason", () => {
+  const result = evaluateHistoricalPopulation({ snapshot, records: [{
+    recordId: "deleted-before", eventAt: "2026-12-01T12:00:00Z",
+    firstObservedAt: "2026-12-01T12:01:00Z", deletedAt: "2026-12-01T18:00:00Z",
+    deletionObservedAt: "2026-12-02T09:00:00Z", deletionReason: "invalid_record"
+  }] });
+  assert.equal(result.excludedRecords[0].reason, "deleted_as_of_snapshot");
+  assert.equal(result.includedRecordIds.length, 0);
+});
+
+test("merge known at the cutoff blocks completeness until metric grain is governed", () => {
+  const result = evaluateHistoricalPopulation({ snapshot, records: [{
+    recordId: "merged", eventAt: "2026-12-01T12:00:00Z",
+    firstObservedAt: "2026-12-01T12:01:00Z", mergedInto: "canonical",
+    mergeEffectiveAt: "2026-12-02T12:00:00Z", mergeObservedAt: "2026-12-02T13:00:00Z"
+  }] });
+  assert.equal(result.complete, false);
+  assert.equal(result.blockingIssues[0].code, "MERGE_GRAIN_POLICY_REQUIRED");
+});
+
+test("merge first observed after cutoff preserves the frozen original identity", () => {
+  const result = evaluateHistoricalPopulation({ snapshot, records: [{
+    recordId: "merged-later", eventAt: "2026-12-01T12:00:00Z",
+    firstObservedAt: "2026-12-01T12:01:00Z", mergedInto: "canonical",
+    mergeEffectiveAt: "2026-12-02T12:00:00Z", mergeObservedAt: "2026-12-04T13:00:00Z"
+  }] });
+  assert.deepEqual(result.includedRecordIds, ["merged-later"]);
+  assert.equal(result.postSnapshotChanges[0].change, "merge");
+});
+
+test("duplicate IDs and invalid timestamp semantics fail closed", () => {
+  const duplicate = { recordId: "same", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" };
+  assert.throws(() => evaluateHistoricalPopulation({ snapshot, records: [duplicate, duplicate] }), { code: "HISTORICAL_POPULATION_DUPLICATE_RECORD" });
+  assert.throws(() => evaluateHistoricalPopulation({ snapshot: { ...snapshot, asOf: "2026-12-02" }, records: [duplicate] }), { code: "HISTORICAL_POPULATION_TIMESTAMP_INVALID" });
+});

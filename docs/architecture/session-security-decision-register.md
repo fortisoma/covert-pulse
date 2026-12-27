@@ -2,7 +2,7 @@
 
 **Status:** Open decision register; no decisions in this record are approved.
 **Scope:** Pre-implementation architecture and policy decisions for application sessions.
-**Related records:** [Lifecycle contract](./session-lifecycle-contract.md); [policy decision record](./session-security-policy-decision-record.md); [technical design](./session-store-technical-design.md); [review findings](./session-security-review-findings.md); [control design proposal](./session-security-control-design-proposal.md).
+**Related records:** [Lifecycle contract](./session-lifecycle-contract.md); [policy decision record](./session-security-policy-decision-record.md); [technical design](./session-store-technical-design.md); [review findings](./session-security-review-findings.md); [control design proposal](./session-security-control-design-proposal.md); [control-plane architecture evaluation](./session-security-control-plane-architecture-evaluation.md).
 **Identity provider/protocol:** Deliberately undecided.
 **Implementation authority:** None. This register does not authorise schema, migrations, code, provider integration, production provisioning or customer-data processing.
 
@@ -56,7 +56,7 @@ Required analysis:
 - Test multi-instance and multi-region behaviour, including restarts and instances returning after extended disconnection.
 - Evaluate whether key-status and restore-epoch administration can be separated even if they share an underlying provider.
 
-No vendor or architecture is selected by this register.
+See [independent session security control-plane architecture evaluation](./session-security-control-plane-architecture-evaluation.md) for a structured comparison of four patterns, trust boundaries, verifier sequencing, consistency/cache requirements, failure modes and evidence gates. Its proposed baseline separates cryptographic key custody, authoritative security state and session persistence. SSEC-02 remains OPEN; no vendor or architecture is selected by this register.
 
 ## 4. Decision-specific questions and evidence
 

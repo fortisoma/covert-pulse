@@ -15,7 +15,7 @@ function requiredText(value, field) {
 
 function validateReadQuery(sql, parameters) {
   if (typeof sql !== "string" || !sql.trim() ||
-      !/^(SELECT|WITH)\\b/i.test(sql.trim()) ||
+      !/^(SELECT|WITH)\b/i.test(sql.trim()) ||
       sql.includes(";") || !Array.isArray(parameters)) {
     throw new TypeError("Only one parameterised SELECT or WITH query is allowed in a primary-read transaction.");
   }

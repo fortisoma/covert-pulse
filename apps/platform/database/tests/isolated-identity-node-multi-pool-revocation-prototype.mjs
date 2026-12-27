@@ -78,7 +78,14 @@ try {
     await active.query(
       `UPDATE "${schema}".records SET value = 'uncommitted-pool-${index + 1}' WHERE id = ${index * 2 + 1}`
     );
-    activeQueries.push(active.query("SELECT pg_sleep(60)"));
+    // Attach rejection handling immediately: PostgreSQL may terminate the
+    // backend before the revocation phase awaits these promises.
+    activeQueries.push(
+      active.query("SELECT pg_sleep(60)").then(
+        () => ({ status: "fulfilled" }),
+        error => ({ status: "rejected", error })
+      )
+    );
 
     const idle = await pool.connect();
     await idle.query("SELECT 1");
@@ -115,7 +122,7 @@ try {
   assert.equal(terminated.rows.length, 4, "revocation scan must find all four known pool backends");
   assert.ok(terminated.rows.every(row => row.terminated === true), "every observed pool backend must be terminated");
 
-  const activeResults = await Promise.allSettled(activeQueries);
+  const activeResults = await Promise.all(activeQueries);
   assert.ok(activeResults.every(result => result.status === "rejected"), "both active pool queries must fail");
   for (const client of checkedOut) client.release(true);
   checkedOut.length = 0;

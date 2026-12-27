@@ -14,6 +14,8 @@ const ownerRole = `cp_fence_owner_${suffix}`;
 const runtimeRole = `cp_fence_runtime_${suffix}`;
 const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const userId = "11111111-1111-4111-8111-111111111111";
+const otherTenantId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const otherUserId = "22222222-2222-4222-8222-222222222222";
 const pool = new Pool({
   host: PGHOST, user: PGUSER, password: PGPASSWORD, database: PGDATABASE,
   max: 8, application_name: `cp_authority_fence_${suffix}`
@@ -96,9 +98,12 @@ try {
     tenant_id uuid NOT NULL, id integer NOT NULL, value text NOT NULL,
     PRIMARY KEY (tenant_id, id)
   )`);
-  await pool.query(`INSERT INTO "${schema}".tenants VALUES ('${tenantId}', 'active')`);
-  await pool.query(`INSERT INTO "${schema}".memberships VALUES ('${tenantId}', '${userId}', true)`);
-  await pool.query(`INSERT INTO "${schema}".records VALUES ('${tenantId}', 1, 'original')`);
+  await pool.query(`INSERT INTO "${schema}".tenants VALUES
+    ('${tenantId}', 'active'), ('${otherTenantId}', 'active')`);
+  await pool.query(`INSERT INTO "${schema}".memberships VALUES
+    ('${tenantId}', '${userId}', true), ('${otherTenantId}', '${otherUserId}', true)`);
+  await pool.query(`INSERT INTO "${schema}".records VALUES
+    ('${tenantId}', 1, 'tenant-a-original'), ('${otherTenantId}', 1, 'tenant-b-original')`);
 
   // Dedicated NOLOGIN function owner; it receives only the lookup rights required
   // by the SECURITY DEFINER predicate and is neither superuser nor BYPASSRLS.
@@ -193,13 +198,15 @@ try {
   await pool.query(`ALTER TABLE "${schema}".records FORCE ROW LEVEL SECURITY`);
   await pool.query(`CREATE POLICY authority_fenced_access ON "${schema}".records
     USING (
-      "${schema}".authority_allows(
+      tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+      AND "${schema}".authority_allows(
         tenant_id,
         nullif(current_setting('app.user_id', true), '')::uuid
       )
     )
     WITH CHECK (
-      "${schema}".authority_allows(
+      tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+      AND "${schema}".authority_allows(
         tenant_id,
         nullif(current_setting('app.user_id', true), '')::uuid
       )
@@ -217,6 +224,7 @@ try {
     clients.push(client);
     await client.query(`BEGIN ISOLATION LEVEL ${isolationLevel}`);
     await client.query(`SET LOCAL ROLE "${runtimeRole}"`);
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
     await client.query("SELECT set_config('app.user_id', $1, true)", [userId]);
     return client;
   }
@@ -226,6 +234,35 @@ try {
   const positiveRead = await positive.query(`SELECT value FROM "${schema}".records WHERE tenant_id = $1 AND id = 1`, [tenantId]);
   assert.deepEqual(positiveRead.rows, [{ value: "original" }]);
   await finishTransaction(positive);
+
+  // Identity-provenance negative control: transaction-local custom GUCs are
+  // caller-settable. One-sided substitutions must fail because the pair no
+  // longer matches an active membership; replacing both with another valid
+  // pair must reproduce cross-tenant access under the shared runtime role.
+  const substitution = await runtimeClient();
+  await substitution.query("SELECT set_config('app.tenant_id', $1, true)", [otherTenantId]);
+  const tenantOnlySubstitution = await substitution.query(
+    `SELECT value FROM "${schema}".records WHERE tenant_id = $1`, [otherTenantId]
+  );
+  assert.equal(tenantOnlySubstitution.rowCount, 0,
+    "tenant-only GUC substitution must not match the original user's membership");
+
+  await substitution.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+  await substitution.query("SELECT set_config('app.user_id', $1, true)", [otherUserId]);
+  const userOnlySubstitution = await substitution.query(
+    `SELECT value FROM "${schema}".records WHERE tenant_id = $1`, [tenantId]
+  );
+  assert.equal(userOnlySubstitution.rowCount, 0,
+    "user-only GUC substitution must not match the original tenant's membership");
+
+  await substitution.query("SELECT set_config('app.tenant_id', $1, true)", [otherTenantId]);
+  const completeSubstitution = await substitution.query(
+    `SELECT value FROM "${schema}".records WHERE tenant_id = $1`, [otherTenantId]
+  );
+  assert.deepEqual(completeSubstitution.rows, [{ value: "tenant-b-original" }],
+    "expected negative control: arbitrary SQL can replace both GUCs with another valid principal pair");
+  await finishTransaction(substitution);
+  console.log("EXPECTED IDENTITY-PROVENANCE NEGATIVE CONTROL PASSED: one-sided GUC substitutions were denied, but replacing both caller-settable GUCs with another valid tenant/user pair admitted cross-tenant access.");
 
   // Ordering A: a protected SQL operation obtains the shared lock through RLS.
   const protectedFirst = await runtimeClient();
@@ -307,7 +344,7 @@ try {
   console.log("DISPOSABLE AUTHORITY-FENCE PROTOTYPE PASSED: RLS acquired a shared tenant lock through a VOLATILE SECURITY DEFINER predicate; membership and tenant mutations acquired the matching exclusive transaction lock.");
   console.log("VERIFIED MECHANICS: protected work committed before revocation; post-revocation direct SQL waited, then RLS denied it; suspended-tenant reads were denied.");
   console.log("LIMITATIONS: disposable PostgreSQL 16 only; safe ordering demonstrated at READ COMMITTED only; REPEATABLE READ negative control confirms stale-snapshot admission; SERIALIZABLE not yet tested; single tenant-keyed hash lock; no proof of production role topology, collision governance, all-table policy coverage, deadlock-free multi-tenant operations, pooler/fleet behaviour, or caller-controlled GUC identity provenance.");
-  console.log("SECURITY CAVEAT: the current user GUC remains caller-settable. This experiment tests authority freshness/ordering only, not resistance to tenant/user identity substitution under arbitrary SQL.");
+  console.log("SECURITY CAVEAT: both app.tenant_id and app.user_id remain caller-settable. The paired-GUC negative control above reproduces cross-tenant access under arbitrary SQL; authority freshness/ordering does not authenticate identity provenance.");
 } finally {
   await cleanup();
 }

@@ -154,6 +154,22 @@ test("rejects revocation after rejection and a revoker who is the reviewer", () 
   });
 });
 
+test("rejects impossible calendar timestamps and sub-millisecond history precision", () => {
+  const fixture = historyFixture("approve", false);
+  const impossible = fixture.events.map(event => ({ ...event }));
+  impossible[0].occurredAt = "2026-02-31T12:00:00.000Z";
+  impossible[0].eventDigest = calculateMetricLifecycleHistoryEventDigest(impossible[0]);
+  assert.throws(() => validateMetricLifecyclePolicyHistory({ ...fixture, events: impossible }), {
+    code: "MOAT_LIFECYCLE_HISTORY_INVALID"
+  });
+  const overPrecise = fixture.events.map(event => ({ ...event }));
+  overPrecise[0].occurredAt = "2026-12-27T12:00:00.0001Z";
+  overPrecise[0].eventDigest = calculateMetricLifecycleHistoryEventDigest(overPrecise[0]);
+  assert.throws(() => validateMetricLifecyclePolicyHistory({ ...fixture, events: overPrecise }), {
+    code: "MOAT_LIFECYCLE_HISTORY_INVALID"
+  });
+});
+
 test("rejects gaps, duplicate event identifiers and unlinked review records", () => {
   const fixture = historyFixture("approve", false);
   const gap = fixture.events.map(event => ({ ...event }));

@@ -16,6 +16,18 @@ The experiment must distinguish identity provenance from SQL-surface reduction a
 
 The current caller-settable `app.tenant_id` and `app.user_id` settings remain the negative control. They are not accepted as an identity credential.
 
+### 1.1 Keep identity provenance separate from SQL-surface reduction
+
+These three patterns are not equivalent alternatives. Signed server-issued context and isolated PostgreSQL identities are candidate **identity-provenance mechanisms**. A restricted database API is an **enforcement-surface mechanism**: it narrows which SQL operations the runtime can invoke, but it does not authenticate tenant/user IDs supplied to a function. Therefore:
+
+- Evaluate signed context **with** the restricted API.
+- Evaluate isolated PostgreSQL identities **with** the restricted API.
+- Keep API-only as a negative control. If its functions trust caller-supplied tenant/user IDs, it must fail the identity-forgery invariant even if direct table access is completely revoked.
+
+A `SECURITY DEFINER` function, narrow EXECUTE grant or validated UUID is not an identity credential. The function must consume an independently authenticated identity source and enforce the same authority/concurrency rules as every other protected path.
+
+The T2 SQL-injection and T3 application-process-compromise cases must be evaluated separately. If T3 is in scope, a signed-proof issuer running inside the same compromised process or sharing all of its credentials does not establish an independent trust boundary. The issuer must be outside that compromise boundary, or the signed-proof arm fails that threat model. State explicitly what remains possible after compromise of the issuer, database identity credential, or privileged database operator.
+
 ## 2. Fixed threat model and test fixtures
 
 Use two tenants (A and B), two users (A1 and B1), one active membership per matching pair, one enquiry and one invoice per tenant, and one suspended-tenant fixture. Use disposable roles and synthetic data only.
@@ -79,6 +91,13 @@ The candidate proof contract must bind, at minimum:
 - key identifier and explicit algorithm policy.
 
 The prototype must explicitly define whether proofs are single-use or transaction-bound, how duplicate requests behave, and how uncertain commits are recovered. A long-lived bearer proof with no current-authority check is not acceptable.
+
+For the prototype, compare the two replay models explicitly rather than leaving them as an implementation detail:
+
+- **Single-use capability:** a durable claim is consumed atomically with the protected transaction. Test concurrent duplicate use, retry after an uncertain commit, replay-store outage and claim cleanup/retention.
+- **Transaction-bound capability:** proof is cryptographically bound to a unique transaction/request identity and cannot be presented from another transaction or pooled connection. Prove how the database knows the actual transaction binding; a caller-supplied transaction label alone is insufficient.
+
+For either model, test whether a stolen proof authorises arbitrary SQL or only the exact permitted operation/resource scope. Bind permitted operation class and resource scope where required by the threat model. The proof must not become a general-purpose bearer token for the lifetime of its expiry.
 
 ### Experiments
 
@@ -166,6 +185,8 @@ For each pattern, create a result record with:
 Compare patterns on: identity authenticity, resistance to arbitrary SQL under runtime credential, authority freshness, replay resistance, least privilege, audit provenance, pool compatibility, recovery behaviour, operational burden and implementation complexity.
 
 Do not produce a single weighted score until decision owners approve the relative importance of these dimensions. Report hard-gate failures separately; a high score cannot compensate for a failed security invariant.
+
+Capture comparable operational and performance evidence using the same PostgreSQL minor version, fixture counts, hardware, query mix, concurrency and warm-up protocol: p50/p95 transaction latency, lock wait, throughput, connection/pool count, role/function/key/replay-state cardinality, provisioning and revocation steps, rotation/recovery steps, and operator interventions. Report measurements per arm; do not turn qualitative assumptions into numeric scores. A weighted score requires prior approval of the dimension weights, and no score can override a hard-gate failure.
 
 ## 9. Decision and implementation gates
 

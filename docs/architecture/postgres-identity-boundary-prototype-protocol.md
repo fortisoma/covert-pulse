@@ -244,3 +244,14 @@ Added `apps/platform/database/tests/isolated-identity-multi-session-revocation-p
 This is a bounded mechanics experiment, not a complete fleet-fencing proof. The harness knows the two application names and observes a single database snapshot; it does not establish completeness when sessions are created concurrently, when sessions use different pooler identities, when transaction pooling is enabled, or when connections exist across multiple databases or infrastructure boundaries. It also uses disposable superuser authority. No production termination privilege, control-plane design, connection registry, pool invalidation protocol, or authority-change serialization mechanism is selected or approved. The test is not verified until the exact commit's PostgreSQL workflow completes successfully.
 
 Acceptance work remains to define a race-safe revocation boundary, prove all protected transactions and connection-creation paths participate in it, prove stale pool connections cannot be reused, and establish narrowly scoped operational authority and recovery procedures.
+
+
+### Prototype B3 — actual node-postgres pool invalidation experiment (CI pending)
+
+Added `apps/platform/database/tests/isolated-identity-node-pool-revocation-prototype.mjs`, executed against the disposable PostgreSQL 16 service with the repository's installed `pg` driver. Unlike the shell-only session probes, this creates a real node-postgres `Pool` with a maximum of two clients, checks out both clients, leaves a transaction and uncommitted write on each, and occupies both backends with a long-running query.
+
+The disposable administrator then sets the temporary login to `NOLOGIN` and terminates the two observed pool backends. The harness requires both in-flight driver queries to reject, explicitly destroys the dead checked-out clients rather than returning them to the pool, verifies the pool cannot establish a replacement connection, confirms no matching backend remains, and verifies both writes rolled back.
+
+The CI PostgreSQL job now provisions Node 22 and the platform's `pg` dependency solely to execute this prototype. The script uses random temporary role/schema identifiers and a random credential, and cleanup drops its disposable schema and role. The exact commit's CI result is required before calling the experiment verified.
+
+Scope is deliberately narrow: this tests node-postgres Pool with two checked-out, directly connected sessions against one PostgreSQL database. It does not test PgBouncer or another external pooler, transaction-pooling mode, idle-client eviction races, application-process restarts, multiple independent pools/processes, concurrent new connection attempts, or production revocation privileges. It does not justify changing the runtime pool or production database configuration. Production identity and revocation design remain unselected and unapproved.

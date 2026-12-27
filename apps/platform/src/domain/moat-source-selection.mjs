@@ -199,12 +199,12 @@ export function evaluateSourceSelection({ contract: rawContract, records, period
  * fixtures establish harness behaviour, not vendor conformance.
  */
 export function validateSourceSelectionConformance({ contract, fixtures } = {}) {
-  validateSourceSelectionContract(contract);
+  const validatedContract = validateSourceSelectionContract(contract);
   if (!Array.isArray(fixtures) || fixtures.length === 0) {
     fail("SOURCE_SELECTION_FIXTURES_REQUIRED", "At least one source-selection conformance fixture is required.");
   }
   const results = fixtures.map((fixture, index) => {
-    if (requiredText(fixture?.sourceSystem, "fixtures[" + index + "].sourceSystem") !== contract.sourceSystem) {
+    if (requiredText(fixture?.sourceSystem, "fixtures[" + index + "].sourceSystem") !== validatedContract.sourceSystem) {
       fail("SOURCE_SELECTION_CONFORMANCE_SCOPE_MISMATCH", "A conformance fixture belongs to a different source system.", 403);
     }
     const fixtureId = requiredText(fixture.fixtureId, "fixtures[" + index + "].fixtureId", 200);
@@ -221,7 +221,7 @@ export function validateSourceSelectionConformance({ contract, fixtures } = {}) 
     }
     const capturedAt = new Date(timestamp(provenance.capturedAt, "fixtures[" + index + "].provenance.capturedAt")).toISOString();
     const expected = evaluateSourceSelection({
-      contract, records: fixture?.sourceRecords,
+      contract: validatedContract, records: fixture?.sourceRecords,
       periodStart: fixture?.periodStart, periodEnd: fixture?.periodEnd
     });
     const actual = fixture?.adapterResult;

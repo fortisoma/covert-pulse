@@ -38,6 +38,16 @@ function fixture() {
         async appendMaturityProposal(proposal) {
           assert.equal(proposal.tenantId, tenantId);
           proposals.push(structuredClone(proposal));
+        },
+        async getMaturityProposal(id) {
+          const proposal = proposals.find(item => item.id === id);
+          return proposal?.tenantId === tenantId ? structuredClone(proposal) : null;
+        },
+        async resolveMaturityProposal(id, expectedStatus, patch) {
+          const index = proposals.findIndex(item => item.id === id && item.tenantId === tenantId);
+          if (index < 0 || proposals[index].status !== expectedStatus) return null;
+          proposals[index] = { ...proposals[index], ...structuredClone(patch) };
+          return structuredClone(proposals[index]);
         }
       };
       return work(tx);
@@ -56,6 +66,7 @@ const ownerA = { userId: "user-a", tenantId: "tenant-a", role: "tenant_owner" };
 const managerA = { userId: "manager-a", tenantId: "tenant-a", role: "manager" };
 const readerA = { userId: "reader-a", tenantId: "tenant-a", role: "read_only" };
 const ownerB = { userId: "user-b", tenantId: "tenant-b", role: "tenant_owner" };
+const reviewerA = { userId: "reviewer-a", tenantId: "tenant-a", role: "administrator" };
 
 function metricDefinitions() {
   return [{
@@ -82,6 +93,21 @@ function replicationTests() {
     uncertainty: "Unknown",
     evidence: []
   }]));
+}
+
+function reviewEvidence() {
+  return [{
+    ref: "evidence://tenant-a/review/001",
+    evidenceType: "pilot_metric",
+    capturedAt: "2026-12-27T08:00:00Z",
+    sourceSystem: "tenant-crm",
+    sourceOwner: "tenant-a",
+    rightsBasis: "tenant_provided",
+    permittedPurpose: "Review moat maturity evidence.",
+    retentionClass: "source_controlled",
+    integrity: { algorithm: "sha256", digest: "a".repeat(64) },
+    limitation: "Pilot sample."
+  }];
 }
 
 function draft(overrides = {}) {
@@ -203,6 +229,77 @@ test("maturity proposal is recorded as pending and does not promote the assessme
   assert.equal(proposals.length, 1);
   assert.equal(records.get(created.id).maturityLevel, 0);
   assert.equal(events.at(-1).eventType, "moat.maturity_proposed");
+});
+
+test("independent reviewer can approve a maturity proposal and promote exactly one level", async () => {
+  const { service, proposals, records, events } = fixture();
+  const created = await service.create(ownerA, draft());
+  const pending = await service.proposeMaturity(ownerA, {
+    assessmentId: created.id, expectedVersion: 1,
+    proposal: { proposedLevel: 1, evidence: [], rationale: "Discovery evidence supports identification." }
+  });
+  assert.equal(pending.assessmentVersion, 1);
+  const result = await service.reviewMaturityProposal(reviewerA, {
+    proposalId: pending.id,
+    decision: "approve",
+    rationale: "Independent review confirms the evidence supports this level.",
+    evidence: reviewEvidence()
+  });
+  assert.equal(result.proposal.status, "approved");
+  assert.equal(result.proposal.reviewedBy, reviewerA.userId);
+  assert.equal(result.assessment.maturityLevel, 1);
+  assert.equal(result.assessment.version, 2);
+  assert.equal(events.at(-1).eventType, "moat.review_decided");
+  assert.equal(proposals[0].status, "approved");
+  assert.equal(records.get(created.id).maturityLevel, 1);
+});
+
+test("maturity proposal creator cannot approve their own proposal", async () => {
+  const { service } = fixture();
+  const created = await service.create(ownerA, draft());
+  const pending = await service.proposeMaturity(ownerA, {
+    assessmentId: created.id, expectedVersion: 1,
+    proposal: { proposedLevel: 1, evidence: [], rationale: "Discovery evidence." }
+  });
+  await assert.rejects(service.reviewMaturityProposal(ownerA, {
+    proposalId: pending.id, decision: "approve",
+    rationale: "Self approval.", evidence: reviewEvidence()
+  }), { code: "MOAT_SELF_REVIEW_REJECTED" });
+});
+
+test("stale maturity proposals cannot promote a changed assessment", async () => {
+  const { service } = fixture();
+  const created = await service.create(ownerA, draft());
+  const pending = await service.proposeMaturity(ownerA, {
+    assessmentId: created.id, expectedVersion: 1,
+    proposal: { proposedLevel: 1, evidence: [], rationale: "Discovery evidence." }
+  });
+  await service.update(ownerA, {
+    assessmentId: created.id, expectedVersion: 1,
+    changes: { title: "Updated after proposal" }
+  });
+  await assert.rejects(service.reviewMaturityProposal(reviewerA, {
+    proposalId: pending.id, decision: "approve",
+    rationale: "Review stale proposal.", evidence: reviewEvidence()
+  }), { code: "MATURITY_PROPOSAL_STALE" });
+});
+
+test("no-opportunity rationale requires an independent reviewer", async () => {
+  const { service, events } = fixture();
+  const record = await service.createNoMoatRationale(ownerA, {
+    scopeType: "platform_capability", scopeId: "health-endpoint",
+    rationale: "No credible moat opportunity.", reviewAt: "2027-01-15T12:00:00Z"
+  });
+  await assert.rejects(service.reviewNoMoatRationale(ownerA, {
+    decisionId: record.id, decision: "approve", rationale: "Self review."
+  }), { code: "MOAT_SELF_REVIEW_REJECTED" });
+  const reviewed = await service.reviewNoMoatRationale(reviewerA, {
+    decisionId: record.id, decision: "approve",
+    rationale: "The rationale is appropriately scoped and supported."
+  });
+  assert.equal(reviewed.status, "approved");
+  assert.equal(reviewed.reviewedBy, reviewerA.userId);
+  assert.equal(events.at(-1).eventType, "moat.review_decided");
 });
 
 test("records explicit no-opportunity rationale without pretending a moat exists", async () => {

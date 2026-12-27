@@ -66,7 +66,7 @@ function eventPayload(event) {
     proposalId: event.proposalId,
     proposalDigest: event.proposalDigest,
     actorUserId: event.actorUserId,
-    occurredAt: event.occurredAt,
+    occurredAt: timestamp(event.occurredAt, "occurredAt"),
     rationale: event.rationale,
     decision: event.decision,
     reviewDigest: event.reviewDigest,

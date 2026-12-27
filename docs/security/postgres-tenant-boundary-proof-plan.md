@@ -1,0 +1,208 @@
+# PostgreSQL tenant-boundary proof plan
+
+**Status:** Verification specification only. Not an implementation, approval, migration, or claim that the current database boundary is secure.
+
+**Target:** PostgreSQL 16, using the production-shaped runtime login role and two or more independent database connections.
+
+**Branch context:** COVERT PULSE PR #4, `feat/contractor-growth-platform-v1`.
+
+## 1. Purpose and proof standard
+
+This plan turns the tenant-boundary gaps found in migrations 001–006 into executable acceptance evidence. The proof must exercise direct SQL under the runtime role, not only repository methods. It must distinguish:
+
+- identity provenance: who the server has authenticated;
+- tenant authority: whether that identity currently has an active membership and what role it has;
+- tenant lifecycle: whether the tenant is currently active;
+- concurrency ordering: which operation wins when authority changes race with protected work;
+- database privilege boundaries: what the runtime login can and cannot do independently of RLS.
+
+A passing repository/unit test is not a substitute for these PostgreSQL proofs. A passing proof against a NOLOGIN fixture role is not evidence of production runtime-role parity.
+
+## 2. Protected relation inventory
+
+The current tenant-owned relation inventory to test is:
+
+| Relation | Runtime-role operations to exercise | Current policy gap to prove/fix |
+|---|---|---|
+| `tenants` | SELECT | Policy checks membership but not tenant active status. |
+| `tenant_memberships` | SELECT | Context is caller-settable; own-row policy does not establish authenticated identity. |
+| `enquiries` | SELECT, INSERT, UPDATE | Membership predicate does not include active tenant status. |
+| `follow_up_tasks` | SELECT, INSERT, UPDATE | Membership predicate does not include active tenant status. |
+| `enquiry_activities` | SELECT, INSERT | Membership predicate does not include active tenant status. |
+| `audit_events` | SELECT, INSERT (subject to actual grants) | Membership predicate does not include active tenant status; append-only trigger remains independently required. |
+| `quotes` | SELECT, INSERT, UPDATE | Membership predicate does not include active tenant status. |
+| `invoices` | SELECT, INSERT, UPDATE | Membership predicate does not include active tenant status. |
+| `invoice_payments` | SELECT, INSERT | Membership predicate does not include active tenant status; ledger immutability remains independently required. |
+| `invoice_payment_idempotency` | SELECT, INSERT, UPDATE | Membership predicate does not include active tenant status. |
+
+The test setup must first assert the actual connected role and effective privileges. An operation denied by a missing table privilege proves the grant boundary, not the RLS predicate. Record those outcomes separately.
+
+## 3. Fixture topology
+
+Create at least:
+
+- Tenant A, active, with User A active as owner and User B active as a lower-privilege member.
+- Tenant B, active, with User C active.
+- Tenant C, suspended, with User D still holding an active membership.
+- A second membership for User A in Tenant B only if multi-tenant identity selection is explicitly supported by the fixture.
+- At least one representative row in every protected business relation for each tenant where schema constraints permit it.
+
+Use deterministic UUIDs and fixture cleanup. Run the assertions after migrations 001–006 have been applied to a clean PostgreSQL 16 database. Run as the actual production-shaped LOGIN/NOSUPERUSER/NOBYPASSRLS runtime role, not as the migration owner or a superuser.
+
+## 4. Active-tenant positive controls
+
+For Tenant A / User A, establish the intended context using the currently supported server-side path, then execute direct SQL against every relation in section 2.
+
+Expected:
+
+1. SELECT returns only Tenant A rows and no Tenant B/C rows.
+2. Permitted INSERT operations can create rows only with Tenant A tenant_id and the expected actor attribution.
+3. Permitted UPDATE operations can affect only Tenant A rows and cannot move a row to another tenant.
+4. A missing tenant or user setting yields no rows and rejects writes.
+5. A malformed UUID context fails closed; it must not broaden access or fall back to an unscoped query.
+6. The runtime role cannot mutate tenant status or membership authority, grant itself privileges, or inherit an elevated role.
+
+These controls must be checked independently of repository-level tenant filters.
+
+## 5. Suspended-tenant direct-SQL negative controls
+
+Set Tenant C to suspended using the privileged fixture/setup connection while leaving User D's membership active. Then connect as the runtime role and set the context to Tenant C / User D.
+
+For every relation in section 2:
+
+- SELECT must return no protected rows.
+- INSERT must be rejected.
+- UPDATE must affect zero rows or be rejected, and must not alter any row.
+- Any permitted write attempt must be checked by reading back through the privileged fixture connection.
+- The tenant metadata and membership metadata expectations must be explicit; a suspended tenant must not remain visible merely because membership.status is active.
+
+Do not accept a test that only calls `withTenantTransaction`: the point is to prove the direct-SQL/RLS boundary without repository checks.
+
+A denied INSERT due solely to a missing privilege is recorded as a grant denial, not as proof that the RLS policy enforces suspension. Where the runtime role has the privilege, the policy itself must deny it.
+
+## 6. Cross-tenant and forged-context adversarial controls
+
+The current design uses application-defined settings `app.tenant_id` and `app.user_id`. PostgreSQL custom settings can be assigned by a client holding the runtime database credentials. Therefore, with the current implementation, a test that calls `set_config` with another known tenant and an active member's user ID may succeed. That is a known limitation, not a passing security property.
+
+The proof must include two distinct stages:
+
+### 6.1 Characterise current behaviour
+
+As the runtime role, overwrite both settings with Tenant B / User C, then query the protected relations directly.
+
+- Capture whether Tenant B data becomes visible or mutable.
+- Mark a successful substitution as a **security-proof failure / known exposure**, not as an expected pass.
+- Verify that transaction-local settings do not leak to a later pooled transaction after commit, rollback, cancellation and connection reuse.
+
+### 6.2 Verify the selected future trust model
+
+Before claiming resistance to arbitrary SQL under the shared runtime role, an explicit design decision is required. Candidate families include a server-authenticated context proof verified inside PostgreSQL, or a materially different database identity/connection architecture. Neither is selected or authorised by this document.
+
+After a design is separately approved and implemented, test:
+
+- Missing, malformed, expired and altered proof.
+- Proof issued for Tenant A replayed for Tenant B.
+- Proof issued for User A replayed for User C.
+- Role or authority-version substitution.
+- Cross-transaction replay where the design claims transaction binding.
+- Proof reuse after membership revocation, role downgrade and tenant suspension.
+- Key/service outage, rotation overlap and uncertain verification result.
+- No secret material in function definitions, database settings, logs, errors, traces or grants.
+
+A plain SECURITY DEFINER wrapper around caller-supplied tenant/user settings is not proof of identity provenance.
+
+## 7. Two-connection authority-ordering tests
+
+Use independent connections and explicit barriers so the order is deterministic and reproducible. Record transaction IDs, isolation level, lock wait duration, SQLSTATE and final committed state.
+
+For each authority mutation, test both orderings:
+
+### 7.1 Protected transaction obtains authority first
+
+1. Connection A begins a protected transaction.
+2. A acquires the selected authority serialization mechanism and completes the authoritative tenant/membership check.
+3. A pauses at a barrier before business work.
+4. Connection B attempts the authority mutation.
+5. B must wait for A's authority boundary.
+6. A performs its protected operation and commits.
+7. B may then commit the authority mutation.
+8. A new transaction must observe the changed authority and reject the next protected operation.
+
+Repeat for:
+- membership revocation;
+- membership suspension;
+- role downgrade;
+- tenant suspension.
+
+### 7.2 Authority mutation commits first
+
+1. Connection B acquires the authority mutation boundary and commits revocation, suspension or role downgrade.
+2. Connection A then begins its protected transaction.
+3. A must read the committed authority state and reject before any protected business read/write.
+4. Verify no business side effect was committed.
+
+### 7.3 Lock ordering and contention
+
+- Two normal protected transactions for the same active member should be able to proceed concurrently where the chosen mechanism intends shared access.
+- A tenant suspension must conflict with all protected transactions for that tenant.
+- A membership mutation must conflict with protected transactions for that exact tenant/user membership.
+- Operations touching tenant and membership scopes must use one documented lock order.
+- Exercise two users in one tenant and one user across two tenants to detect accidental over-serialization or incorrect lock-key scope.
+- If advisory locks are selected, test namespace separation, key derivation stability and collision-induced contention. A collision may cause extra waiting but must never create a bypass.
+- If row locks are selected, prove exact column-level privileges and RLS behaviour under the actual function owner.
+
+## 8. Isolation levels and failure behaviour
+
+Run the concurrency suite at READ COMMITTED and at every stronger isolation level the application may use (at minimum REPEATABLE READ; include SERIALIZABLE if enabled).
+
+The protected operation must fail closed when any of the following occurs:
+
+- lock acquisition timeout;
+- statement or transaction timeout;
+- deadlock;
+- serialization failure or stale-snapshot conflict;
+- connection loss before authority is established;
+- connection loss during protected work;
+- connection loss during COMMIT / unknown commit acknowledgement;
+- helper function error, missing function, permission denial or unexpected return shape;
+- malformed context or proof;
+- database failover / primary change during the operation, if supported by the test topology.
+
+No infrastructure failure may be converted into “no membership” in a way that grants access, nor into a success-shaped empty result that allows business logic to continue. An uncertain commit must be resolved using durable idempotency state; it must not be guessed.
+
+## 9. SECURITY DEFINER review checklist
+
+For every privileged helper introduced by a future approved design, record and assert:
+
+- Dedicated NOLOGIN, NOSUPERUSER owner; BYPASSRLS only if specifically required and justified.
+- No ownership of application tables and no membership in the runtime role.
+- Exact column/table privileges; no broad grants for convenience.
+- PUBLIC EXECUTE revoked; EXECUTE granted only to the designated runtime login.
+- Fixed `search_path`; schema-qualified object references; no dynamic SQL.
+- Explicit `row_security` behaviour and proof against RLS recursion/bypass.
+- Minimal return values; no arbitrary identity-directory query capability.
+- Bounded lock/statement timeouts and safe SQLSTATE mapping.
+- Authority-change audit attribution, actor authorization and idempotency.
+- Default privileges and PUBLIC grants reviewed, not just direct grants.
+
+Do not repurpose `covert_pulse_identity_lookup_owner` for broader authority or lock duties without a separate privilege review. Its existing function is a narrowly scoped identity-to-membership lookup.
+
+## 10. Evidence required for acceptance
+
+The evidence bundle must include:
+
+1. PostgreSQL version and clean migration sequence.
+2. Effective runtime-role attributes, memberships, ownership and relation/function privileges.
+3. Per-relation positive and negative SQL results.
+4. Suspended-tenant read/write results for every protected relation.
+5. Current GUC-substitution characterisation and the approved future-proof result, if that threat is in scope.
+6. Two-connection traces for both operation orderings for each authority mutation.
+7. Isolation-level, timeout, deadlock, connection-loss and uncertain-commit outcomes.
+8. Test command, runner version, complete logs and commit SHA.
+9. Independent review of privileged functions, grants and threat-model residual risks.
+
+## 11. Current disposition
+
+**Not yet proven.** The current migrations do not consistently enforce active tenant status in business-table RLS predicates, and the current custom GUC context is caller-settable by the runtime database role. Authority changes are not yet serialized against protected transactions.
+
+This plan does not implement or approve a lock mechanism, signed context, new database role, grant, migration, provider, deployment or customer-data processing. Keep PR #4 draft, open and unmerged until the selected design is approved and the complete PostgreSQL 16 evidence bundle passes review.

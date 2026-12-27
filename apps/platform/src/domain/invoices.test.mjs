@@ -197,3 +197,20 @@ test("retries a receipt with the same idempotency key without creating a second 
   await assert.rejects(f.service.recordReceipt(owner, { ...input, amountMinor: 3500 }),
     error => error.code === "IDEMPOTENCY_KEY_REUSED");
 });
+
+test("refund retries reuse the original refund even when the server clock advances", async () => {
+  const f = fixture();
+  const invoice = await issuedInvoice(f);
+  const receipt = await f.service.recordReceipt(owner, {
+    idempotencyKey: "receipt-for-refund-001", invoiceId: invoice.id, amountMinor: 5000
+  });
+  const input = { idempotencyKey: "refund-retry-001", invoiceId: invoice.id,
+    receiptId: receipt.payment.id, amountMinor: 1000, reference: "REFUND-RETRY" };
+  const first = await f.service.refundReceipt(owner, input);
+  f.setNow("2026-12-29T12:00:00.000Z");
+  const retry = await f.service.refundReceipt(owner, input);
+  assert.equal(first.replayed, false);
+  assert.equal(retry.replayed, true);
+  assert.equal(retry.refund.id, first.refund.id);
+  assert.equal([...f.payments.values()].filter(value => value.entryType === "refund").length, 1);
+});

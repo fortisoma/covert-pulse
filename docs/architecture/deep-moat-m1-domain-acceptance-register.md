@@ -26,6 +26,10 @@ A passing unit test validates a software contract, not source authenticity, lega
 | Privacy and rights | Purpose limitation, permissions, retention, deletion | Architecture and evidence metadata | Enforcement outside pure-domain M1 |
 | Audit integrity | Atomic assessment/proposal/decision/event updates | Repository transaction contract | Durable transaction semantics unverified |
 
+## Historical population evaluator increment
+
+`src/domain/moat-historical-population.mjs` now provides a pure-domain temporal population evaluator over a normalised snapshot descriptor. It requires snapshot ID, versioned contract and metric identity, IANA timezone, reporting interval and as-of cutoff; each record supplies event time and first-observed time. Late arrivals are excluded from the frozen population. Deletion and merge changes first observed after the cutoff are recorded as post-snapshot changes without rewriting the original population. Deletions known at cutoff are excluded with effective time and reason. A merge known at cutoff blocks completeness until the metric unit-of-analysis decision is governed. Regression tests cover these boundaries, duplicate IDs and invalid timestamps. This does not authenticate source timestamps, establish vendor snapshot completeness, validate tombstone/change-feed semantics, execute restatement workflows, persist run revisions or enforce erasure. Provider-specific mappings and source-native golden fixtures remain acceptance blockers.
+
 ## Measurement boundaries
 
 A metric definition is not a measurement. A measurement observation is not proof of source authenticity. The reconciled state must only be produced by a trusted server-side calculation/reconciliation adapter, never accepted as authority from a browser.

@@ -128,11 +128,12 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
         scopeType: requiredText(input?.scopeType, "scopeType", 80),
         scopeId: requiredText(input?.scopeId, "scopeId", 128),
         rationale: requiredText(input?.rationale, "rationale", 4000),
-        reviewedBy: principal.userId,
+        recordedBy: principal.userId,
         reviewAt: requiredText(input?.reviewAt, "reviewAt", 40),
         createdAt: now,
         version: 1,
-        disposition: "no_credible_moat_opportunity"
+        disposition: "no_credible_moat_opportunity",
+        status: "pending_review"
       };
       const parsedReviewAt = new Date(record.reviewAt);
       if (Number.isNaN(parsedReviewAt.valueOf()) || !/[zZ]|[+-][0-9]{2}:[0-9]{2}$/.test(record.reviewAt)) {
@@ -142,7 +143,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
       Object.freeze(record);
       return transaction(principal, async tx => {
         await tx.insertMoatAssessment(record);
-        await appendEvent(tx, principal, record.id, "moat.no_opportunity_recorded", now, {
+        await appendEvent(tx, principal, record.id, "moat.no_opportunity_proposed", now, {
           scopeType: record.scopeType, scopeId: record.scopeId, version: 1
         });
         return snapshot(record);

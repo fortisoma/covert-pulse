@@ -133,7 +133,7 @@ $$;
 -- The invoice row lock serialises concurrent receipts/refunds, including writes
 -- made by any future trusted application path.
 CREATE FUNCTION enforce_invoice_payment_invariants() RETURNS trigger
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $invoice_payment_guard$
 DECLARE
   invoice_amount bigint;
   net_received numeric;
@@ -187,7 +187,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$;
+$invoice_payment_guard$;
 
 CREATE TRIGGER invoice_payments_validate_insert
   BEFORE INSERT ON invoice_payments

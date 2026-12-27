@@ -13,6 +13,15 @@ const snapshot = {
   asOf: "2026-12-03T00:00:00Z"
 };
 
+test("an authenticated empty snapshot can represent a zero-record population", () => {
+  const result = evaluateHistoricalPopulation({ snapshot, records: [] });
+  assert.deepEqual(result.includedRecordIds, []);
+  assert.deepEqual(result.excludedRecords, []);
+  assert.equal(result.sourceRecordCount, 0);
+  assert.equal(result.hasBlockingIssues, false);
+  assert.match(result.populationDigest, /^[a-f0-9]{64}$/);
+});
+
 test("late arrivals are excluded from the frozen population and identified", () => {
   const result = evaluateHistoricalPopulation({ snapshot, records: [
     { recordId: "on-time", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" },

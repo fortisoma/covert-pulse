@@ -107,3 +107,10 @@ test("requires the manifest digest to be bound to governed evidence from the sam
     expectedScope: scope
   }), { code: "METRIC_COVERAGE_EVIDENCE_BINDING_MISMATCH" });
 });
+
+test("rejects records that are not linked to the governed source export", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest, facts: [{ ...facts[0], evidenceRef: "evidence://other/export" }, facts[1]],
+    verification: verification(), evidenceReferences, expectedScope: scope
+  }), { code: "METRIC_COVERAGE_RECORD_EVIDENCE_MISMATCH" });
+});

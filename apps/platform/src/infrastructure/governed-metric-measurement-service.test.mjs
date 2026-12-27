@@ -133,7 +133,7 @@ test("rejects source results outside the verified tenant or requested metric sco
   await assert.rejects(() => wrongMetric.measure({ principal: trustedPrincipal, ...request }), { code: "METRIC_SOURCE_SCOPE_MISMATCH" });
 });
 
-test("preserves incomplete population declarations and unverified evidence as partial", async () => {
+test("preserves incomplete population declarations and withholds calculation when evidence is unverified", async () => {
   const trustedPrincipal = await principal();
   const incomplete = createGovernedMetricMeasurementService(dependencies({
     adapterOverrides: { crm: { populationAssessment: { status: "partial", rationale: "Historical records are missing." } } }
@@ -143,8 +143,10 @@ test("preserves incomplete population declarations and unverified evidence as pa
   assert.equal(populationResult.sourceResults[0].status, "partial");
   const unverified = createGovernedMetricMeasurementService(dependencies({ evidenceVerifier: verifier("unavailable") }));
   const evidenceResult = await unverified.measure({ principal: trustedPrincipal, ...request });
-  assert.equal(evidenceResult.status, "partial");
-  assert.equal(evidenceResult.reconciliation.unverifiedEvidenceRefs.length, 2);
+  assert.equal(evidenceResult.status, "unavailable");
+  assert.equal(evidenceResult.reconciliation, undefined);
+  assert.deepEqual(evidenceResult.sourceResults.map(item => item.status), ["unavailable", "unavailable"]);
+  assert.ok(evidenceResult.sourceResults.every(item => item.unverifiedEvidenceCount === 1));
 });
 
 test("returns unavailable when every expected source is offline", async () => {

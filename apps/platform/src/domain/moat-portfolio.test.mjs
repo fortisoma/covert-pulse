@@ -1,0 +1,209 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createMoatPortfolioService } from "./moat-portfolio.mjs";
+import { MOAT_REPLICATION_TESTS } from "./moat-assessments.mjs";
+
+function fixture() {
+  const records = new Map();
+  const events = [];
+  const proposals = [];
+  const repository = {
+    async withTenantTransaction(principal, work) {
+      const tenantId = principal.tenantId;
+      const tx = {
+        async insertMoatAssessment(record) {
+          assert.equal(record.tenantId, tenantId);
+          if (records.has(record.id)) throw new Error("duplicate");
+          records.set(record.id, structuredClone(record));
+        },
+        async getMoatAssessment(id) {
+          const row = records.get(id);
+          return row?.tenantId === tenantId ? structuredClone(row) : null;
+        },
+        async listMoatAssessments({ limit }) {
+          return [...records.values()].filter(row => row.tenantId === tenantId)
+            .slice(0, limit).map(row => structuredClone(row));
+        },
+        async updateMoatAssessment(id, expectedVersion, patch) {
+          const row = records.get(id);
+          if (!row || row.tenantId !== tenantId || row.version !== expectedVersion) return null;
+          const updated = { ...row, ...structuredClone(patch) };
+          records.set(id, updated);
+          return structuredClone(updated);
+        },
+        async appendMoatEvent(event) {
+          assert.equal(event.tenantId, tenantId);
+          events.push(structuredClone(event));
+        },
+        async appendMaturityProposal(proposal) {
+          assert.equal(proposal.tenantId, tenantId);
+          proposals.push(structuredClone(proposal));
+        }
+      };
+      return work(tx);
+    }
+  };
+  let id = 0;
+  const service = createMoatPortfolioService({
+    repository,
+    clock: () => new Date("2026-12-27T12:00:00.000Z"),
+    idFactory: () => "moat-" + (++id)
+  });
+  return { service, records, events, proposals };
+}
+
+const ownerA = { userId: "user-a", tenantId: "tenant-a", role: "tenant_owner" };
+const managerA = { userId: "manager-a", tenantId: "tenant-a", role: "manager" };
+const readerA = { userId: "reader-a", tenantId: "tenant-a", role: "read_only" };
+const ownerB = { userId: "user-b", tenantId: "tenant-b", role: "tenant_owner" };
+
+function replicationTests() {
+  return Object.fromEntries(MOAT_REPLICATION_TESTS.map(key => [key, {
+    assessment: "Not yet assessed; research required.",
+    uncertainty: "Unknown",
+    evidence: []
+  }]));
+}
+
+function draft(overrides = {}) {
+  return {
+    scopeType: "platform_capability",
+    scopeId: "enquiry-workflow",
+    title: "Enquiry-to-outcome reliability",
+    proposedAdvantage: "More reliable handling of contractor enquiries.",
+    customerValue: "Fewer enquiries lost through missed next actions.",
+    mechanism: "Tenant-scoped workflow and follow-up ownership.",
+    domainIds: ["D10_EXECUTION_OPERATIONS", "D12_PRODUCT_SERVICE"],
+    assets: ["Workflow history"],
+    dependencies: ["Verified contractor workspace"],
+    replicationTests: replicationTests(),
+    economicHypothesis: "Improved conversion may increase collected revenue.",
+    investment: "Engineering and pilot time.",
+    risks: ["Insufficient baseline data"],
+    verificationMethod: "Compare reconciled pilot data with baseline.",
+    evidence: [],
+    maturityRationale: "Initial hypothesis; not yet validated.",
+    nextAction: "Validate with contractor discovery.",
+    reviewAt: "2027-01-15T12:00:00Z",
+    ...overrides
+  };
+}
+
+test("creates an assessment in the authenticated tenant with server-owned identity and initial state", async () => {
+  const { service, events } = fixture();
+  const created = await service.create(ownerA, draft({ ownerUserId: "attacker", tenantId: "tenant-b", maturityLevel: 8 }));
+  assert.equal(created.tenantId, "tenant-a");
+  assert.equal(created.ownerUserId, "user-a");
+  assert.equal(created.maturityLevel, 0);
+  assert.equal(created.lifecycleStage, "identify");
+  assert.equal(created.version, 1);
+  assert.equal(events[0].eventType, "moat.assessment_created");
+});
+
+test("tenant B cannot retrieve or list tenant A assessments", async () => {
+  const { service } = fixture();
+  const created = await service.create(ownerA, draft());
+  await assert.rejects(service.get(ownerB, created.id), { code: "NOT_FOUND" });
+  assert.deepEqual(await service.list(ownerB), []);
+});
+
+test("read-only members can read but cannot create or change portfolio records", async () => {
+  const { service } = fixture();
+  const created = await service.create(ownerA, draft());
+  assert.equal((await service.get(readerA, created.id)).id, created.id);
+  await assert.rejects(service.create(readerA, draft()), { code: "FORBIDDEN" });
+  await assert.rejects(service.advanceLifecycle(readerA, {
+    assessmentId: created.id, expectedVersion: 1, rationale: "Advance"
+  }), { code: "FORBIDDEN" });
+});
+
+test("updates use optimistic concurrency and append a version event", async () => {
+  const { service, events } = fixture();
+  const created = await service.create(ownerA, draft());
+  const updated = await service.update(ownerA, {
+    assessmentId: created.id, expectedVersion: 1,
+    changes: { title: "Improved enquiry-to-outcome reliability" }
+  });
+  assert.equal(updated.version, 2);
+  assert.equal(events.at(-1).eventType, "moat.assessment_updated");
+  await assert.rejects(service.update(ownerA, {
+    assessmentId: created.id, expectedVersion: 1, changes: { title: "Stale edit" }
+  }), { code: "VERSION_CONFLICT" });
+});
+
+test("lifecycle advances exactly one stage and never changes maturity", async () => {
+  const { service, events } = fixture();
+  const created = await service.create(ownerA, draft());
+  const advanced = await service.advanceLifecycle(ownerA, {
+    assessmentId: created.id, expectedVersion: 1, rationale: "Discovery confirmed a real problem."
+  });
+  assert.equal(advanced.lifecycleStage, "validate");
+  assert.equal(advanced.maturityLevel, 0);
+  assert.equal(events.at(-1).metadata.maturityLevelUnchanged, 0);
+});
+
+test("lifecycle rejects stale versions", async () => {
+  const { service } = fixture();
+  const created = await service.create(ownerA, draft());
+  await service.advanceLifecycle(ownerA, {
+    assessmentId: created.id, expectedVersion: 1, rationale: "Advance."
+  });
+  await assert.rejects(service.advanceLifecycle(ownerA, {
+    assessmentId: created.id, expectedVersion: 1, rationale: "Stale advance."
+  }), { code: "VERSION_CONFLICT" });
+});
+
+test("manager cannot submit a maturity proposal reserved for reviewers", async () => {
+  const { service } = fixture();
+  const created = await service.create(ownerA, draft());
+  await assert.rejects(service.proposeMaturity(managerA, {
+    assessmentId: created.id, expectedVersion: 1,
+    proposal: { proposedLevel: 1, evidence: [], rationale: "Initial evidence." }
+  }), { code: "FORBIDDEN" });
+});
+
+test("maturity proposal is recorded as pending and does not promote the assessment", async () => {
+  const { service, proposals, records, events } = fixture();
+  const created = await service.create(ownerA, draft());
+  const proposal = await service.proposeMaturity(ownerA, {
+    assessmentId: created.id, expectedVersion: 1,
+    proposal: { proposedLevel: 1, evidence: [], rationale: "Discovery interviews support formal identification." }
+  });
+  assert.equal(proposal.status, "pending_review");
+  assert.equal(proposal.proposedBy, ownerA.userId);
+  assert.equal(proposals.length, 1);
+  assert.equal(records.get(created.id).maturityLevel, 0);
+  assert.equal(events.at(-1).eventType, "moat.maturity_proposed");
+});
+
+test("records explicit no-opportunity rationale without pretending a moat exists", async () => {
+  const { service, events } = fixture();
+  const record = await service.createNoMoatRationale(ownerA, {
+    scopeType: "platform_capability",
+    scopeId: "health-endpoint",
+    rationale: "No credible customer-value or defensibility mechanism applies to this utility endpoint.",
+    reviewAt: "2027-01-15T12:00:00Z"
+  });
+  assert.equal(record.disposition, "no_credible_moat_opportunity");
+  assert.equal(record.reviewedBy, ownerA.userId);
+  assert.equal(events[0].eventType, "moat.no_opportunity_recorded");
+});
+
+test("no-opportunity decisions cannot be edited in place", async () => {
+  const { service } = fixture();
+  const record = await service.createNoMoatRationale(ownerA, {
+    scopeType: "platform_capability", scopeId: "health-endpoint",
+    rationale: "No moat opportunity.", reviewAt: "2027-01-15T12:00:00Z"
+  });
+  await assert.rejects(service.update(ownerA, {
+    assessmentId: record.id, expectedVersion: 1, changes: { rationale: "Changed" }
+  }), { code: "IMMUTABLE_DISPOSITION" });
+});
+
+test("rejects malformed no-opportunity review timestamps", async () => {
+  const { service } = fixture();
+  await assert.rejects(service.createNoMoatRationale(ownerA, {
+    scopeType: "platform_capability", scopeId: "health-endpoint",
+    rationale: "No opportunity.", reviewAt: "tomorrow"
+  }), { code: "VALIDATION_ERROR" });
+});

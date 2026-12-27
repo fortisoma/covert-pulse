@@ -44,17 +44,16 @@ async function principal() {
 }
 
 function signedManifest(overrides = {}) {
-  const manifest = { ...manifestBase, ...overrides };
-  const signature = sign(null, Buffer.from(serializeSourceExportAttestationPayload({ manifest, scope })), privateKey).toString("base64url");
-  return {
-    ...manifest,
-    sourceAttestation: {
-      algorithm: "Ed25519", keyId: "crm-export-key-2026-01",
-      attestationId: "attestation-2026-12-27-001",
-      issuedAt: "2026-12-27T08:55:00Z", expiresAt: "2026-12-27T09:15:00Z",
-      signature
-    }
+  const attestation = {
+    algorithm: "Ed25519", keyId: "crm-export-key-2026-01",
+    attestationId: "attestation-2026-12-27-001",
+    issuedAt: "2026-12-27T08:55:00Z", expiresAt: "2026-12-27T09:15:00Z"
   };
+  const manifest = { ...manifestBase, ...overrides, sourceAttestation: attestation };
+  const signature = sign(null, Buffer.from(serializeSourceExportAttestationPayload({
+    manifest, scope, attestation
+  })), privateKey).toString("base64url");
+  return { ...manifest, sourceAttestation: { ...attestation, signature } };
 }
 
 function verifier({ key = {}, replay = {}, clock = () => now, ...options } = {}) {

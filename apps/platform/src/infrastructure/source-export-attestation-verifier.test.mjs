@@ -94,6 +94,7 @@ test("verifies a source-native Ed25519 signature bound to tenant, metric, snapsh
   assert.equal(result.paginationComplete, true);
   assert.equal(claim.snapshotId, manifestBase.snapshotId);
   assert.equal(claim.tenantId, tenantId);
+  assert.match(claim.scopeDigest, /^[a-f0-9]{64}$/);
 });
 
 test("rejects caller-supplied principals outside the tenant authentication boundary", async () => {

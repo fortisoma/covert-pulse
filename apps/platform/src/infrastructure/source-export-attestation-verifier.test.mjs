@@ -4,6 +4,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { createTenantPrincipalResolver } from "./tenant-principal.mjs";
 import {
   buildSourceExportAttestationPayload,
+  serializeSourceExportAttestationPayload,
   createSourceExportAttestationVerifier
 } from "./source-export-attestation-verifier.mjs";
 
@@ -46,7 +47,7 @@ async function principal() {
 function signedManifest(overrides = {}) {
   const manifest = { ...manifestBase, ...overrides };
   const payload = buildSourceExportAttestationPayload({ manifest, scope });
-  const signature = sign(null, Buffer.from(JSON.stringify(payload)), privateKey).toString("base64url");
+  const signature = sign(null, Buffer.from(serializeSourceExportAttestationPayload({ manifest, scope })), privateKey).toString("base64url");
   return {
     ...manifest,
     sourceAttestation: {

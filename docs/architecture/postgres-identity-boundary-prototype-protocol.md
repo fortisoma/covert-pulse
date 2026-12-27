@@ -326,3 +326,12 @@ This is a prototype, not a selected or approved production design. It currently 
 **Identity provenance remains unresolved.** The helper consumes the caller-settable `app.user_id` setting. A caller with arbitrary SQL under the runtime credential may still substitute a different valid tenant/user pair. This experiment tests authority freshness and ordering only; it does not solve GUC forgery or independently authenticate the principal. The production repository, migrations, grants, roles and customer-data boundary are unchanged.
 
 The prototype is wired into PostgreSQL CI. Its result remains **pending until the exact resulting commit completes the full workflow**. A passing result would verify only the disposable mechanics above, not production security or architecture approval.
+
+
+#### Isolation-level challenge — REPEATABLE READ negative control (CI pending)
+
+The authority-fence prototype has been extended with an explicit REPEATABLE READ challenge. It first establishes a transaction snapshot in a runtime-role transaction, commits membership revocation from another transaction (whose trigger obtains the exclusive tenant lock), and only then issues a protected RLS read in the original transaction. The expected negative-control result is that the stale REPEATABLE READ snapshot still presents the pre-revocation active membership to the VOLATILE SECURITY DEFINER predicate, allowing the read despite successful acquisition of the shared lock after revocation.
+
+This is deliberately an expected vulnerability reproduction, not a desired passing security outcome. It tests whether transaction snapshot semantics defeat the otherwise-correct lock ordering. If reproduced, the tested design must be limited to READ COMMITTED or redesigned so that authority validation is not based on a caller transaction's stale snapshot. SERIALIZABLE behaviour remains untested. Exact-head CI is pending.
+
+The prototype cleanup was also reordered to drop the disposable schema and its dependent policy/trigger functions before clearing remaining role-owned grants, eliminating the dependency warning observed in the previous successful run.

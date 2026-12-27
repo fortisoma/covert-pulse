@@ -29,6 +29,7 @@ export function validateSourcePopulationCoverage({
   manifest,
   facts,
   verification,
+  evidenceReferences,
   expectedScope
 } = {}) {
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) fail("METRIC_COVERAGE_REQUIRED", "A source coverage manifest is required.");
@@ -95,7 +96,16 @@ export function validateSourcePopulationCoverage({
       !new RegExp("^[a-f0-9]{" + ({sha256:64,sha384:96,sha512:128}[integrity.algorithm]) + "}$", "i").test(integrity.digest)) {
     fail("METRIC_COVERAGE_INVALID", "A supported source-manifest integrity digest is required.");
   }
+  const manifestEvidenceRef = text(manifest.evidenceRef, "manifest.evidenceRef", 500);
+  if (!Array.isArray(evidenceReferences) || !evidenceReferences.some(item =>
+    item?.ref === manifestEvidenceRef && item.sourceSystem === scope.sourceSystem &&
+    item.integrity?.algorithm === integrity.algorithm &&
+    item.integrity?.digest?.toLowerCase() === integrity.digest.toLowerCase()
+  )) {
+    fail("METRIC_COVERAGE_EVIDENCE_BINDING_MISMATCH", "The source coverage manifest must bind to a governed evidence reference with the same source and integrity digest.", 403);
+  }
   const verified = verification && verification.outcome === "verified" &&
+    verification.evidenceRef === manifestEvidenceRef &&
     verification.independentSourceControlVerified === true &&
     verification.manifestDigest === integrity.digest &&
     verification.manifestDigestAlgorithm === integrity.algorithm &&
@@ -115,7 +125,7 @@ export function validateSourcePopulationCoverage({
   if (!verified) fail("METRIC_COVERAGE_UNVERIFIED", "The source-native coverage manifest has not been independently verified for this exact tenant, source, metric, period and snapshot.", 409);
 
   return Object.freeze({
-    snapshotId, expectedRecordCount, includedRecordCount: included.length,
+    snapshotId, evidenceRef: manifestEvidenceRef, expectedRecordCount, includedRecordCount: included.length,
     excludedRecordCount: excluded.length, pageCount: pagination.pageCount,
     terminalCursor, selectionVersion: manifest.selectionVersion.trim(),
     manifestDigest: integrity.digest.toLowerCase(),

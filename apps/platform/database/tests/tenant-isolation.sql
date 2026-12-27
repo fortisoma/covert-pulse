@@ -352,10 +352,19 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '55000' THEN
     NULL;
   END;
+  UPDATE invoice_payment_idempotency SET payment_id = 'aaaaaaaa-0000-4000-8000-000000000030'
+  WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND idempotency_key = 'receipt-a-001';
   BEGIN
     UPDATE invoice_payment_idempotency SET request_hash = repeat('c',64)
     WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND idempotency_key = 'receipt-a-001';
     RAISE EXCEPTION 'payment idempotency payload mutation unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
+  BEGIN
+    DELETE FROM invoice_payment_idempotency
+    WHERE tenant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND idempotency_key = 'receipt-a-001';
+    RAISE EXCEPTION 'payment idempotency deletion unexpectedly succeeded';
   EXCEPTION WHEN SQLSTATE '55000' THEN
     NULL;
   END;

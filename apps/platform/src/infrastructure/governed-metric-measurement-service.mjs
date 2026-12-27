@@ -184,6 +184,30 @@ export function createGovernedMetricMeasurementService({
           }
         });
 
+        let verificationResults;
+        try {
+          verificationResults = await Promise.all(evidence.map(item =>
+            evidenceVerifier.verify({ principal, evidence: item, purpose })
+          ));
+        } catch {
+          fail("METRIC_EVIDENCE_VERIFIER_UNAVAILABLE", "Governed evidence verification failed before metric calculation.", 503);
+        }
+        evidenceVerifications.push(...verificationResults);
+        const unverifiedEvidenceCount = verificationResults.filter(item => item.outcome !== "verified").length;
+        if (unverifiedEvidenceCount > 0) {
+          const unavailable = verificationResults.some(item => item.outcome === "unavailable");
+          sourceResults.push(Object.freeze({
+            sourceSystem, status: unavailable ? "unavailable" : "partial",
+            accessPolicyVersion: accessDecision.policyVersion,
+            accessDecisionId: accessDecision.decisionId, postflightDecisionId: postflightDecision.decisionId,
+            evidenceCount: evidence.length, coverageSnapshotId: coverage.snapshotId,
+            coverageVerifierId: coverage.verifierId, coverageManifestDigest: coverage.manifestDigest,
+            coveragePageCount: coverage.pageCount, unverifiedEvidenceCount,
+            reason: "Metric calculation was withheld because governed source evidence was not fully verified."
+          }));
+          continue;
+        }
+
         const calculated = calculateMetric({ definition, calculation, facts: result.facts });
         const measuredAt = timestamp(result.measuredAt, "source.measuredAt");
         const rationale = population.status === "partial" ? population.rationale.trim() : null;
@@ -197,17 +221,13 @@ export function createGovernedMetricMeasurementService({
           limitations: requiredText(result.limitations ?? definition.limitations, "source limitations", 4000)
         });
 
-        const verificationResults = await Promise.all(evidence.map(item =>
-          evidenceVerifier.verify({ principal, evidence: item, purpose })
-        ));
-        evidenceVerifications.push(...verificationResults);
         sourceResults.push(Object.freeze({
           sourceSystem, status: population.status, accessPolicyVersion: accessDecision.policyVersion,
           accessDecisionId: accessDecision.decisionId, postflightDecisionId: postflightDecision.decisionId, includedRecordCount: calculated.includedRecordCount,
           excludedRecordCount: calculated.excludedRecordCount, evidenceCount: evidence.length,
           coverageSnapshotId: coverage.snapshotId, coverageVerifierId: coverage.verifierId,
           coverageManifestDigest: coverage.manifestDigest, coveragePageCount: coverage.pageCount,
-          unverifiedEvidenceCount: verificationResults.filter(item => item.outcome !== "verified").length,
+          unverifiedEvidenceCount: 0,
           populationRationale: rationale
         }));
       }

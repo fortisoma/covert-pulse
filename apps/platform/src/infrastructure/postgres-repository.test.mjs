@@ -158,3 +158,30 @@ test("destroys a connection when rollback acknowledgement fails but preserves th
   assert.equal(fake.released, true);
   assert.ok(fake.releaseError, "connection with uncertain transaction state must be discarded");
 });
+
+test("preserves a definitive PostgreSQL SQLSTATE error from COMMIT as a rejected transaction", async () => {
+  const calls = [];
+  let released = false;
+  let releaseError = null;
+  const client = {
+    async query(sql) {
+      calls.push(sql.trim());
+      if (sql.trim() === "COMMIT") {
+        const error = new Error("deferred constraint rejected commit");
+        error.code = "23514";
+        throw error;
+      }
+      return { rows: [] };
+    },
+    release(error) { released = true; releaseError = error ?? null; }
+  };
+  const repository = createPostgresRepository({ pool: { async connect() { return client; } } });
+  await assert.rejects(
+    repository.withTenantTransaction(principal, async () => "work completed"),
+    error => error.code === "23514" && error.message === "deferred constraint rejected commit"
+  );
+  assert.equal(calls.filter(sql => sql === "COMMIT").length, 1);
+  assert.equal(calls.filter(sql => sql === "ROLLBACK").length, 1);
+  assert.equal(released, true);
+  assert.equal(releaseError, null);
+});

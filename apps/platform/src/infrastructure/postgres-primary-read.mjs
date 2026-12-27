@@ -1,0 +1,89 @@
+/**
+ * Runs a trusted internal read callback on a connection that is verified as
+ * currently attached to a writable PostgreSQL primary.
+ *
+ * This checks the connected server inside the same read-only transaction as
+ * the callback. It does not replace HA fencing, quorum, split-brain prevention
+ * or an independently controlled topology/witness.
+ */
+function requiredText(value, field) {
+  if (typeof value !== "string" || !value.trim() || value.trim() !== value) {
+    throw new TypeError(field + " must be a non-empty, trimmed string.");
+  }
+  return value;
+}
+
+function makeError(code, message, status = 503) {
+  const error = new Error(message);
+  error.code = code;
+  error.status = status;
+  return error;
+}
+
+export function createPostgresPrimaryReadBoundary({ pool, expectedDatabase } = {}) {
+  if (typeof pool?.connect !== "function") {
+    throw new TypeError("A PostgreSQL pool with connect() is required.");
+  }
+  const database = requiredText(expectedDatabase, "expectedDatabase");
+
+  return Object.freeze({
+    async withVerifiedPrimaryRead(work) {
+      if (typeof work !== "function") {
+        throw new TypeError("A trusted primary-read callback is required.");
+      }
+
+      const client = await pool.connect();
+      let transactionOpen = false;
+      let discardError = null;
+      try {
+        await client.query("BEGIN READ ONLY");
+        transactionOpen = true;
+
+        const identity = await client.query(
+          "SELECT pg_is_in_recovery() AS in_recovery, current_database() AS database_name, current_setting('transaction_read_only') AS transaction_read_only"
+        );
+        const row = identity?.rows?.[0];
+        if (!row || row.in_recovery !== false || row.database_name !== database ||
+            row.transaction_read_only !== "on") {
+          throw makeError(
+            "POSTGRES_PRIMARY_NOT_VERIFIED",
+            "The connected PostgreSQL server is not verified as the expected primary database."
+          );
+        }
+
+        // The callback is trusted server-side code. Its SQL executes on the
+        // same connection and transaction as the primary identity check.
+        const result = await work(Object.freeze({
+          async query(sql, parameters = []) {
+            if (typeof sql !== "string" || !sql.trim() || !Array.isArray(parameters)) {
+              throw new TypeError("A SQL statement and parameter array are required.");
+            }
+            return client.query(sql, parameters);
+          }
+        }));
+
+        await client.query("COMMIT");
+        transactionOpen = false;
+        return result;
+      } catch (error) {
+        if (transactionOpen) {
+          try {
+            await client.query("ROLLBACK");
+            transactionOpen = false;
+          } catch (rollbackError) {
+            discardError = rollbackError instanceof Error
+              ? rollbackError
+              : new Error("PostgreSQL primary-read rollback acknowledgement was lost.");
+          }
+        }
+        if (error?.code === "POSTGRES_PRIMARY_NOT_VERIFIED") {
+          discardError = error;
+        }
+        throw error;
+      } finally {
+        if (discardError) client.release(discardError);
+        else client.release();
+      }
+    }
+  });
+}

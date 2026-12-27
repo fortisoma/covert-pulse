@@ -84,7 +84,7 @@ test("conformance harness accepts adapter output matching independently evaluate
   const expected = evaluateSourceSelection({ contract, records: sourceRecords, periodStart, periodEnd });
   const result = validateSourceSelectionConformance({
     contract,
-    fixtures: [{ fixtureId: "golden-december-boundary", sourceRecords, periodStart, periodEnd, adapterResult: {
+    fixtures: [{ fixtureId: "golden-december-boundary", sourceSystem: "crm", sourceRecords, periodStart, periodEnd, adapterResult: {
       includedRecordIds: expected.includedRecordIds, excludedRecords: expected.excludedRecords
     } }]
   });
@@ -95,7 +95,7 @@ test("conformance harness accepts adapter output matching independently evaluate
 test("conformance harness rejects adapter selection drift and omitted records", () => {
   assert.throws(() => validateSourceSelectionConformance({
     contract,
-    fixtures: [{ fixtureId: "wrong-status", sourceRecords, periodStart, periodEnd, adapterResult: {
+    fixtures: [{ fixtureId: "wrong-status", sourceSystem: "crm", sourceRecords, periodStart, periodEnd, adapterResult: {
       includedRecordIds: ["lead-1", "lead-2", "lead-8"],
       excludedRecords: sourceRecords.slice(2, 7).map(item => ({ recordId: item.id, reason: "excluded" }))
     } }]
@@ -105,6 +105,16 @@ test("conformance harness rejects adapter selection drift and omitted records", 
 test("conformance harness requires complete inclusion and exclusion output", () => {
   assert.throws(() => validateSourceSelectionConformance({
     contract,
-    fixtures: [{ sourceRecords, periodStart, periodEnd, adapterResult: { includedRecordIds: ["lead-1"], excludedRecords: [] } }]
+    fixtures: [{ sourceSystem: "crm", sourceRecords, periodStart, periodEnd, adapterResult: { includedRecordIds: ["lead-1"], excludedRecords: [] } }]
   }), { code: "SOURCE_SELECTION_CONFORMANCE_FAILED" });
+});
+
+test("rejects golden fixtures from a different source system", () => {
+  const expected = evaluateSourceSelection({ contract, records: sourceRecords, periodStart, periodEnd });
+  assert.throws(() => validateSourceSelectionConformance({
+    contract,
+    fixtures: [{ sourceSystem: "telephony", sourceRecords, periodStart, periodEnd, adapterResult: {
+      includedRecordIds: expected.includedRecordIds, excludedRecords: expected.excludedRecords
+    } }]
+  }), { code: "SOURCE_SELECTION_CONFORMANCE_SCOPE_MISMATCH" });
 });

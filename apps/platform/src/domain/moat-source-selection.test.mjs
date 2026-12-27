@@ -1,0 +1,109 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  calculateSourceSelectionContractDigest,
+  evaluateSourceSelection,
+  validateSourceSelectionConformance
+} from "./moat-source-selection.mjs";
+
+const contract = {
+  contractId: "crm-lead-response-population",
+  version: "1.0.0",
+  sourceSystem: "crm",
+  timezone: "Europe/London",
+  fields: {
+    recordId: "id", timestamp: "createdAt", status: "status",
+    deletedAt: "deletedAt", mergedInto: "mergedInto"
+  },
+  intervalBoundary: "[start,end)",
+  deletedRecordPolicy: "exclude",
+  mergedRecordPolicy: "exclude",
+  duplicateRecordPolicy: "reject",
+  includedStatuses: ["new", "qualified"],
+  excludedStatuses: ["test", "spam"]
+};
+const periodStart = "2026-12-01T00:00:00Z";
+const periodEnd = "2026-12-02T00:00:00Z";
+const sourceRecords = [
+  { id: "lead-1", createdAt: "2026-12-01T00:00:00Z", status: "new", deletedAt: null, mergedInto: null },
+  { id: "lead-2", createdAt: "2026-12-01T12:00:00+00:00", status: "qualified", deletedAt: null, mergedInto: null },
+  { id: "lead-3", createdAt: "2026-12-01T12:00:00Z", status: "spam", deletedAt: null, mergedInto: null },
+  { id: "lead-4", createdAt: "2026-12-01T12:00:00Z", status: "new", deletedAt: "2026-12-01T13:00:00Z", mergedInto: null },
+  { id: "lead-5", createdAt: "2026-12-01T12:00:00Z", status: "new", deletedAt: null, mergedInto: "lead-1" },
+  { id: "lead-6", createdAt: "2026-12-02T00:00:00Z", status: "new", deletedAt: null, mergedInto: null },
+  { id: "lead-7", createdAt: "2026-11-30T23:59:59Z", status: "new", deletedAt: null, mergedInto: null },
+  { id: "lead-8", createdAt: "2026-12-01T12:00:00Z", status: "archived", deletedAt: null, mergedInto: null }
+];
+
+test("evaluates explicit status, deletion, merge and half-open period rules", () => {
+  const result = evaluateSourceSelection({ contract, records: sourceRecords, periodStart, periodEnd });
+  assert.deepEqual(result.includedRecordIds, ["lead-1", "lead-2"]);
+  assert.deepEqual(result.excludedRecords, [
+    { recordId: "lead-3", reason: "status_excluded" },
+    { recordId: "lead-4", reason: "deleted" },
+    { recordId: "lead-5", reason: "merged" },
+    { recordId: "lead-6", reason: "outside_period" },
+    { recordId: "lead-7", reason: "outside_period" },
+    { recordId: "lead-8", reason: "status_not_included" }
+  ]);
+  assert.equal(result.sourceRecordCount, 8);
+  assert.match(result.contractDigest, /^[a-f0-9]{64}$/);
+  assert.ok(Object.isFrozen(result));
+});
+
+test("contract digest is deterministic and changes when selection semantics change", () => {
+  assert.equal(calculateSourceSelectionContractDigest(contract), calculateSourceSelectionContractDigest({ ...contract, includedStatuses: ["qualified", "new"] }));
+  assert.notEqual(calculateSourceSelectionContractDigest(contract), calculateSourceSelectionContractDigest({ ...contract, includedStatuses: ["new"] }));
+});
+
+test("rejects ambiguous periods, duplicate IDs and unknown statuses only by explicit exclusion", () => {
+  assert.throws(() => evaluateSourceSelection({ contract, records: sourceRecords, periodStart: "2026-12-01T00:00:00", periodEnd }), { code: "SOURCE_SELECTION_INPUT_INVALID" });
+  assert.throws(() => evaluateSourceSelection({ contract, records: [sourceRecords[0], sourceRecords[0]], periodStart, periodEnd }), { code: "SOURCE_SELECTION_DUPLICATE_RECORD" });
+  const result = evaluateSourceSelection({ contract, records: [sourceRecords[7]], periodStart, periodEnd });
+  assert.deepEqual(result.excludedRecords, [{ recordId: "lead-8", reason: "status_not_included" }]);
+});
+
+test("rejects unsupported deletion, merge, duplicate and interval policies", () => {
+  for (const changed of [
+    { deletedRecordPolicy: "include" },
+    { mergedRecordPolicy: "include" },
+    { duplicateRecordPolicy: "first_wins" },
+    { intervalBoundary: "inclusive" }
+  ]) {
+    assert.throws(() => calculateSourceSelectionContractDigest({ ...contract, ...changed }), { code: "SOURCE_SELECTION_CONTRACT_UNSUPPORTED" });
+  }
+});
+
+test("rejects overlapping or duplicate status sets and invalid timezone", () => {
+  assert.throws(() => calculateSourceSelectionContractDigest({ ...contract, excludedStatuses: ["new"] }), { code: "SOURCE_SELECTION_CONTRACT_INVALID" });
+  assert.throws(() => calculateSourceSelectionContractDigest({ ...contract, timezone: "Mars/Olympus" }), { code: "SOURCE_SELECTION_CONTRACT_INVALID" });
+});
+
+test("conformance harness accepts adapter output matching independently evaluated fixtures", () => {
+  const expected = evaluateSourceSelection({ contract, records: sourceRecords, periodStart, periodEnd });
+  const result = validateSourceSelectionConformance({
+    contract,
+    fixtures: [{ fixtureId: "golden-december-boundary", sourceRecords, periodStart, periodEnd, adapterResult: {
+      includedRecordIds: expected.includedRecordIds, excludedRecords: expected.excludedRecords
+    } }]
+  });
+  assert.equal(result.fixtureCount, 1);
+  assert.equal(result.fixtures[0].includedRecordCount, 2);
+});
+
+test("conformance harness rejects adapter selection drift and omitted records", () => {
+  assert.throws(() => validateSourceSelectionConformance({
+    contract,
+    fixtures: [{ fixtureId: "wrong-status", sourceRecords, periodStart, periodEnd, adapterResult: {
+      includedRecordIds: ["lead-1", "lead-2", "lead-8"],
+      excludedRecords: sourceRecords.slice(2, 7).map(item => ({ recordId: item.id, reason: "excluded" }))
+    } }]
+  }), { code: "SOURCE_SELECTION_CONFORMANCE_FAILED" });
+});
+
+test("conformance harness requires complete inclusion and exclusion output", () => {
+  assert.throws(() => validateSourceSelectionConformance({
+    contract,
+    fixtures: [{ sourceRecords, periodStart, periodEnd, adapterResult: { includedRecordIds: ["lead-1"], excludedRecords: [] } }]
+  }), { code: "SOURCE_SELECTION_CONFORMANCE_FAILED" });
+});

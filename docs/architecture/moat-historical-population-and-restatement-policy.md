@@ -83,6 +83,8 @@ A pure-domain evaluator now consumes a normalised snapshot descriptor and record
 
 Deletion or merge changes that are both effective and known by the cutoff are **unresolved**, not automatically excluded. The evaluator emits a blocking issue until the metric-specific deletion rule or merge unit-of-analysis rule is governed. Future-effective changes known at cutoff are recorded without changing the frozen population.
 
+A zero-record snapshot is permitted: an empty population can be a valid measurement result when the source snapshot's completeness and query execution have been independently established. The evaluator itself cannot establish that precondition; an empty array must not be treated as proof that the source returned a complete empty population.
+
 This remains a deterministic domain contract only. It does not authenticate timestamps, prove source snapshot completeness, establish provider change-feed semantics, resolve metric-specific lifecycle policy, execute durable restatements, enforce privacy erasure or persist immutable runs. Existing golden-fixture provenance fields do not authenticate source-side query semantics or population completeness. No vendor-specific source contract, production connector or source-native historical fixture has been approved.
 
 **Acceptance consequence:** Until a vendor-specific contract, metric-specific lifecycle rules and source-native fixtures demonstrate these semantics, historical population coverage and restatement correctness remain open M1 acceptance blockers. Do not describe current source-selection logic as historically complete.

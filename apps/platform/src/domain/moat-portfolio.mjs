@@ -89,9 +89,9 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
     return value.toISOString();
   }
 
-  async function appendEvent(tx, principal, assessmentId, eventType, occurredAt, metadata) {
+  async function appendEvent(tx, principal, assessmentId, eventType, occurredAt, metadata, eventId = idFactory()) {
     const event = validateMoatEvent({
-      id: idFactory(),
+      id: eventId,
       tenantId: principal.tenantId,
       assessmentId,
       actorUserId: principal.userId,
@@ -242,15 +242,13 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
       });
     },
 
-    async reviewMaturityProposal(principal, { proposalId, decision, rationale, evidence = [] }) {
+    async reviewMaturityProposal(principal, { proposalId, decisionId, decision, rationale, evidence = [] }) {
       requirePrincipal(principal, REVIEW_ROLES);
       const id = requiredText(proposalId, "proposalId", 128);
+      const stableDecisionId = requiredText(decisionId, "decisionId", 128);
       return transaction(principal, async tx => {
         const pending = await tx.getMaturityProposal(id);
         if (!pending) throw new DomainError("NOT_FOUND", "Maturity proposal not found.", 404);
-        if (pending.status !== "pending_review") {
-          throw new DomainError("REVIEW_ALREADY_DECIDED", "This maturity proposal is no longer pending review.", 409);
-        }
         const now = timestamp();
         const reviewed = validateIndependentReviewDecision({
           subjectType: "maturity",
@@ -260,8 +258,19 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           reviewerUserId: principal.userId,
           rationale,
           evidence,
-          decidedAt: now
+          decidedAt: pending.reviewedAt ?? now
         });
+        if (pending.status !== "pending_review") {
+          const sameDecision = pending.reviewDecisionId === stableDecisionId &&
+            pending.reviewedBy === principal.userId &&
+            pending.reviewDecision === reviewed.decision &&
+            pending.reviewRationale === reviewed.rationale &&
+            JSON.stringify(pending.reviewEvidence ?? []) === JSON.stringify(reviewed.evidence);
+          if (!sameDecision) throw new DomainError("IDEMPOTENCY_KEY_REUSE", "The decision identifier was already used for a different or completed decision.", 409);
+          const existingAssessment = await tx.getMoatAssessment(pending.assessmentId);
+          if (!existingAssessment) throw new DomainError("NOT_FOUND", "Moat assessment not found.", 404);
+          return snapshot({ proposal: pending, assessment: existingAssessment });
+        }
         const assessment = await tx.getMoatAssessment(pending.assessmentId);
         if (!assessment) throw new DomainError("NOT_FOUND", "Moat assessment not found.", 404);
         if (reviewed.decision === "approve" &&
@@ -283,6 +292,8 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           status: reviewed.decision === "approve" ? "approved" : "rejected",
           reviewedBy: principal.userId,
           reviewedAt: now,
+          reviewDecisionId: stableDecisionId,
+          reviewDecision: reviewed.decision,
           reviewRationale: reviewed.rationale,
           reviewEvidence: reviewed.evidence
         });
@@ -295,21 +306,19 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           reviewerUserId: principal.userId,
           rationale: reviewed.rationale,
           evidence: reviewed.evidence
-        });
+        }, stableDecisionId);
         return snapshot({ proposal: resolved, assessment: updatedAssessment });
       });
     },
 
-    async reviewNoMoatRationale(principal, { decisionId, decision, rationale, evidence = [] }) {
+    async reviewNoMoatRationale(principal, { decisionId, reviewDecisionId, decision, rationale, evidence = [] }) {
       requirePrincipal(principal, REVIEW_ROLES);
       const id = requiredText(decisionId, "decisionId", 128);
+      const stableDecisionId = requiredText(reviewDecisionId, "reviewDecisionId", 128);
       return transaction(principal, async tx => {
         const record = await tx.getMoatAssessment(id);
         if (!record || record.disposition !== "no_credible_moat_opportunity") {
           throw new DomainError("NOT_FOUND", "No-opportunity rationale not found.", 404);
-        }
-        if (record.status !== "pending_review") {
-          throw new DomainError("REVIEW_ALREADY_DECIDED", "This no-opportunity rationale is no longer pending review.", 409);
         }
         const now = timestamp();
         const reviewed = validateIndependentReviewDecision({
@@ -320,13 +329,24 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           reviewerUserId: principal.userId,
           rationale,
           evidence,
-          decidedAt: now
+          decidedAt: record.reviewedAt ?? now
         });
+        if (record.status !== "pending_review") {
+          const sameDecision = record.reviewDecisionId === stableDecisionId &&
+            record.reviewedBy === principal.userId &&
+            record.reviewDecision === reviewed.decision &&
+            record.reviewRationale === reviewed.rationale &&
+            JSON.stringify(record.reviewEvidence ?? []) === JSON.stringify(reviewed.evidence);
+          if (!sameDecision) throw new DomainError("IDEMPOTENCY_KEY_REUSE", "The decision identifier was already used for a different or completed decision.", 409);
+          return snapshot(record);
+        }
         const updated = await tx.updateMoatAssessment(id, record.version, {
           ...record,
           status: reviewed.decision === "approve" ? "approved" : "rejected",
           reviewedBy: principal.userId,
           reviewedAt: now,
+          reviewDecisionId: stableDecisionId,
+          reviewDecision: reviewed.decision,
           reviewRationale: reviewed.rationale,
           reviewEvidence: reviewed.evidence,
           version: record.version + 1,
@@ -341,7 +361,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           reviewerUserId: principal.userId,
           rationale: reviewed.rationale,
           evidence: reviewed.evidence
-        });
+        }, stableDecisionId);
         return snapshot(updated);
       });
     },

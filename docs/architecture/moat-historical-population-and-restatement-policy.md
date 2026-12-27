@@ -81,7 +81,7 @@ Each fixture needs authenticated or independently controlled provenance. A query
 
 A pure-domain evaluator now consumes a normalised snapshot descriptor and records with event time, first-observed time, deletion effective/observed time and reason, and merge effective/observed time. It applies a half-open reporting interval and a separate snapshot knowledge-time cutoff; excludes late arrivals; preserves original identities for changes first observed after the cutoff; and checks reporting-boundary offsets against the declared IANA timezone.
 
-Deletion or merge changes that are both effective and known by the cutoff are **unresolved**, not automatically excluded. The evaluator emits a blocking issue until the metric-specific deletion rule or merge unit-of-analysis rule is governed. Future-effective changes known at cutoff are recorded without changing the frozen population.
+Deletion or merge changes that are both effective and known by the cutoff are **unresolved**, not automatically excluded. The evaluator emits a blocking issue until the metric-specific deletion rule or merge unit-of-analysis rule is governed. It also detects cycles in effective, known merge lineage and blocks those populations. Future-effective changes known at cutoff are recorded without changing the frozen population. Ledger arrays are canonically ordered so the population digest is invariant to source-record input order.
 
 A zero-record snapshot is permitted: an empty population can be a valid measurement result when the source snapshot's completeness and query execution have been independently established. The evaluator itself cannot establish that precondition; an empty array must not be treated as proof that the source returned a complete empty population.
 

@@ -24,6 +24,7 @@ const pools = appNames.map(application_name => new Pool({
 const checkedOut = [];
 const activeQueries = [];
 const poolErrors = pools.map(() => []);
+const clientErrors = [];
 pools.forEach((pool, index) => pool.on("error", error => poolErrors[index].push(error)));
 let roleCreated = false;
 let schemaCreated = false;
@@ -73,6 +74,10 @@ try {
   for (let index = 0; index < pools.length; index += 1) {
     const pool = pools[index];
     const active = await pool.connect();
+    // node-postgres emits a Client-level error for an unexpectedly terminated
+    // checked-out socket in addition to rejecting the in-flight query promise.
+    // Attach a listener before the administrator can terminate that backend.
+    active.on("error", error => clientErrors.push(error));
     checkedOut.push(active);
     await active.query("BEGIN");
     await active.query(
@@ -124,6 +129,7 @@ try {
 
   const activeResults = await Promise.all(activeQueries);
   assert.ok(activeResults.every(result => result.status === "rejected"), "both active pool queries must fail");
+  assert.ok(clientErrors.length >= 1, "terminated checked-out clients must surface their Client-level socket errors");
   for (const client of checkedOut) client.release(true);
   checkedOut.length = 0;
 

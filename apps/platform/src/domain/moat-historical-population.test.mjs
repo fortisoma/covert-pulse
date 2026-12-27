@@ -32,6 +32,16 @@ test("population digest is invariant to source record ordering", () => {
   assert.equal(forward.populationDigest, reverse.populationDigest);
 });
 
+test("population digest binds event and first-observed timestamps", () => {
+  const record = { recordId: "stable-id", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" };
+  const baseline = evaluateHistoricalPopulation({ snapshot, records: [record] });
+  const changedEvent = evaluateHistoricalPopulation({ snapshot, records: [{ ...record, eventAt: "2026-12-01T13:00:00Z" }] });
+  const changedKnowledge = evaluateHistoricalPopulation({ snapshot, records: [{ ...record, firstObservedAt: "2026-12-01T13:01:00Z" }] });
+  assert.notEqual(baseline.populationDigest, changedEvent.populationDigest);
+  assert.notEqual(baseline.populationDigest, changedKnowledge.populationDigest);
+  assert.equal(baseline.recordLedger[0].disposition, "included");
+});
+
 test("late arrivals are excluded from the frozen population and identified", () => {
   const result = evaluateHistoricalPopulation({ snapshot, records: [
     { recordId: "on-time", eventAt: "2026-12-01T12:00:00Z", firstObservedAt: "2026-12-01T12:01:00Z" },

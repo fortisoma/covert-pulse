@@ -284,6 +284,38 @@ test("stale maturity proposals cannot promote a changed assessment", async () =>
   }), { code: "MATURITY_PROPOSAL_STALE" });
 });
 
+test("independent reviewer can reject a maturity proposal without changing maturity", async () => {
+  const { service, records } = fixture();
+  const created = await service.create(ownerA, draft());
+  const pending = await service.proposeMaturity(ownerA, {
+    assessmentId: created.id, expectedVersion: 1,
+    proposal: { proposedLevel: 1, evidence: [], rationale: "Discovery evidence." }
+  });
+  const result = await service.reviewMaturityProposal(reviewerA, {
+    proposalId: pending.id, decision: "reject",
+    rationale: "The evidence does not yet support the proposed level."
+  });
+  assert.equal(result.proposal.status, "rejected");
+  assert.equal(result.assessment.maturityLevel, 0);
+  assert.equal(records.get(created.id).version, 1);
+});
+
+test("a maturity proposal can be reviewed only once", async () => {
+  const { service } = fixture();
+  const created = await service.create(ownerA, draft());
+  const pending = await service.proposeMaturity(ownerA, {
+    assessmentId: created.id, expectedVersion: 1,
+    proposal: { proposedLevel: 1, evidence: [], rationale: "Discovery evidence." }
+  });
+  await service.reviewMaturityProposal(reviewerA, {
+    proposalId: pending.id, decision: "reject", rationale: "Not yet demonstrated."
+  });
+  await assert.rejects(service.reviewMaturityProposal(reviewerA, {
+    proposalId: pending.id, decision: "approve",
+    rationale: "Try to change the outcome.", evidence: reviewEvidence()
+  }), { code: "REVIEW_ALREADY_DECIDED" });
+});
+
 test("no-opportunity rationale requires an independent reviewer", async () => {
   const { service, events } = fixture();
   const record = await service.createNoMoatRationale(ownerA, {

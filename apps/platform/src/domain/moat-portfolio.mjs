@@ -16,6 +16,7 @@ import {
   validateMaturityPromotion
 } from "./moat-assessments.mjs";
 import { validateGovernedEvidenceReferences } from "./moat-measurements.mjs";
+import { validateMoatEvent } from "./moat-governance.mjs";
 
 const READ_ROLES = new Set(["tenant_owner", "administrator", "manager", "team_member", "read_only"]);
 const WRITE_ROLES = new Set(["tenant_owner", "administrator", "manager"]);
@@ -87,7 +88,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
   }
 
   async function appendEvent(tx, principal, assessmentId, eventType, occurredAt, metadata) {
-    await tx.appendMoatEvent({
+    const event = validateMoatEvent({
       id: idFactory(),
       tenantId: principal.tenantId,
       assessmentId,
@@ -96,6 +97,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
       occurredAt,
       metadata: structuredClone(metadata)
     });
+    await tx.appendMoatEvent(event);
   }
 
   return Object.freeze({

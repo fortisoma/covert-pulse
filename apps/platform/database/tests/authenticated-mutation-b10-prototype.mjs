@@ -30,6 +30,8 @@ async function pid(c) { return (await c.query("SELECT pg_backend_pid() pid")).ro
 async function client(pool) { const c = await pool.connect(); clients.push(c); return c; }
 async function reset() {
   await admin.query("UPDATE b9.tenant_identity SET membership_active=true, tenant_active=true");
+  const authority = await admin.query("SELECT bool_and(membership_active) membership_active, bool_and(tenant_active) tenant_active FROM b9.tenant_identity");
+  assert.deepEqual(authority.rows[0], { membership_active: true, tenant_active: true }, "fixture reset must restore every synthetic tenant authority row");
   await admin.query("UPDATE b9.enquiries SET payload=CASE WHEN tenant_id=$1 THEN 'tenant-a-record' ELSE 'tenant-b-record' END", [tenantA]);
 }
 async function authority(c, column) {

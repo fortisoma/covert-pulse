@@ -17,6 +17,9 @@ That transaction check must also be concurrency-safe against membership revocati
 
 The request-boundary resolver must also re-check the verifier-returned effective expiry after the membership lookup and immediately before returning a trusted principal. This prevents a slow membership query from carrying a session past its expiry into the protected route. The expiry boundary is exclusive: `expiresAt <= trustedNow` is expired. A clock failure or invalid clock reading at either check fails closed as an authentication-service availability error. The second trusted-time reading must not be earlier than the first; a backwards clock movement during principal resolution is treated as unavailable rather than allowing time validity to be extended.
 
+**Authoritative membership-read consistency:** The active-membership lookup is an authorization decision, not an eventually consistent convenience read. It must observe committed membership removals and role changes before returning a trusted principal. The production adapter must use a proven authoritative read path with the required read-after-write/linearizable semantics; it must not use an asynchronously replicated read replica, stale cache or fallback snapshot unless an independently reviewed protocol proves the same revocation guarantee. If the authoritative read path cannot be established, authentication fails closed as unavailable. The current direct `pool.query` membership adapter is a composition seam and does not, by itself, prove primary identity, unique-writer fencing or linearizable failover behaviour.
+
+
 ## 2. Security invariants
 
 1. **Opaque bearer credential:** Use a cryptographically random opaque token with at least 256 bits of entropy. Do not put user IDs, tenant IDs, roles, permissions or provider claims in it.

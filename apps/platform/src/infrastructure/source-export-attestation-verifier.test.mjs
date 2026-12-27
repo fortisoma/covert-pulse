@@ -104,6 +104,7 @@ test("verifies a source-native Ed25519 signature bound to tenant, metric, snapsh
   assert.equal(result.includedRecordCount, 1);
   assert.equal(result.excludedRecordCount, 1);
   assert.equal(result.paginationComplete, true);
+  assert.equal(result.pageChainDigest, manifestBase.pagination.pageChainDigest);
   assert.equal(result.selectionContractDigest, manifestBase.selectionContractDigest);
   assert.equal(claim.snapshotId, manifestBase.snapshotId);
   assert.equal(claim.tenantId, tenantId);

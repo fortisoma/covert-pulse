@@ -23,12 +23,12 @@
 | Ten replication tests | Each test requires explicit known/unknown/not-applicable status, research question, subject, assessment, uncertainty, evidence, next action and optional reviewer | Implemented as a domain contract; reviewer authority and evidence verification remain external |
 | Evidence provenance | Source, owner, capture time, declared rights basis, purpose, retention class/deadline and digest format | Metadata contract implemented; source existence, byte digest, legal basis and retention are not verified/enforced |
 | Metric definitions | Numerator, denominator where relevant, population, window, exclusions, source, calculation version, unit, direction and limitations | Definition contract implemented; calculation and reconciliation are not implemented |
-| Maturity gates | Nine levels, one-level proposals, evidence gates and independent review operations | Domain/service logic implemented; persistence and external reviewer authority are not implemented |
-| No-opportunity review | Pending rationale and independent approve/reject service operations | Domain/service logic implemented; persistent decision history is absent |
+| Maturity gates | Nine levels, one-level proposals, evidence gates, independent review, stable decision IDs and same-request retry handling | Domain/service logic implemented; durable idempotency, persistence and external reviewer authority are not implemented |
+| No-opportunity review | Pending rationale, independent approve/reject operations and stable decision IDs with same-request retry handling | Domain/service logic implemented; persistent decision history is absent |
 | Governed events | Finite event vocabulary and event payload validation before repository append | Schema validation implemented; append-only durability and tamper resistance are absent |
 | Tenant boundaries | Tenant and actor are supplied by server principal; repository transaction receives tenant context | Service contract implemented; no production moat adapter or moat-table RLS exists |
 | AI approval restrictions | No AI approval pathway is implemented | No automated approval pathway exists; future AI/agent callers still require an explicit authority boundary |
-| Failure and stale-state handling | Domain errors for stale versions, resolved proposals and invalid transitions | Partially implemented; durable idempotency, retry/uncertain-commit and source-outage behaviour are not implemented |
+| Failure and stale-state handling | Domain errors for stale versions, resolved proposals and invalid transitions; stable decision IDs and exact-request replay handling | Partially implemented; replay handling is an in-process repository contract only. Durable idempotency, cross-instance uncertain-commit recovery and source-outage behaviour are not implemented |
 
 ## 3. Architecture acceptance criteria review
 
@@ -57,7 +57,7 @@ M1 must remain **partially implemented** until the following domain-level work i
 1. Add metric calculation and reconciliation contracts: input observations, source identity/version, period, units, missingness, duplicate handling, conflicting values, calculation version, output and limitations. Do not claim causal attribution without a declared method.
 2. Define trusted evidence-source verification boundary: source retrieval permission, purpose check, byte-level digest verification, source version, retention/deletion and failure semantics. Do not implement external retrieval until authority and privacy review.
 3. Define machine/agent actor constraints and ensure no generated output can be treated as verified evidence or approval without an independently authorised human decision.
-4. Strengthen review decision identity and concurrency contracts with immutable decision IDs, proposal version, assessment version, actor authority provenance and idempotency semantics. Durable atomicity belongs to M2 after its gates.
+4. Extend review decision identity and concurrency contracts with immutable decision IDs, proposal version, assessment version and actor authority provenance. Stable decision IDs and exact-request retry handling now exist in the domain service; durable uniqueness, cross-instance idempotency and uncertain-commit recovery remain M2 persistence requirements.
 5. Add tests for all acceptance boundaries, including tenant-scope propagation, unknown replication states, duplicate/conflicting metric observations, stale evidence, machine actor restrictions and reviewer authority failure.
 
 ## 5. Explicitly deferred to M2 or later

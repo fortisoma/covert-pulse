@@ -117,6 +117,7 @@ fi
 
 "${admin_psql[@]}" -c "ALTER ROLE cp_login_tenant_a NOLOGIN;"
 wait "$active_session_pid"
+active_session_pid=""
 if ! grep -qx '1' "$active_session_output"; then
   cat "$active_session_output"
   echo "Existing Tenant A session did not complete its post-NOLOGIN read." >&2
@@ -130,6 +131,7 @@ if PGPASSWORD="$tenant_a_password" psql -X -v ON_ERROR_STOP=1 \
   exit 1
 fi
 rm -f "$active_session_output"
+active_session_output=""
 echo "EXPECTED REVOCATION LIMITATION CONFIRMED: NOLOGIN blocked new sessions but did not terminate the already-authenticated session."
 
 # Verify both own-tenant writes persisted and no cross-tenant update occurred.
@@ -147,4 +149,4 @@ $final_check$;
 SQL
 
 echo "ISOLATED LOGIN PROTOTYPE PASSED: independent TCP logins, GUC substitution resistance, denied role assumption and cross-tenant access."
-echo "LIMITATION: this disposable test does not establish production credential lifecycle, tenant-to-connection routing, pool isolation or revocation propagation."
+echo "LIMITATION: NOLOGIN does not terminate existing sessions; this disposable test does not establish production credential lifecycle, tenant-to-connection routing, pool isolation or a complete revocation protocol."

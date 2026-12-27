@@ -23,6 +23,7 @@ function fakePool({ failOn, membershipRole = 'tenant_owner', tenantStatus = 'act
       if (sql.startsWith("SELECT status FROM tenants")) {
         return { rows: tenantStatus === "active" ? [{ status: "active" }] : [] };
       }
+      if (sql.includes("AS enquiry_count") && commercialSummary) return { rows: [commercialSummary], rowCount: 1 };
       return { rows: [], rowCount: 0 };
     },
     release(error) { released = true; releaseError = error ?? null; }

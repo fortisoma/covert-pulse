@@ -187,6 +187,14 @@ jobs:
           PGDATABASE: covert_pulse_test
         run: |
           bash apps/platform/database/tests/authenticated-login-api-b9-prototype.sh
+      - name: Prototype authenticated mutation and authority ordering (B10; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/authenticated-mutation-b10-prototype.mjs
       - name: Prototype RLS-enforced authority fence (disposable roles; not a production design)
         env:
           PGPASSWORD: postgres

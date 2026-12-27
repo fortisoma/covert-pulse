@@ -26,8 +26,8 @@
 | Maturity gates | Nine levels, one-level proposals, evidence gates, independent review, stable decision IDs and same-request retry handling | Domain/service logic implemented; durable idempotency, persistence and external reviewer authority are not implemented |
 | No-opportunity review | Pending rationale, independent approve/reject operations and stable decision IDs with same-request retry handling | Domain/service logic implemented; persistent decision history is absent |
 | Governed events | Finite event vocabulary and event payload validation before repository append | Schema validation implemented; append-only durability and tamper resistance are absent |
-| Tenant boundaries | Tenant and actor are supplied by server principal; repository transaction receives tenant context | Service contract implemented; no production moat adapter or moat-table RLS exists |
-| AI approval restrictions | No AI approval pathway is implemented | No automated approval pathway exists; future AI/agent callers still require an explicit authority boundary |
+| Tenant boundaries | Tenant, actor identity and explicit actor type are supplied by server principal; repository transaction receives tenant context | Service contract requires `actorType: "human"` and rejects missing/agent/service actor types; no production moat adapter or moat-table RLS exists |
+| AI approval restrictions | No AI approval pathway is implemented; all current portfolio actions require explicit human actor type | Domain service fails closed for missing actor type and rejects `agent`/`service`; trusted authentication adapter must supply actor type and must not accept browser assertions |
 | Failure and stale-state handling | Domain errors for stale versions, resolved proposals and invalid transitions; stable decision IDs and exact-request replay handling | Partially implemented; replay handling is an in-process repository contract only. Durable idempotency, cross-instance uncertain-commit recovery and source-outage behaviour are not implemented |
 
 ## 3. Architecture acceptance criteria review
@@ -41,7 +41,7 @@
 | 5 | Maturity advances only with required evidence and reviewer authority | **Partially met** | One-level proposals, evidence thresholds, self-review rejection and reviewer operations exist; reviewer authority is currently an in-process role claim and not an authenticated, persistent approval record. |
 | 6 | Ten replication tests record evidence, uncertainty and unknowns explicitly | **Partially met** | All ten require explicit status, research question, subject, assessment, uncertainty, evidence and next action. Unknown/not-applicable states require an explanation. Competitor/substitute research quality and reviewer authority are not independently verified. |
 | 7 | Economic metrics have versioned definitions and traceable sources | **Partially met** | Versioned metric definitions and source labels exist; metric execution, source binding, reconciliation and attribution review do not. |
-| 8 | Generated content cannot self-approve, create evidence or raise maturity | **Partially met** | No AI approval implementation exists; there is not yet an explicit machine-actor policy or trusted evidence-ingestion boundary. |
+| 8 | Generated content cannot self-approve, create evidence or raise maturity | **Partially met** | No AI approval implementation exists; the explicit human-only actor policy is now enforced by the domain service; trusted evidence-ingestion and external reviewer-authority boundaries remain unimplemented. |
 | 9 | Tenant A cannot read, infer, mutate or export Tenant B's assessment/evidence | **Not verified for moat data** | Service scopes repository transactions by principal tenant; no production moat schema, adapter, forced RLS or moat-specific cross-tenant tests exist. |
 | 10 | Group views use separate authority and approved aggregates | **Not implemented** | No group-level moat view or aggregate pipeline exists. |
 | 11 | Evidence access respects permissions, purpose, retention and deletion | **Not implemented** | Metadata is validated only; no evidence resolver, policy enforcement, retention/deletion worker or legal-hold control exists. |
@@ -56,9 +56,9 @@ M1 must remain **partially implemented** until the following domain-level work i
 
 1. Add metric calculation and reconciliation contracts: input observations, source identity/version, period, units, missingness, duplicate handling, conflicting values, calculation version, output and limitations. Do not claim causal attribution without a declared method.
 2. Define trusted evidence-source verification boundary: source retrieval permission, purpose check, byte-level digest verification, source version, retention/deletion and failure semantics. Do not implement external retrieval until authority and privacy review.
-3. Define machine/agent actor constraints and ensure no generated output can be treated as verified evidence or approval without an independently authorised human decision.
+3. Machine/agent actor restriction now exists in the domain service: all current portfolio operations require `actorType: "human"`, and missing, `agent` or `service` actor types fail closed. Remaining work is to bind actor type to trusted server-side identity/session context and ensure generated output cannot be treated as verified evidence or approval.
 4. Extend review decision identity and concurrency contracts with immutable decision IDs, proposal version, assessment version and actor authority provenance. Stable decision IDs and exact-request retry handling now exist in the domain service; durable uniqueness, cross-instance idempotency and uncertain-commit recovery remain M2 persistence requirements.
-5. Add tests for all acceptance boundaries, including tenant-scope propagation, unknown replication states, duplicate/conflicting metric observations, stale evidence, machine actor restrictions and reviewer authority failure.
+5. Continue acceptance tests for tenant-scope propagation, unknown replication states, duplicate/conflicting metric observations, stale evidence, trusted actor-type propagation and reviewer-authority failure. A focused regression test now covers missing actor type and agent/service rejection.
 
 ## 5. Explicitly deferred to M2 or later
 

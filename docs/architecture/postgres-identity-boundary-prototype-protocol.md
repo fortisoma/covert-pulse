@@ -1,0 +1,185 @@
+# PostgreSQL Identity Boundary Prototype Protocol
+
+**Status:** Proposed engineering experiment. Not an architecture decision, implementation approval, migration plan, or production control.
+**Scope:** Disposable PostgreSQL 16 only. No customer data, production credentials, provider selection, cryptographic library selection, or production configuration.
+**Parent evaluation:** [Tenant Identity Provenance Architecture Evaluation](./tenant-identity-provenance-architecture-evaluation.md).
+
+## 1. Purpose
+
+Compare three candidate patterns against the same attacker model and acceptance suite:
+
+1. Server-issued signed tenant-context proof.
+2. Isolated PostgreSQL identities.
+3. Restricted database API.
+
+The experiment must distinguish identity provenance from SQL-surface reduction and from authority freshness. A pattern that solves only one of these is not a complete replacement.
+
+The current caller-settable `app.tenant_id` and `app.user_id` settings remain the negative control. They are not accepted as an identity credential.
+
+## 2. Fixed threat model and test fixtures
+
+Use two tenants (A and B), two users (A1 and B1), one active membership per matching pair, one enquiry and one invoice per tenant, and one suspended-tenant fixture. Use disposable roles and synthetic data only.
+
+Attacker capabilities tested separately:
+
+- **T1 — request tampering:** controls browser/request fields but not server identity.
+- **T2 — SQL injection:** can execute arbitrary SQL using the ordinary application database credential.
+- **T3 — application-process compromise:** can execute as the application process and use credentials available to that process.
+- **T4 — credential compromise:** possesses one prototype's ordinary database credential.
+- **T5 — privileged database operator:** superuser/table-owner capability; document as residual privileged risk, not a claim that tenant controls resist it.
+
+Do not collapse T2, T3 and T4 into one label. Each prototype must state exactly which capabilities it resists and which it does not.
+
+## 3. Common acceptance suite
+
+Run the same logical cases against each prototype. Record the exact SQL, role, transaction isolation level, expected result, observed result, and evidence artifact.
+
+| ID | Exercise | Required secure outcome |
+|---|---|---|
+| P01 | Tenant A identity reads A records | Allow |
+| P02 | Tenant A identity reads or writes B records | Deny |
+| P03 | Caller changes tenant context only | Deny |
+| P04 | Caller changes user context only | Deny |
+| P05 | Caller changes both context values to valid B identity | Deny unless independently authenticated as B |
+| P06 | Missing, malformed, expired or wrong-audience context | Deny |
+| P07 | Altered proof / unknown key (proof pattern) | Deny |
+| P08 | Replayed or concurrently reused proof (proof pattern) | Deny or apply explicitly approved bounded replay semantics |
+| P09 | Membership revoked before protected transaction starts | Deny |
+| P10 | Role downgraded before protected transaction starts | Apply downgraded permissions |
+| P11 | Tenant suspended before protected transaction starts | Deny reads and writes |
+| P12 | Protected transaction races membership revocation | Serializable ordering: either protected transaction completes before revocation commits, or it observes revocation and denies |
+| P13 | Protected transaction races role downgrade | Same ordering guarantee; no stale elevated role after downgrade commits |
+| P14 | Protected transaction races tenant suspension | Same ordering guarantee; no protected work after suspension commits |
+| P15 | Connection returned to pool and reused for another principal | No identity bleed |
+| P16 | Timeout, deadlock, connection loss, uncertain commit | Fail closed; retries are idempotent and cannot revive stale authority |
+| P17 | Runtime credential attempts privilege escalation / direct table access | Deny beyond explicitly approved minimal grants |
+| P18 | Audit attribution | Records authenticated actor/tenant from trusted provenance, not caller-controlled fields |
+
+Positive controls are mandatory. A design that denies every operation does not pass.
+
+For concurrency cases, use two independent PostgreSQL sessions and explicit barriers. Record the serialization point and commit order. Test at least `READ COMMITTED` and the isolation level(s) the eventual application will support. Snapshot conflicts and lock failures must be classified as safe denial, not silently retried with stale authority.
+
+## 4. Prototype A — signed server-issued context proof
+
+### Boundary under test
+
+A separate issuer authenticates the application principal and current membership, then issues a short-lived proof. PostgreSQL verifies the proof before accepting tenant/user authority. The private signing authority must not be available to the ordinary runtime SQL credential.
+
+This prototype must not begin with a production cryptographic choice. First prove the interface and trust separation using a test-only issuer/verifier arrangement; any real cryptographic algorithm, library, key service and operational custody require a separate decision.
+
+### Required proof semantics
+
+The candidate proof contract must bind, at minimum:
+
+- issuer and intended database audience;
+- subject and tenant;
+- authority version or equivalent revocation freshness signal;
+- issue and expiry times;
+- unique transaction/context identifier;
+- key identifier and explicit algorithm policy.
+
+The prototype must explicitly define whether proofs are single-use or transaction-bound, how duplicate requests behave, and how uncertain commits are recovered. A long-lived bearer proof with no current-authority check is not acceptable.
+
+### Experiments
+
+- Prove ordinary SQL role cannot mint, alter, inspect signing material, or invoke issuer-only capabilities.
+- Prove the verifier rejects modified claims, unknown keys, wrong audience, expired proof and cross-principal substitution.
+- Prove a proof cannot be replayed across tenants, users, transactions or pool borrowers.
+- Race proof use against membership revocation, role downgrade and tenant suspension.
+- Test key rotation, emergency key disablement, issuer outage, verifier outage, clock regression and uncertain proof-consumption commit.
+- Inspect verifier owner, grants, `search_path`, `row_security`, function volatility, error disclosure and audit output.
+
+### Failure conditions
+
+Reject this pattern if the signing authority shares the compromise boundary it is meant to defend against, if the database accepts caller-supplied identity before verification, or if revocation freshness/replay cannot be proven without an unbounded stale-authority window.
+
+## 5. Prototype B — isolated PostgreSQL identities
+
+### Boundary under test
+
+PostgreSQL session authentication establishes a distinct identity for the relevant tenant or principal. Application code must not be able to select another identity merely by changing a GUC, issuing `SET ROLE`, or reusing a pooled connection.
+
+### Experiments
+
+- Create disposable identities for A and B, with no inherited or assumable cross-tenant roles.
+- Prove A's credential cannot assume B's identity or read/write B's fixtures.
+- Test whether per-tenant or per-principal identity granularity is required for the chosen threat model.
+- Test pool partitioning, connection reset, transaction pooling compatibility, reconnect, credential rotation, revocation and stale idle connections.
+- Measure role count, connection count, pool fragmentation, credential lifecycle steps and operational failure modes.
+- Race identity/role revocation and tenant suspension against protected transactions.
+- Verify audit attribution derives from authenticated database identity and cannot be rewritten by ordinary SQL.
+
+### Failure conditions
+
+Reject the tested topology if one shared credential can assume arbitrary tenant roles, if pool reuse can leak identity, or if revocation leaves already-authenticated sessions authorised beyond the explicitly accepted bound.
+
+## 6. Prototype C — restricted database API
+
+### Boundary under test
+
+The ordinary runtime role has no direct access to protected business tables beyond explicitly justified reads. It invokes a narrow, enumerated set of database functions for business operations.
+
+This is a surface-reduction prototype, not an identity mechanism. Every API entry point must consume an independently authenticated principal (from Prototype A or B) or it fails the identity requirement.
+
+### Experiments
+
+- Inventory all protected relations and current runtime grants.
+- Revoke direct table access in the disposable prototype and prove the role cannot bypass functions with direct SELECT/INSERT/UPDATE/DELETE.
+- Exercise every exposed function with cross-tenant IDs, altered user IDs, invalid transitions, replayed idempotency keys and malformed context.
+- Inspect every SECURITY DEFINER function: dedicated NOLOGIN owner, minimal object privileges, fixed safe `search_path`, schema-qualified references, no unsafe dynamic SQL, explicit row-security behaviour, PUBLIC EXECUTE revoked, narrow EXECUTE grants.
+- Prove authority check, concurrency serialization, business mutation and audit append occur within the required transaction boundary.
+- Prove functions do not expose signing material or permit callers to mint trusted context.
+- Test function timeout, deadlock, connection loss and uncertain commit.
+
+### Failure conditions
+
+Reject the design if a function trusts raw caller-supplied tenant/user IDs, if any unreviewed direct-table path remains, or if function ownership/grants create a broader privilege-escalation route.
+
+## 7. Authority-concurrency protocol is a separate gate
+
+All three prototypes must use a documented authority ordering rule. A protected transaction, membership revocation/role change and tenant suspension must share a serialization boundary.
+
+Required invariant:
+
+- If a protected transaction obtains authority first, it may finish before the authority mutation commits.
+- If revocation, downgrade or suspension commits first, subsequent protected work must observe the new state and deny or apply the reduced role.
+- Lock acquisition and authoritative state read must be inseparable from the protected operation from the caller's perspective.
+- The authority lock remains held until the protected transaction commits or rolls back.
+- Lock timeout, deadlock, missing context and infrastructure failure fail closed.
+
+Compare advisory locks and narrowly scoped SECURITY DEFINER row-locking only in disposable experiments. Do not grant broad UPDATE privileges to the runtime role to obtain row locks. Validate PostgreSQL's exact column-level privilege requirements, RLS interactions, lock ordering and supported isolation levels.
+
+## 8. Evidence and comparison record
+
+For each pattern, create a result record with:
+
+- exact tested commit and PostgreSQL minor version;
+- disposable schema/role/grant manifest;
+- test source and command;
+- T1–T5 capability matrix;
+- P01–P18 pass/fail/not-applicable with rationale;
+- concurrency timelines and observed commit order;
+- pool/retry/uncertain-commit results;
+- operational complexity measurements;
+- residual risks and unresolved assumptions.
+
+Compare patterns on: identity authenticity, resistance to arbitrary SQL under runtime credential, authority freshness, replay resistance, least privilege, audit provenance, pool compatibility, recovery behaviour, operational burden and implementation complexity.
+
+Do not produce a single weighted score until decision owners approve the relative importance of these dimensions. Report hard-gate failures separately; a high score cannot compensate for a failed security invariant.
+
+## 9. Decision and implementation gates
+
+1. Approve the threat model and attacker capability boundaries.
+2. Approve the experiment fixtures and common acceptance suite.
+3. Run all three prototypes independently in disposable PostgreSQL 16 environments.
+4. Review results, residual risks and operational cost with the designated security/architecture decision owners.
+5. Record a formal architecture decision selecting, combining or rejecting patterns.
+6. Only after explicit approval, prepare a separate implementation plan and migration review.
+
+Until those gates are met, this protocol authorises documentation and disposable experiments only. It does not authorise production cryptography, key custody, provider selection, database role changes, migrations, production deployment or customer-data processing.
+
+## 10. Current baseline
+
+The existing known-boundary diagnostics demonstrate that caller-settable custom GUCs can be replaced by the runtime role and that current RLS policies do not uniformly enforce active tenant status. Separate concurrency diagnostics demonstrate the current suspension race. Those are vulnerability reproductions, not successful security controls.
+
+The current system therefore remains below the acceptance threshold. No candidate pattern is selected by this protocol.

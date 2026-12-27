@@ -45,7 +45,7 @@ function positiveInteger(value, field) {
 
 function isoDateTime(value, field) {
   const match = typeof value === "string"
-    ? value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/)
+    ? value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/)
     : null;
   if (!match) {
     fail("MOAT_LIFECYCLE_POLICY_INPUT_INVALID", field + " must be an ISO 8601 date-time with an explicit timezone.");

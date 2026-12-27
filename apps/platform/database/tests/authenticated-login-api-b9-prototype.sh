@@ -52,6 +52,13 @@ BEGIN
     RAISE NOTICE 'B9 PASS: cross-tenant role assumption denied for %', session_user;
   END;
 
+  BEGIN
+    EXECUTE 'SELECT b9.current_tenant_id()';
+    RAISE EXCEPTION 'B9 failure: internal identity resolver was directly executable for %', session_user;
+  EXCEPTION WHEN insufficient_privilege THEN
+    RAISE NOTICE 'B9 PASS: internal identity resolver is not directly executable for %', session_user;
+  END;
+
   RAISE NOTICE 'B9 PASS: authenticated login % remained bound to tenant % despite forged GUCs', session_user, '$own_tenant';
 END
 \$assertions\$;

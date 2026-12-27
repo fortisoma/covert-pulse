@@ -83,6 +83,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
   const includedRecordIds = [];
   const excludedRecords = [];
   const postSnapshotChanges = [];
+  const unresolvedRecords = [];
   const blockingIssues = [];
   for (const [index, record] of records.entries()) {
     if (!record || typeof record !== "object" || Array.isArray(record)) {
@@ -155,7 +156,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
     snapshotAsOf: new Date(asOf).toISOString(),
     periodStart: new Date(start).toISOString(), periodEnd: new Date(end).toISOString(),
     sourceRecordCount: records.length,
-    includedRecordIds, excludedRecords, postSnapshotChanges,
+    includedRecordIds, excludedRecords, unresolvedRecords, postSnapshotChanges,
     blockingIssues, hasBlockingIssues: blockingIssues.length > 0
   };
   result.populationDigest = createHash("sha256").update(JSON.stringify(result), "utf8").digest("hex");
@@ -163,6 +164,7 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
     ...result,
     includedRecordIds: Object.freeze(includedRecordIds),
     excludedRecords: Object.freeze(excludedRecords.map(item => Object.freeze(item))),
+    unresolvedRecords: Object.freeze(unresolvedRecords.map(item => Object.freeze(item))),
     postSnapshotChanges: Object.freeze(postSnapshotChanges.map(item => Object.freeze(item))),
     blockingIssues: Object.freeze(blockingIssues.map(item => Object.freeze(item)))
   });

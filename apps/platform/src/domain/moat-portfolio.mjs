@@ -6,8 +6,10 @@
  * atomically. It is not an authentication boundary: callers must supply a
  * principal created by the trusted server-side session/membership boundary.
  *
- * Maturity proposals are recorded as pending decisions. This service never
- * approves a proposal or changes an assessment's maturity level.
+ * Maturity proposals begin as pending decisions. An independent reviewer
+ * may approve or reject them; approval promotes maturity by exactly one level.
+ * The repository must make the assessment update, proposal resolution and
+ * append-only event write atomic within the same tenant transaction.
  */
 import { DomainError } from "./enquiries.mjs";
 import {

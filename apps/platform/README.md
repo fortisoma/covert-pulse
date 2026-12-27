@@ -104,3 +104,7 @@ The architecture, validation contracts and repository-agnostic domain service ar
 ## Proposed session lifecycle contract
 
 `docs/architecture/session-lifecycle-contract.md` defines the provider-neutral requirements for future opaque server-side sessions: issuance, digest-only persistence, verification, expiry, rotation, replay response, logout, revocation, failure behaviour and acceptance tests. It is a proposed specification only. It does not select an identity provider, implement a session store, issue credentials or enable authentication. Lifetime, MFA, provider-revocation and key-management policies remain open decisions.
+
+### PostgreSQL lifecycle primary topology boundary
+
+The uncertain-commit lifecycle ledger blueprint is complemented by `docs/architecture/moat-lifecycle-primary-topology-fencing-contract.md` and `docs/architecture/postgres-primary-topology-evidence-envelope.md`. The provider-neutral topology evidence validator enforces exact envelope shape, decision-nonce and cluster/database/instance binding, epoch formats, proof-digest formats, and freshness. It is a schema validator only: it does not authenticate provider or witness proofs, establish quorum, prove fencing, persist epochs/nonces, or make receipt absence authoritative. No provider adapter or lifecycle resolver integration is configured. The current `postgres-primary-read.mjs` primitive remains insufficient on its own to authorise an absent-receipt retry.

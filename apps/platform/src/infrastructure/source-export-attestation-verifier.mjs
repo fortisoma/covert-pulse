@@ -259,6 +259,7 @@ export function createSourceExportAttestationVerifier({
         includedRecordCount: manifest.includedRecordIds.length,
         excludedRecordCount: manifest.excludedRecords.length,
         paginationComplete: payload.paginationComplete,
+        pageChainDigest: payload.pageChainDigest,
         verifierId: verifierId.trim(), verificationId: attestationId, checkedAt,
         trustedKeyId: keyId, replayClaimId: replayDecision.claimId
       });

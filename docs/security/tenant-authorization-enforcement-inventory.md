@@ -148,3 +148,12 @@ The critical concurrency assertion is that the RLS predicate waits for the exclu
 The prototype is now wired into PostgreSQL CI, but is **pending exact-head verification**. If it passes, it verifies these mechanics only for the disposable schema, one tenant, PostgreSQL 16 and READ COMMITTED. It does not prove all production RLS policies use the helper, every authority writer is covered, multi-tenant lock ordering is deadlock-safe, lock-key governance is adequate, or pooler/fleet behaviour is correct. It also does not solve caller-controlled GUC identity substitution: the user ID remains supplied through a caller-settable setting, so arbitrary SQL may still impersonate another valid principal. Identity provenance and authority freshness are separate security requirements.
 
 No production migration, grant, runtime role, repository path, provider, credential, or customer-data permission has been changed or approved by this experiment.
+
+
+### 8.1 Transaction snapshot boundary — REPEATABLE READ challenge (CI pending)
+
+The disposable authority-fence test now establishes a REPEATABLE READ transaction snapshot before a separate transaction commits membership revocation. The original transaction then issues protected direct SQL through forced RLS, whose VOLATILE SECURITY DEFINER predicate acquires the shared advisory lock after revocation has committed. The expected negative control is that the old REPEATABLE READ snapshot still reports the membership as active and admits the read. This would demonstrate that correct lock acquisition alone does not refresh a transaction-wide snapshot.
+
+The negative control is intentionally expected to reproduce stale-snapshot admission; it is not a passing security assertion. Safe ordering has so far been demonstrated only at READ COMMITTED. If the negative control reproduces, a production design must either strictly constrain protected transactions to READ COMMITTED with enforcement at the database boundary, or use an authority-validation design that remains correct under the application's supported isolation levels. SERIALIZABLE remains untested. Exact-head CI is pending.
+
+The disposable cleanup was also corrected to drop the schema (and dependent policy/trigger functions) before dropping role-owned grants, addressing a cleanup dependency warning observed in the prior CI run.

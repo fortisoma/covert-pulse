@@ -24,10 +24,16 @@ function requiredText(value, field, min = 1, max = 160) {
 }
 
 function exactKeys(value, expected, code, field) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    fail(code, field + " must be an object.");
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
+    fail(code, field + " must be a plain object.");
   }
-  const actual = Object.keys(value).sort();
+  const ownKeys = Reflect.ownKeys(value);
+  if (ownKeys.some(key => typeof key !== "string" ||
+      !Object.prototype.propertyIsEnumerable.call(value, key))) {
+    fail(code, field + " cannot contain symbols or non-enumerable properties.");
+  }
+  const actual = ownKeys.sort();
   const wanted = [...expected].sort();
   if (actual.length !== wanted.length || actual.some((key, index) => key !== wanted[index])) {
     fail(code, field + " must contain exactly the governed fields.");
@@ -116,7 +122,9 @@ function canonicalTimestamp(value, field) {
     fail("MOAT_LIFECYCLE_RECEIPT_INVALID", field + " must be an ISO 8601 timestamp with explicit timezone and millisecond-or-coarser precision.");
   }
   const [, year, month, day, hour, minute, second, , offset] = match;
-  const calendar = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  const calendar = new Date(0);
+  calendar.setUTCHours(0, 0, 0, 0);
+  calendar.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
   if (calendar.getUTCFullYear() !== Number(year) || calendar.getUTCMonth() !== Number(month) - 1 ||
       calendar.getUTCDate() !== Number(day) || Number(hour) > 23 || Number(minute) > 59 ||
       Number(second) > 59 || (offset !== "Z" &&

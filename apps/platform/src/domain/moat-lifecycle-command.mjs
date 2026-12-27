@@ -2,6 +2,11 @@ import { createHash } from "node:crypto";
 import { DomainError } from "./enquiries.mjs";
 
 const COMMAND_TYPES = new Set(["proposal_submit", "review_decide", "policy_revoke"]);
+const CANONICALISATION_VERSION = "metric-lifecycle-command/v1";
+const ENVELOPE_KEYS = [
+  "tenantId", "commandType", "idempotencyKey", "actorUserId",
+  "canonicalisationVersion", "requestDigest", "canonicalPayload"
+];
 const RECEIPT_KEYS = [
   "tenantId", "commandType", "idempotencyKey", "requestDigest",
   "eventId", "sequence", "recordedAt"
@@ -18,6 +23,17 @@ function requiredText(value, field, min = 1, max = 160) {
   return value.trim();
 }
 
+function exactKeys(value, expected, code, field) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    fail(code, field + " must be an object.");
+  }
+  const actual = Object.keys(value).sort();
+  const wanted = [...expected].sort();
+  if (actual.length !== wanted.length || actual.some((key, index) => key !== wanted[index])) {
+    fail(code, field + " must contain exactly the governed fields.");
+  }
+}
+
 function canonicalValue(value, depth = 0) {
   if (depth > 12) {
     fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "The command payload exceeds the supported nesting depth.");
@@ -30,12 +46,31 @@ function canonicalValue(value, depth = 0) {
     }
     return value;
   }
-  if (Array.isArray(value)) return value.map(item => canonicalValue(item, depth + 1));
+  if (Array.isArray(value)) {
+    const ownKeys = Reflect.ownKeys(value);
+    if (ownKeys.some(key => typeof key === "symbol" ||
+        (key !== "length" && (!/^(0|[1-9]\\d*)$/.test(key) || Number(key) >= value.length)))) {
+      fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command arrays cannot contain sparse entries or custom properties.");
+    }
+    const output = [];
+    for (let index = 0; index < value.length; index += 1) {
+      if (!Object.hasOwn(value, index)) {
+        fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command arrays cannot contain sparse entries.");
+      }
+      output.push(canonicalValue(value[index], depth + 1));
+    }
+    return output;
+  }
   if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) {
     fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads must contain only JSON-compatible values.");
   }
+  const ownKeys = Reflect.ownKeys(value);
+  if (ownKeys.some(key => typeof key !== "string" ||
+      !Object.prototype.propertyIsEnumerable.call(value, key))) {
+    fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads cannot contain symbols or non-enumerable properties.");
+  }
   const output = {};
-  for (const key of Object.keys(value).sort()) {
+  for (const key of ownKeys.sort()) {
     if (value[key] === undefined) {
       fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_INVALID", "Command payloads cannot contain undefined values.");
     }
@@ -48,8 +83,45 @@ function canonicalValue(value, depth = 0) {
   return output;
 }
 
+function freezeDeep(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeDeep(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 function sha256(value) {
   return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function digestCommand({ tenantId, commandType, actorUserId, canonicalPayload }) {
+  return sha256(JSON.stringify({
+    canonicalisationVersion: CANONICALISATION_VERSION,
+    tenantId,
+    commandType,
+    actorUserId,
+    payload: canonicalPayload
+  }));
+}
+
+function canonicalTimestamp(value, field) {
+  const match = typeof value === "string"
+    ? value.match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?(Z|[+-]\\d{2}:\\d{2})$/)
+    : null;
+  if (!match) {
+    fail("MOAT_LIFECYCLE_RECEIPT_INVALID", field + " must be an ISO 8601 timestamp with explicit timezone and millisecond-or-coarser precision.");
+  }
+  const [, year, month, day, hour, minute, second, , offset] = match;
+  const calendar = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (calendar.getUTCFullYear() !== Number(year) || calendar.getUTCMonth() !== Number(month) - 1 ||
+      calendar.getUTCDate() !== Number(day) || Number(hour) > 23 || Number(minute) > 59 ||
+      Number(second) > 59 || (offset !== "Z" &&
+        (Number(offset.slice(1, 3)) > 14 || Number(offset.slice(4, 6)) > 59)) ||
+      !Number.isFinite(Date.parse(value))) {
+    fail("MOAT_LIFECYCLE_RECEIPT_INVALID", field + " contains an invalid calendar date, clock time or UTC offset.");
+  }
+  return new Date(value).toISOString();
 }
 
 /**
@@ -75,48 +147,57 @@ export function createMetricLifecycleCommandEnvelope({
   if (Buffer.byteLength(serialised, "utf8") > 65536) {
     fail("MOAT_LIFECYCLE_COMMAND_PAYLOAD_TOO_LARGE", "The canonical command payload exceeds 64 KiB.");
   }
-  const canonicalisationVersion = "metric-lifecycle-command/v1";
-  const requestDigest = sha256(JSON.stringify({
-    canonicalisationVersion,
-    tenantId: tenant,
-    commandType: type,
-    actorUserId: actor,
-    payload: canonicalPayload
-  }));
+  const requestDigest = digestCommand({
+    tenantId: tenant, commandType: type, actorUserId: actor, canonicalPayload
+  });
   return Object.freeze({
     tenantId: tenant,
     commandType: type,
     idempotencyKey: key,
     actorUserId: actor,
-    canonicalisationVersion,
+    canonicalisationVersion: CANONICALISATION_VERSION,
     requestDigest,
-    canonicalPayload
+    canonicalPayload: freezeDeep(canonicalPayload)
   });
 }
 
-/** Resolve an authoritative command receipt against the exact command. */
+function revalidateEnvelope(command) {
+  exactKeys(command, ENVELOPE_KEYS, "MOAT_LIFECYCLE_COMMAND_INVALID", "command envelope");
+  if (command.canonicalisationVersion !== CANONICALISATION_VERSION) {
+    fail("MOAT_LIFECYCLE_COMMAND_VERSION_UNSUPPORTED", "The lifecycle command canonicalisation version is unsupported.");
+  }
+  const rebuilt = createMetricLifecycleCommandEnvelope({
+    tenantId: command.tenantId,
+    commandType: command.commandType,
+    idempotencyKey: command.idempotencyKey,
+    actorUserId: command.actorUserId,
+    payload: command.canonicalPayload
+  });
+  if (rebuilt.requestDigest !== command.requestDigest ||
+      rebuilt.tenantId !== command.tenantId ||
+      rebuilt.commandType !== command.commandType ||
+      rebuilt.idempotencyKey !== command.idempotencyKey ||
+      rebuilt.actorUserId !== command.actorUserId) {
+    fail("MOAT_LIFECYCLE_COMMAND_DIGEST_INVALID", "The lifecycle command envelope does not match its canonical payload and scope.");
+  }
+  return rebuilt;
+}
+
+/** Resolve an authoritative command receipt against a revalidated envelope. */
 export function resolveMetricLifecycleCommandReceipt({ command, receipt = null } = {}) {
-  if (!command || typeof command !== "object" ||
-      !/^[a-f0-9]{64}$/.test(command.requestDigest ?? "") ||
-      !COMMAND_TYPES.has(command.commandType)) {
-    fail("MOAT_LIFECYCLE_COMMAND_INVALID", "A validated lifecycle command envelope is required.");
-  }
+  const verifiedCommand = revalidateEnvelope(command);
   if (receipt === null) return Object.freeze({ outcome: "absent" });
-  if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) {
-    fail("MOAT_LIFECYCLE_RECEIPT_INVALID", "A command receipt must be an object or null.");
-  }
-  const keys = Object.keys(receipt).sort();
-  const expected = [...RECEIPT_KEYS].sort();
-  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
-    fail("MOAT_LIFECYCLE_RECEIPT_INVALID", "A command receipt must contain exactly the governed fields.");
-  }
-  const sameKey = receipt.tenantId === command.tenantId &&
-    receipt.commandType === command.commandType &&
-    receipt.idempotencyKey === command.idempotencyKey;
+  exactKeys(receipt, RECEIPT_KEYS, "MOAT_LIFECYCLE_RECEIPT_INVALID", "command receipt");
+  const sameKey = receipt.tenantId === verifiedCommand.tenantId &&
+    receipt.commandType === verifiedCommand.commandType &&
+    receipt.idempotencyKey === verifiedCommand.idempotencyKey;
   if (!sameKey) {
     fail("MOAT_LIFECYCLE_RECEIPT_SCOPE_MISMATCH", "The command receipt does not match the tenant, command type and idempotency key.");
   }
-  if (receipt.requestDigest !== command.requestDigest) {
+  if (typeof receipt.requestDigest !== "string" || !/^[a-f0-9]{64}$/.test(receipt.requestDigest)) {
+    fail("MOAT_LIFECYCLE_RECEIPT_INVALID", "The receipt request digest must be a lowercase SHA-256 digest.");
+  }
+  if (receipt.requestDigest !== verifiedCommand.requestDigest) {
     return Object.freeze({ outcome: "conflict" });
   }
   const eventId = requiredText(receipt.eventId, "receipt.eventId", 1, 128);
@@ -124,10 +205,7 @@ export function resolveMetricLifecycleCommandReceipt({ command, receipt = null }
   if (!Number.isSafeInteger(sequence) || sequence < 1) {
     fail("MOAT_LIFECYCLE_RECEIPT_INVALID", "The receipt sequence must be a positive safe integer.");
   }
-  const recordedAt = requiredText(receipt.recordedAt, "receipt.recordedAt", 1, 40);
-  if (!Number.isFinite(Date.parse(recordedAt)) || !/(Z|[+-]\d{2}:\d{2})$/.test(recordedAt)) {
-    fail("MOAT_LIFECYCLE_RECEIPT_INVALID", "The receipt timestamp must include an explicit timezone.");
-  }
+  const recordedAt = canonicalTimestamp(receipt.recordedAt, "receipt.recordedAt");
   return Object.freeze({
     outcome: "replay",
     result: Object.freeze({ eventId, sequence, recordedAt })
@@ -144,10 +222,26 @@ export function resolveMetricLifecycleCommitOutcome({ receiptResolution, primary
     fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "A valid command receipt resolution is required.");
   }
   if (receiptResolution.outcome === "replay") {
-    return Object.freeze({ outcome: "committed", result: receiptResolution.result });
+    const result = receiptResolution.result;
+    if (!result || typeof result !== "object") {
+      fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "A committed replay must include its original result.");
+    }
+    const eventId = requiredText(result.eventId, "result.eventId", 1, 128);
+    const sequence = result.sequence;
+    if (!Number.isSafeInteger(sequence) || sequence < 1) {
+      fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "A committed replay must include a positive event sequence.");
+    }
+    const recordedAt = canonicalTimestamp(result.recordedAt, "result.recordedAt");
+    return Object.freeze({
+      outcome: "committed",
+      result: Object.freeze({ eventId, sequence, recordedAt })
+    });
   }
   if (receiptResolution.outcome === "conflict") {
     return Object.freeze({ outcome: "idempotency_conflict" });
+  }
+  if (typeof primaryReadAuthoritative !== "boolean") {
+    fail("MOAT_LIFECYCLE_COMMIT_RESOLUTION_INVALID", "Primary-read authority must be explicit.");
   }
   if (primaryReadAuthoritative === true) {
     return Object.freeze({ outcome: "retry_same_key" });

@@ -369,7 +369,7 @@ export function createMoatPortfolioService({ repository, clock = () => new Date(
           reviewerUserId: principal.userId,
           rationale: reviewed.rationale,
           evidence: reviewed.evidence
-        }, stableDecisionId);
+        });
         return snapshot(updated);
       });
     },

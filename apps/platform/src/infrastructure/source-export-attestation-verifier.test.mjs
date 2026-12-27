@@ -125,7 +125,8 @@ test("rejects tampering with signed snapshot, scope, digest, record ledger or pa
     { integrity: { algorithm: "sha256", digest: "b".repeat(64) } },
     { sourceRecordIdsDigest: "b".repeat(64) },
     { selectionContractDigest: "c".repeat(64) },
-    { pagination: { complete: false, pageCount: 3, terminalCursor: null } },
+    { pagination: { complete: false, pageCount: 3, terminalCursor: null, pageChainDigest: "d".repeat(64) } },
+    { pagination: { ...original.pagination, pageChainDigest: "e".repeat(64) } },
     { sourceAttestation: { ...original.sourceAttestation, attestationId: "attacker-replay-id" } }
   ]) {
     const changed = { ...original, ...altered, sourceAttestation: altered.sourceAttestation ?? original.sourceAttestation };

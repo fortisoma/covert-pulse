@@ -73,6 +73,13 @@ test("requires all ten replication tests, including explicit unknowns", () => {
   assert.throws(() => validateMoatAssessment(assessment({ replicationTests: tests })), { code: "VALIDATION_ERROR" });
 });
 
+test("rejects evidence references without an explicit valid timestamp", () => {
+  assert.throws(() => validateMoatAssessment(assessment({
+    maturityLevel: 3,
+    evidence: [{ ref: "evidence://bad-time", evidenceType: "pilot_metric", capturedAt: "yesterday" }]
+  })), { code: "VALIDATION_ERROR" });
+});
+
 test("does not permit prototype maturity without evidence", () => {
   assert.throws(() => validateMoatAssessment(assessment({ maturityLevel: 3 })), { code: "MATURITY_EVIDENCE_REQUIRED" });
 });

@@ -50,7 +50,7 @@ export function calculateMetric({ definition: rawDefinition, calculation, facts 
     }
     if (typeof fact.eligible !== "boolean") fail("METRIC_INPUT_INVALID", "facts[" + index + "].eligible must be boolean.");
     return { recordId: fact.recordId.trim(), eligible: fact.eligible, numerator: fact.numerator, denominator: fact.denominator, value: fact.value };
-  }).sort((a, b) => a.recordId.localeCompare(b.recordId));
+  }).sort((a, b) => a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0);
   if (new Set(normalised.map(f => f.recordId)).size !== normalised.length) {
     fail("METRIC_INPUT_DUPLICATE", "Calculation facts must have unique record IDs.");
   }

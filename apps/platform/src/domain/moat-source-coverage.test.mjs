@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateSourcePopulationCoverage } from "./moat-source-coverage.mjs";
+
+const scope = {
+  tenantId: "tenant-1", sourceSystem: "crm", metricId: "lead-response",
+  calculationVersion: "1.0.0", periodStart: "2026-12-01T00:00:00.000Z",
+  periodEnd: "2026-12-27T00:00:00.000Z"
+};
+const facts = [
+  { recordId: "record-1", eligible: true, numerator: true },
+  { recordId: "record-2", eligible: false, numerator: false }
+];
+const manifest = {
+  ...scope, snapshotId: "export-2026-12-27", selectionVersion: "selection-1.0.0",
+  extractedAt: "2026-12-27T08:30:00Z", expectedRecordCount: 2,
+  includedRecordIds: ["record-1"], excludedRecords: [{ recordId: "record-2", reason: "Test record." }],
+  pagination: { complete: true, pageCount: 3, terminalCursor: "cursor-final" },
+  integrity: { algorithm: "sha256", digest: "a".repeat(64) }
+};
+function verification(overrides = {}) {
+  return {
+    outcome: "verified", independentSourceControlVerified: true,
+    manifestDigest: manifest.integrity.digest, manifestDigestAlgorithm: "sha256",
+    snapshotId: manifest.snapshotId, ...scope, expectedRecordCount: 2,
+    includedRecordCount: 1, excludedRecordCount: 1, paginationComplete: true,
+    verifierId: "independent-export-verifier", verificationId: "verification-1",
+    checkedAt: "2026-12-27T08:45:00Z", ...overrides
+  };
+}
+
+test("accepts exact record-level inclusion and exclusion ledger bound to verified source snapshot", () => {
+  const result = validateSourcePopulationCoverage({ manifest, facts, verification: verification(), expectedScope: scope });
+  assert.equal(result.snapshotId, manifest.snapshotId);
+  assert.equal(result.includedRecordCount, 1);
+  assert.equal(result.excludedRecordCount, 1);
+  assert.equal(result.verifierId, "independent-export-verifier");
+  assert.ok(Object.isFrozen(result));
+});
+
+test("rejects a fact omitted from both inclusion and exclusion ledgers", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest: { ...manifest, excludedRecords: [] }, facts, verification: verification(), expectedScope: scope
+  }), { code: "METRIC_COVERAGE_LEDGER_MISMATCH" });
+});
+
+test("rejects duplicate fact IDs and duplicate ledger IDs", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest, facts: [facts[0], facts[0]], verification: verification(), expectedScope: scope
+  }), { code: "METRIC_COVERAGE_DUPLICATE_RECORD" });
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest: { ...manifest, includedRecordIds: ["record-1", "record-1"] },
+    facts, verification: verification(), expectedScope: scope
+  }), { code: "METRIC_COVERAGE_DUPLICATE_RECORD" });
+});
+
+test("requires explicit boolean eligibility for every fact", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest, facts: [{ recordId: "record-1" }], verification: verification(), expectedScope: scope
+  }), { code: "METRIC_COVERAGE_INVALID" });
+});
+
+test("rejects included and excluded ledger entries that contradict fact eligibility", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest: { ...manifest, includedRecordIds: ["record-2"], excludedRecords: [{ recordId: "record-1", reason: "Test" }] },
+    facts, verification: verification({ includedRecordCount: 1, excludedRecordCount: 1 }), expectedScope: scope
+  }), { code: "METRIC_COVERAGE_ELIGIBILITY_MISMATCH" });
+});
+
+test("requires an explicit reason for every exclusion", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest: { ...manifest, excludedRecords: [{ recordId: "record-2", reason: " " }] },
+    facts, verification: verification(), expectedScope: scope
+  }), { code: "METRIC_COVERAGE_INVALID" });
+});
+
+test("rejects missing or incomplete source pagination/export completion", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest: { ...manifest, pagination: { complete: false, pageCount: 3, terminalCursor: null } },
+    facts, verification: verification(), expectedScope: scope
+  }), { code: "METRIC_COVERAGE_INCOMPLETE" });
+});
+
+test("rejects source snapshot scope, count and digest mismatches", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest: { ...manifest, tenantId: "tenant-2" }, facts, verification: verification(), expectedScope: scope
+  }), { code: "METRIC_COVERAGE_SCOPE_MISMATCH" });
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest: { ...manifest, expectedRecordCount: 3 }, facts, verification: verification(), expectedScope: scope
+  }), { code: "METRIC_COVERAGE_COUNT_MISMATCH" });
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest, facts, verification: verification({ manifestDigest: "b".repeat(64) }), expectedScope: scope
+  }), { code: "METRIC_COVERAGE_UNVERIFIED" });
+});
+
+test("does not accept adapter metadata without independent source-control verification", () => {
+  assert.throws(() => validateSourcePopulationCoverage({
+    manifest, facts, verification: { ...verification(), independentSourceControlVerified: false }, expectedScope: scope
+  }), { code: "METRIC_COVERAGE_UNVERIFIED" });
+});

@@ -1,6 +1,6 @@
 # Platform database
 
-The PostgreSQL migrations are applied in numeric order: `001_initial_tenant_schema.sql`, `002_follow_up_tasks_and_activity.sql`, then `003_trusted_identity_lookup.sql`.
+The PostgreSQL migrations are applied in numeric order: `001_initial_tenant_schema.sql`, `002_follow_up_tasks_and_activity.sql`, then `003_trusted_identity_lookup.sql`, followed by `004_quotes.sql`.
 
 ## Runtime contract
 
@@ -16,9 +16,9 @@ The PostgreSQL migrations are applied in numeric order: `001_initial_tenant_sche
 
 ## Schema
 
-The first migration creates tenants, identity-provider subject mappings, memberships, enquiries and append-only audit events. Migration 003 scopes external identity uniqueness to `(auth_issuer, auth_subject)` and adds the restricted pre-authentication membership lookup function. Enquiries use GBP as the initial product currency at the domain layer; monetary quote columns are intentionally deferred until the quote model is implemented.
+The first migration creates tenants, identity-provider subject mappings, memberships, enquiries and append-only audit events. Migration 003 scopes external identity uniqueness to `(auth_issuer, auth_subject)` and adds the restricted pre-authentication membership lookup function. Migration 004 adds tenant-scoped quotations with GBP integer-pence amounts, versioned lifecycle state, expiry/decision timestamps and forced row-level security.
 
-Row-level security is enabled and forced for tenant metadata, identity mappings, tenant memberships, enquiries and audit events. Missing tenant context returns no rows and denies writes. Cross-tenant writes are rejected by policy.
+Row-level security is enabled and forced for tenant metadata, identity mappings, tenant memberships, enquiries audit events and quotations. Missing tenant context returns no rows and denies writes. Cross-tenant writes are rejected by policy.
 
 ## Verification
 

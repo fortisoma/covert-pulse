@@ -20,7 +20,7 @@ function proposal(overrides = {}) {
     proposerUserId: "owner-1",
     proposedAt: "2026-12-27T12:00:00Z",
     deletionRules: {
-      user_requested: "preserve_event",
+      customer_requested_removal: "preserve_event",
       privacy_erasure: "privacy_review_required",
       duplicate_cleanup: "exclude_record",
       invalid_record: "exclude_record",
@@ -28,10 +28,21 @@ function proposal(overrides = {}) {
       source_correction: "block_measurement",
       unknown: "block_measurement"
     },
+    deletionRationales: {
+      customer_requested_removal: "A customer-requested record removal is not automatically a privacy erasure instruction.",
+      privacy_erasure: "Privacy authority must determine the applicable erasure requirement.",
+      duplicate_cleanup: "Duplicate cleanup requires metric-specific historical treatment.",
+      invalid_record: "Invalidation requires source-supported reason semantics.",
+      retention_expiry: "Retention expiry may affect availability and must be reviewed.",
+      source_correction: "Source corrections require a governed restatement decision.",
+      unknown: "Unclassified reasons must not silently alter the metric population."
+    },
+    rationale: "Proposed treatment for one metric and source contract, pending independent review.",
     mergeRule: {
       unitOfAnalysis: "source_record",
       treatment: "preserve_source_records",
-      unresolvedTargetAction: "block_measurement"
+      unresolvedTargetAction: "block_measurement",
+      rationale: "The metric counts source records and preserves original identities."
     },
     ...overrides
   };
@@ -72,7 +83,7 @@ test("validates a tenant-, metric-, calculation- and source-bound proposal", () 
 
 test("requires an exact deletion-reason map and blocks unknown reasons", () => {
   const missing = proposal();
-  delete missing.deletionRules.source_correction;
+  delete missing.deletionRationales.source_correction;
   assert.throws(() => validateMetricLifecyclePolicyProposal(missing), {
     code: "MOAT_LIFECYCLE_POLICY_SCOPE_INVALID"
   });
@@ -92,14 +103,16 @@ test("merge treatment must agree with the declared unit of analysis", () => {
     mergeRule: {
       unitOfAnalysis: "canonical_entity",
       treatment: "preserve_source_records",
-      unresolvedTargetAction: "block_measurement"
+      unresolvedTargetAction: "block_measurement",
+      rationale: "Intentional mismatch test."
     }
   })), { code: "MOAT_LIFECYCLE_POLICY_MERGE_GRAIN_MISMATCH" });
   assert.throws(() => validateMetricLifecyclePolicyProposal(proposal({
     mergeRule: {
       unitOfAnalysis: "business_event",
       treatment: "collapse_to_canonical",
-      unresolvedTargetAction: "block_measurement"
+      unresolvedTargetAction: "block_measurement",
+      rationale: "Intentional mismatch test."
     }
   })), { code: "MOAT_LIFECYCLE_POLICY_MERGE_GRAIN_MISMATCH" });
 });

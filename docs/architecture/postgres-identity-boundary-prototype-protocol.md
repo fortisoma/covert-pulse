@@ -280,4 +280,17 @@ The authority-ordering test is deliberately a **database semantics experiment**,
 
 The multi-pool test remains limited to two pools in one process and one direct database. It is not a multi-host fleet or concurrent connection-creation race proof. Neither B4 experiment changes the known caller-controlled GUC, tenant-suspension, or production authorization findings.
 
-CI status at time of documentation: pending for the exact current commit. No pass is claimed.
+### Prototype B4 — exact-commit verification record
+
+At commit `f7e233fb8d7766b60c84766778676a4440d63749`, GitHub Actions run `52145060615` completed successfully:
+
+- `build-and-test` job `161242696071`: **SUCCESS**, including website production build, dependency audits, platform typecheck, lint, domain/repository tests, platform build, and Chromium/Firefox/WebKit browser checks.
+- `postgres-tenant-isolation` job `161242696311`: **SUCCESS**, including independent-pool revocation and transaction-scoped authority-ordering prototypes, plus existing tenant-isolation and diagnostic/prototype steps.
+
+The corrected multi-pool harness handles Node client-level errors from administrator-terminated checked-out sockets. The successful job verifies the corrected harness on this exact commit; it does not make disposable superuser termination an approved or least-privilege production control.
+
+**B4 result: VERIFIED AS DISPOSABLE POSTGRESQL MECHANICS EXPERIMENTS ONLY.** The ordering result proves the tested sessions serialize when both acquire the same advisory lock. It does not prove any production repository, direct SQL, RLS policy, function, trigger, worker, or authority writer is forced to acquire that lock.
+
+The concrete repository inventory confirms that `withTenantTransaction` and its repository methods do not acquire the prototype lock. The next experiment is a negative-control bypass suite: hold the authority lock in one session and attempt protected operations through direct SQL, RLS, SECURITY DEFINER functions, trigger-invoking writes, repository methods and a separate pool that does not acquire the lock. The current implementation is expected to permit paths that do not participate; those tests characterize the bypass and are not security passes.
+
+CI success is build/test evidence, not a security approval. Caller-controlled GUC, tenant-suspension and authority-concurrency findings remain open. No candidate identity topology, lock API, production role topology, cryptographic mechanism, provider, key custody, migration, deployment or customer-data processing is approved.

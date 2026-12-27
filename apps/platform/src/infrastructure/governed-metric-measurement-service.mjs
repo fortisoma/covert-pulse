@@ -37,6 +37,7 @@ export function createGovernedMetricMeasurementService({
   calculationRegistry,
   reconciliationPolicyRegistry,
   sourceAdapters,
+  sourceAccessPolicy,
   evidenceVerifier,
   observationIdFactory = randomUUID,
   clock = () => new Date()
@@ -49,6 +50,7 @@ export function createGovernedMetricMeasurementService({
   if (!sourceAdapters || typeof sourceAdapters !== "object" || Array.isArray(sourceAdapters)) {
     throw new TypeError("A server-controlled metric source adapter registry is required.");
   }
+  if (typeof sourceAccessPolicy?.authorizeMetricRead !== "function") throw new TypeError("A trusted metric source-access policy is required.");
   if (typeof evidenceVerifier?.verify !== "function") throw new TypeError("A governed evidence verifier is required.");
   if (typeof observationIdFactory !== "function" || typeof clock !== "function") throw new TypeError("Valid ID and clock factories are required.");
 
@@ -94,6 +96,21 @@ export function createGovernedMetricMeasurementService({
         if (!adapter) {
           sourceResults.push(Object.freeze({ sourceSystem, status: "unavailable", reason: "No server-registered adapter exists for this expected source." }));
           continue;
+        }
+
+        let accessDecision;
+        try {
+          accessDecision = await sourceAccessPolicy.authorizeMetricRead({
+            principal, tenantId: principal.tenantId, metricId, sourceSystem,
+            periodStart, periodEnd, purpose, stage: "preflight"
+          });
+        } catch {
+          fail("METRIC_SOURCE_ACCESS_POLICY_UNAVAILABLE", "The metric source-access policy is unavailable; source access was not attempted.", 503);
+        }
+        if (!accessDecision || accessDecision.allowed !== true ||
+            typeof accessDecision.policyVersion !== "string" || !accessDecision.policyVersion.trim() ||
+            typeof accessDecision.decisionId !== "string" || !accessDecision.decisionId.trim()) {
+          fail("METRIC_SOURCE_ACCESS_DENIED", "The metric source-access policy did not authorise this source, purpose and period.", 403);
         }
 
         let result;
@@ -146,7 +163,8 @@ export function createGovernedMetricMeasurementService({
         ));
         evidenceVerifications.push(...verificationResults);
         sourceResults.push(Object.freeze({
-          sourceSystem, status: population.status, includedRecordCount: calculated.includedRecordCount,
+          sourceSystem, status: population.status, accessPolicyVersion: accessDecision.policyVersion,
+          accessDecisionId: accessDecision.decisionId, includedRecordCount: calculated.includedRecordCount,
           excludedRecordCount: calculated.excludedRecordCount, evidenceCount: evidence.length,
           unverifiedEvidenceCount: verificationResults.filter(item => item.outcome !== "verified").length,
           populationRationale: rationale

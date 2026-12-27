@@ -1,4 +1,4 @@
--- Run after 001_initial_tenant_schema.sql as a database administrator.
+-- Run after migrations 001 through 006 as a database administrator.
 -- This script creates a disposable role and fixture rows in the CI database.
 \set ON_ERROR_STOP on
 

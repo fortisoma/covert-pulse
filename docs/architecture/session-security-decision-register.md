@@ -92,6 +92,12 @@ Questions: Which persistence boundary meets availability and recovery requiremen
 
 Evidence: privilege matrix and catalog assertions; negative cross-domain access tests; concurrency/fault-injection tests; uncertain-commit recovery; data-flow and backup review.
 
+### SSEC-12 — Authoritative membership-read consistency
+
+Questions: Does every protected request resolve active membership from an authoritative, sufficiently consistent writer? What is the read linearization point? Can pool routing, DNS, failover, connection reuse, replica lag or caching return a membership or role that has already been revoked? What happens when writer identity or fencing cannot be established?
+
+Evidence: documented production read path; provider/topology fencing guarantees; read-after-write and failover semantics; tests for membership removal and role downgrade immediately followed by authentication; stale-connection and replica-lag tests; authority-outage fail-closed tests. A generic primary-status query alone is not sufficient evidence of unique-writer safety.
+
 ### SSEC-10 / SSEC-11 — Retention and operations
 Questions: What are the separate retention windows for detailed audit, replay-prevention state, revoked generations, provider-event deduplication and backups? Who is on call for key compromise and restore? What are the recovery objectives, and which objectives may never override fail-closed security gates?
 

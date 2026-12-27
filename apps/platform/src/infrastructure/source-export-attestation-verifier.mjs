@@ -83,12 +83,12 @@ export function buildSourceExportAttestationPayload({ manifest, scope, attestati
   return Object.freeze({
     version: "source-export-attestation/v1",
     attestation: signedAttestation,
-    tenantId: requiredText(scope.tenantId, "scope.tenantId", 128),
-    sourceSystem: requiredText(scope.sourceSystem, "scope.sourceSystem"),
-    metricId: requiredText(scope.metricId, "scope.metricId", 100),
-    calculationVersion: requiredText(scope.calculationVersion, "scope.calculationVersion", 100),
-    periodStart: canonicalTimestamp(scope.periodStart, "scope.periodStart"),
-    periodEnd: canonicalTimestamp(scope.periodEnd, "scope.periodEnd"),
+    tenantId: requiredText(manifest.tenantId, "manifest.tenantId", 128),
+    sourceSystem: requiredText(manifest.sourceSystem, "manifest.sourceSystem"),
+    metricId: requiredText(manifest.metricId, "manifest.metricId", 100),
+    calculationVersion: requiredText(manifest.calculationVersion, "manifest.calculationVersion", 100),
+    periodStart: canonicalTimestamp(manifest.periodStart, "manifest.periodStart"),
+    periodEnd: canonicalTimestamp(manifest.periodEnd, "manifest.periodEnd"),
     snapshotId: requiredText(manifest.snapshotId, "manifest.snapshotId"),
     evidenceRef: requiredText(manifest.evidenceRef, "manifest.evidenceRef", 500),
     selectionVersion: requiredText(manifest.selectionVersion, "manifest.selectionVersion", 100),
@@ -201,6 +201,13 @@ export function createSourceExportAttestationVerifier({
         fail("SOURCE_ATTESTATION_KEY_INVALID", "The registered source public key or signature could not be validated.", 403);
       }
       if (!signatureValid) fail("SOURCE_ATTESTATION_SIGNATURE_INVALID", "The source export attestation signature is invalid.", 403);
+      if (payload.tenantId !== principal.tenantId ||
+          payload.sourceSystem !== scope.sourceSystem || payload.metricId !== scope.metricId ||
+          payload.calculationVersion !== scope.calculationVersion ||
+          payload.periodStart !== canonicalTimestamp(scope.periodStart, "scope.periodStart") ||
+          payload.periodEnd !== canonicalTimestamp(scope.periodEnd, "scope.periodEnd")) {
+        fail("SOURCE_ATTESTATION_SCOPE_MISMATCH", "The signed source claims do not match the verified tenant and requested metric scope.", 403);
+      }
 
       let replayDecision;
       try {

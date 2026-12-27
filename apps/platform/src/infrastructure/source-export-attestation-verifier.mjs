@@ -214,11 +214,11 @@ export function createSourceExportAttestationVerifier({
         replayDecision = await replayRegistry.claimAttestation({
           sourceSystem, keyId, attestationId, tenantId: principal.tenantId,
           snapshotId: payload.snapshotId, manifestDigest: payload.manifestDigest,
-          scopeDigest: Buffer.from(stableJson({
+          scopeDigest: createHash("sha256").update(stableJson({
             tenantId: payload.tenantId, sourceSystem: payload.sourceSystem, metricId: payload.metricId,
             calculationVersion: payload.calculationVersion, periodStart: payload.periodStart,
             periodEnd: payload.periodEnd, selectionVersion: payload.selectionVersion
-          })).toString("hex"),
+          })).digest("hex"),
           expiresAt: new Date(expiresAt).toISOString()
         });
       } catch {

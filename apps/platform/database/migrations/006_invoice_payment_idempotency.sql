@@ -18,7 +18,7 @@ CREATE TABLE invoice_payment_idempotency (
   FOREIGN KEY (tenant_id, payment_id)
     REFERENCES invoice_payments(tenant_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, created_by)
-    REFERENCES tenant_memberships(tenant_id, user_id) ON DELETE RESTRICT,
+    REFERENCES tenant_memberships(tenant_id, user_id) ON DELETE RESTRICT
 );
 
 CREATE INDEX invoice_payment_idempotency_invoice_idx

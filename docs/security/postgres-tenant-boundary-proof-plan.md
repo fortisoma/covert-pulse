@@ -291,3 +291,44 @@ The read-only B9 experiment passed in both PostgreSQL CI jobs on exact head `850
 Earlier B9 failures were test-harness defects: the second connection attempted to assume its own role instead of the other tenant's role, and a shell default-variable escaping defect was corrected before the successful runs. These corrections must not be interpreted as changes to PostgreSQL's security model.
 
 The result is limited to the synthetic read function and tested PostgreSQL 16 CI environment. It does not prove write authorization, membership freshness, tenant suspension, human attribution, credential lifecycle, pooler compatibility, or production readiness. B10 remains the next disposable proof obligation: authenticated identity plus narrowly granted mutations and authority changes, with two-connection ordering and explicit isolation-level rejection or proof. No production roles, grants, migrations, credentials, or customer-data permissions are approved by this evidence.
+
+
+## 13. B10 — authenticated mutation and authority-ordering experiment (proposed, not executed)
+
+B10 extends B9's independently authenticated LOGIN identity and mandatory API boundary to one representative business mutation. It is a disposable PostgreSQL 16 experiment, not a production role, migration, provider, or credential decision.
+
+### Candidate construction
+
+- Use a separate synthetic schema, two tenant LOGIN roles, and a dedicated NOLOGIN, NOSUPERUSER, NOBYPASSRLS function owner. Do not reuse the production runtime role or identity helper.
+- Resolve the tenant from session_user through a protected mapping. Treat the login as a tenant principal only, not a human actor. Do not accept tenant, actor, membership or authority state from GUCs or API arguments.
+- Keep business rows behind forced RLS. Revoke direct DML and grant only narrowly scoped API execution. Review default privileges, PUBLIC grants, inherited memberships and owner attributes.
+- Store synthetic tenant status and membership status separately. For the first experiment, map one login to one synthetic membership; this does not establish human attribution.
+- The protected mutation function must reject isolation levels other than READ COMMITTED before touching business data. Acquire the tenant authority shared transaction lock, then read current tenant and membership status, then perform the protected mutation. Do not treat an application preflight as authorization.
+- The authority-changing control path must acquire the same tenant authority lock exclusively before changing either membership or tenant status. For this prototype, serialize both changes on the tenant lock rather than introducing unverified multi-key ordering.
+- Use transaction-scoped locks and bounded lock/statement timeouts. A timeout, cancellation, deadlock, connection loss or unexpected error must abort the operation, not produce a successful empty result.
+- Do not assume that a PL/pgSQL function automatically refreshes an old snapshot. Test the actual PostgreSQL 16 behavior with independent connections and verify that the authority read after lock acquisition observes the committed state. If it does not, the candidate fails.
+
+### Mandatory two-connection evidence
+
+For each authority change (membership revocation and tenant suspension), test both orderings:
+
+1. **Protected mutation first:** session A begins READ COMMITTED and performs the protected mutation while retaining its shared lock. Session B begins and attempts the exclusive authority lock. Observe B waiting through pg_stat_activity, verify authority remains active before A commits, then commit A and verify B completes its authority change. A later mutation must be denied.
+2. **Authority change first:** session B obtains the exclusive lock and changes authority without committing. Session A begins READ COMMITTED and calls the mutation API. Observe A waiting. Commit B; A must reject the mutation, and the business row must remain unchanged. This is the decisive stale-snapshot admission test.
+
+Use backend PIDs and observed lock waits, not sleep alone, to establish ordering. Bound all waits and release transactions in finally cleanup. Record exact test command, commit, PostgreSQL version and complete push/PR logs.
+
+### Additional mandatory controls
+
+- Authenticate each tenant using independent TCP credentials. Forge both app.tenant_id and app.user_id and verify neither changes the authenticated tenant.
+- Attempt foreign-row mutation and verify no foreign business row changes.
+- Verify direct INSERT, UPDATE, DELETE, SELECT and TRUNCATE on protected relations are denied to tenant logins.
+- Verify direct authority-table access, internal resolver execution, foreign SET ROLE and PUBLIC function execution are denied.
+- Test READ COMMITTED positive admission before revocation, then reject REPEATABLE READ and SERIALIZABLE explicitly. Establish a REPEATABLE READ snapshot before revocation and verify the API still rejects the isolation level rather than relying on stale state.
+- Test lock timeout while the exclusive authority lock is held and verify no mutation commits. Test rollback of an admitted mutation and verify the business row remains unchanged.
+- Verify the API owner is not the protected table owner, has NOBYPASSRLS, cannot bypass forced RLS, and holds only the privileges required by the tested functions.
+
+### Acceptance and residual risks
+
+B10 is accepted only if all positive and negative controls pass in both push and PR PostgreSQL 16 jobs on the exact head, with logs and independent review of the function and grants. Any unexpected success, timeout, missing assertion, or test-harness error is a failed or inconclusive experiment, not evidence of safety.
+
+Even a passing B10 does not establish human attribution, connection revocation, pooled credential isolation, production role administration, multi-region revocation, complete business-relation coverage, idempotency under uncertain commit, or production readiness. Keep PR #4 draft and unmerged. No production credentials, roles, grants, migration, deployment or customer-data access are authorized by this experiment.

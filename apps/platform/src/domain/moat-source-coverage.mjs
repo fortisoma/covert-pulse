@@ -56,6 +56,8 @@ export function validateSourcePopulationCoverage({
   const pagination = manifest.pagination;
   if (!pagination || pagination.complete !== true) fail("METRIC_COVERAGE_INCOMPLETE", "Source pagination or export completion has not been established.", 409);
   nonNegativeInteger(pagination.pageCount, "manifest.pagination.pageCount", 1);
+  const pageChainDigest = text(pagination.pageChainDigest, "manifest.pagination.pageChainDigest", 64).toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(pageChainDigest)) fail("METRIC_COVERAGE_INVALID", "A SHA-256 page-chain digest is required.");
   const terminalCursor = pagination.terminalCursor === null ? null : text(pagination.terminalCursor, "manifest.pagination.terminalCursor", 500);
 
   if (!Array.isArray(manifest.includedRecordIds) || !Array.isArray(manifest.excludedRecords)) {
@@ -124,6 +126,7 @@ export function validateSourcePopulationCoverage({
     verification.includedRecordCount === included.length &&
     verification.excludedRecordCount === excluded.length &&
     verification.paginationComplete === true &&
+    verification.pageChainDigest === pageChainDigest &&
     typeof verification.verifierId === "string" && verification.verifierId.trim() &&
     typeof verification.checkedAt === "string" && Number.isFinite(Date.parse(verification.checkedAt));
   if (!verified) fail("METRIC_COVERAGE_UNVERIFIED", "The source-native coverage manifest has not been independently verified for this exact tenant, source, metric, period and snapshot.", 409);
@@ -131,7 +134,7 @@ export function validateSourcePopulationCoverage({
   return Object.freeze({
     snapshotId, evidenceRef: manifestEvidenceRef, expectedRecordCount, includedRecordCount: included.length,
     excludedRecordCount: excluded.length, pageCount: pagination.pageCount,
-    terminalCursor, selectionVersion: manifest.selectionVersion.trim(), selectionContractDigest,
+    terminalCursor, pageChainDigest, selectionVersion: manifest.selectionVersion.trim(), selectionContractDigest,
     manifestDigest: integrity.digest.toLowerCase(),
     verificationId: text(verification.verificationId, "verification.verificationId", 200),
     verifierId: verification.verifierId.trim()

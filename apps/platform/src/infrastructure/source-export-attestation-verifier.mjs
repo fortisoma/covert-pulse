@@ -93,6 +93,11 @@ export function buildSourceExportAttestationPayload({ manifest, scope } = {}) {
   });
 }
 
+/** Canonical UTF-8 JSON representation that source signers must sign. */
+export function serializeSourceExportAttestationPayload({ manifest, scope } = {}) {
+  return stableJson(buildSourceExportAttestationPayload({ manifest, scope }));
+}
+
 /**
  * Verifies an Ed25519 source-native export attestation against a server-managed
  * trusted-key registry and a durable replay/claim registry.
@@ -177,7 +182,7 @@ export function createSourceExportAttestationVerifier({
       try {
         signatureValid = verifySignature(
           null,
-          Buffer.from(stableJson(payload), "utf8"),
+          Buffer.from(serializeSourceExportAttestationPayload({ manifest, scope }), "utf8"),
           createPublicKey(trustedKey.publicKeyPem),
           Buffer.from(signature, "base64url")
         );

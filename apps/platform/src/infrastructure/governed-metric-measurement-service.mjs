@@ -224,7 +224,7 @@ export function createGovernedMetricMeasurementService({
         const manifestExcluded = Array.isArray(coverageManifest.excludedRecords)
           ? coverageManifest.excludedRecords.map(item => ({
             recordId: item?.recordId, reason: item?.reason
-          })).sort((a, b) => String(a.recordId).localeCompare(String(b.recordId))) : null;
+          })).sort((a, b) => a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0) : null;
         const expectedExcluded = expectedSelection.excludedRecords.map(item => ({
           recordId: item.recordId, reason: item.reason
         }));

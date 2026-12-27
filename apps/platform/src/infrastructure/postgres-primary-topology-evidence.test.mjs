@@ -115,7 +115,7 @@ test("rejects malformed timestamps, weak nonces and unsupported versions", () =>
   }
 });
 
-test("requires exact evidence and expected-scope object shapes", () => {
+test("requires exact evidence and expected-scope object shapes and rejects accessors", () => {
   const withSymbol = evidence();
   withSymbol[Symbol("hidden")] = true;
   assert.throws(() => validatePostgresPrimaryTopologyEvidence({
@@ -123,6 +123,18 @@ test("requires exact evidence and expected-scope object shapes", () => {
     expected: EXPECTED,
     now: NOW
   }), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_INVALID");
+  let getterCalled = false;
+  const withGetter = evidence();
+  Object.defineProperty(withGetter, "clusterId", {
+    enumerable: true,
+    get() { getterCalled = true; return EXPECTED.clusterId; }
+  });
+  assert.throws(() => validatePostgresPrimaryTopologyEvidence({
+    evidence: withGetter,
+    expected: EXPECTED,
+    now: NOW
+  }), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_INVALID");
+  assert.equal(getterCalled, false);
   assert.throws(() => validatePostgresPrimaryTopologyEvidence({
     evidence: evidence(),
     expected: { ...EXPECTED, untrusted: true },
@@ -136,5 +148,8 @@ test("does not accept invalid clocks or freshness settings", () => {
   }), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_CLOCK_INVALID");
   assert.throws(() => validatePostgresPrimaryTopologyEvidence({
     evidence: evidence(), expected: EXPECTED, now: NOW, maxAgeMs: 0
+  }), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_CLOCK_INVALID");
+  assert.throws(() => validatePostgresPrimaryTopologyEvidence({
+    evidence: evidence(), expected: EXPECTED, now: 0
   }), error => error.code === "POSTGRES_TOPOLOGY_EVIDENCE_CLOCK_INVALID");
 });

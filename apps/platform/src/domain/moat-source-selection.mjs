@@ -186,6 +186,19 @@ export function validateSourceSelectionConformance({ contract, fixtures } = {}) 
     if (requiredText(fixture?.sourceSystem, "fixtures[" + index + "].sourceSystem") !== contract.sourceSystem) {
       fail("SOURCE_SELECTION_CONFORMANCE_SCOPE_MISMATCH", "A conformance fixture belongs to a different source system.", 403);
     }
+    const fixtureId = requiredText(fixture.fixtureId, "fixtures[" + index + "].fixtureId", 200);
+    const provenance = fixture.provenance;
+    if (!provenance || typeof provenance !== "object" || Array.isArray(provenance)) {
+      fail("SOURCE_SELECTION_FIXTURE_PROVENANCE_REQUIRED", "Each golden fixture requires source snapshot provenance.");
+    }
+    const snapshotId = requiredText(provenance.snapshotId, "fixtures[" + index + "].provenance.snapshotId", 300);
+    const apiVersion = requiredText(provenance.apiVersion, "fixtures[" + index + "].provenance.apiVersion", 100);
+    const evidenceRef = requiredText(provenance.evidenceRef, "fixtures[" + index + "].provenance.evidenceRef", 500);
+    const queryFingerprint = requiredText(provenance.queryFingerprint, "fixtures[" + index + "].provenance.queryFingerprint", 64).toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(queryFingerprint)) {
+      fail("SOURCE_SELECTION_FIXTURE_PROVENANCE_INVALID", "Golden fixture queryFingerprint must be a SHA-256 digest.");
+    }
+    const capturedAt = new Date(timestamp(provenance.capturedAt, "fixtures[" + index + "].provenance.capturedAt")).toISOString();
     const expected = evaluateSourceSelection({
       contract, records: fixture?.sourceRecords,
       periodStart: fixture?.periodStart, periodEnd: fixture?.periodEnd
@@ -206,9 +219,9 @@ export function validateSourceSelectionConformance({ contract, fixtures } = {}) 
         actualIncluded.length + actualExcluded.length !== expected.sourceRecordCount ||
         stableJson(actualIncluded) !== stableJson(expected.includedRecordIds) ||
         stableJson(actualExcluded) !== stableJson(expected.excludedRecords)) {
-      fail("SOURCE_SELECTION_CONFORMANCE_FAILED", "The source adapter does not match the independently evaluated selection rules for fixture " + (fixture?.fixtureId ?? index) + ".", 409);
+      fail("SOURCE_SELECTION_CONFORMANCE_FAILED", "The source adapter does not match the independently evaluated selection rules for fixture " + (fixtureId) + ".", 409);
     }
-    return Object.freeze({ fixtureId: requiredText(fixture.fixtureId ?? "fixture-" + index, "fixtureId", 200), sourceRecordCount: expected.sourceRecordCount, includedRecordCount: expected.includedRecordIds.length, excludedRecordCount: expected.excludedRecords.length });
+    return Object.freeze({ fixtureId, snapshotId, apiVersion, evidenceRef, queryFingerprint, capturedAt, sourceRecordCount: expected.sourceRecordCount, includedRecordCount: expected.includedRecordIds.length, excludedRecordCount: expected.excludedRecords.length });
   });
   return Object.freeze({
     contractId: contract.contractId,

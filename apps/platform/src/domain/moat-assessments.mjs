@@ -171,7 +171,7 @@ export function validateMaturityPromotion(input) {
   if (proposedLevel !== currentLevel + 1) {
     throw new DomainError("MATURITY_STEP_REQUIRED", "Maturity must advance one level at a time.");
   }
-  const evidence = validateEvidenceReferences(input.evidence ?? []);
+  const evidence = validateGovernedEvidenceReferences(input.evidence ?? []);
   if (proposedLevel >= 3 && evidence.length === 0) {
     throw new DomainError("MATURITY_EVIDENCE_REQUIRED", "This maturity level requires evidence references.");
   }

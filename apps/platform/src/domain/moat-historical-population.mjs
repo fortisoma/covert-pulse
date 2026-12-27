@@ -115,8 +115,22 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
       continue;
     }
 
-    let lifecycle = null;
-    if (record.deletedAt !== null && record.deletedAt !== undefined) {
+    const hasDeletionMetadata = ["deletedAt", "deletionObservedAt", "deletionReason"]
+      .some(key => record[key] !== null && record[key] !== undefined);
+    const hasMergeMetadata = ["mergedInto", "mergeEffectiveAt", "mergeObservedAt"]
+      .some(key => record[key] !== null && record[key] !== undefined);
+    if (hasDeletionMetadata && !["deletedAt", "deletionObservedAt", "deletionReason"]
+      .every(key => record[key] !== null && record[key] !== undefined)) {
+      fail("HISTORICAL_POPULATION_DELETION_METADATA_INCOMPLETE", prefix + " deletion metadata must include effective time, observed time and reason.");
+    }
+    if (hasMergeMetadata && !["mergedInto", "mergeEffectiveAt", "mergeObservedAt"]
+      .every(key => record[key] !== null && record[key] !== undefined)) {
+      fail("HISTORICAL_POPULATION_MERGE_METADATA_INCOMPLETE", prefix + " merge metadata must include target, effective time and observed time.");
+    }
+
+    let unresolved = false;
+    const lifecycleChanges = [];
+    if (hasDeletionMetadata) {
       const deletedAt = instant(record.deletedAt, prefix + "deletedAt");
       const deletionObservedAt = instant(record.deletionObservedAt, prefix + "deletionObservedAt");
       const deletionReason = text(record.deletionReason, prefix + "deletionReason", 100);
@@ -126,18 +140,19 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
           message: "A deletion effective and known by the snapshot cutoff requires an explicit metric-specific deletion policy."
         });
         unresolvedRecords.push({ recordId, reason: "deletion_requires_metric_policy", deletionReason });
-        recordLedger.push({ recordId, eventAt: new Date(eventAt).toISOString(), firstObservedAt: new Date(firstObservedAt).toISOString(), disposition: "unresolved", reason: "deletion_requires_metric_policy" });
-        continue;
+        unresolved = true;
+      } else {
+        lifecycleChanges.push({
+          recordId, change: "deletion",
+          effectiveAt: new Date(deletedAt).toISOString(),
+          observedAt: new Date(deletionObservedAt).toISOString(),
+          reason: deletionReason,
+          knownAtSnapshot: deletionObservedAt <= asOf,
+          effectiveAtSnapshot: deletedAt <= asOf
+        });
       }
-      lifecycle = {
-        recordId, change: "deletion",
-        effectiveAt: new Date(deletedAt).toISOString(),
-        observedAt: new Date(deletionObservedAt).toISOString(),
-        reason: deletionReason,
-        knownAtSnapshot: deletionObservedAt <= asOf,
-        effectiveAtSnapshot: deletedAt <= asOf
-      };
-    } else if (record.mergedInto !== null && record.mergedInto !== undefined) {
+    }
+    if (hasMergeMetadata) {
       const mergedInto = text(record.mergedInto, prefix + "mergedInto");
       const mergeEffectiveAt = instant(record.mergeEffectiveAt, prefix + "mergeEffectiveAt");
       const mergeObservedAt = instant(record.mergeObservedAt, prefix + "mergeObservedAt");
@@ -148,20 +163,28 @@ export function evaluateHistoricalPopulation({ snapshot, records } = {}) {
           message: "A merge effective and known by the snapshot cutoff requires an explicit metric unit-of-analysis decision."
         });
         unresolvedRecords.push({ recordId, reason: "merge_requires_metric_grain_policy", mergedInto });
-        recordLedger.push({ recordId, eventAt: new Date(eventAt).toISOString(), firstObservedAt: new Date(firstObservedAt).toISOString(), disposition: "unresolved", reason: "merge_requires_metric_grain_policy" });
-        continue;
+        unresolved = true;
+      } else {
+        lifecycleChanges.push({
+          recordId, change: "merge", targetRecordId: mergedInto,
+          effectiveAt: new Date(mergeEffectiveAt).toISOString(),
+          observedAt: new Date(mergeObservedAt).toISOString(),
+          knownAtSnapshot: mergeObservedAt <= asOf,
+          effectiveAtSnapshot: mergeEffectiveAt <= asOf
+        });
       }
-      lifecycle = {
-        recordId, change: "merge", targetRecordId: mergedInto,
-        effectiveAt: new Date(mergeEffectiveAt).toISOString(),
-        observedAt: new Date(mergeObservedAt).toISOString(),
-        knownAtSnapshot: mergeObservedAt <= asOf,
-        effectiveAtSnapshot: mergeEffectiveAt <= asOf
-      };
+    }
+    if (unresolved) {
+      recordLedger.push({
+        recordId, eventAt: new Date(eventAt).toISOString(),
+        firstObservedAt: new Date(firstObservedAt).toISOString(),
+        disposition: "unresolved", reason: "lifecycle_policy_required"
+      });
+      continue;
     }
     includedRecordIds.push(recordId);
     recordLedger.push({ recordId, eventAt: new Date(eventAt).toISOString(), firstObservedAt: new Date(firstObservedAt).toISOString(), disposition: "included" });
-    if (lifecycle) postSnapshotChanges.push(lifecycle);
+    postSnapshotChanges.push(...lifecycleChanges);
   }
   const visitedMergeNodes = new Set();
   for (const startId of effectiveKnownMergeEdges.keys()) {

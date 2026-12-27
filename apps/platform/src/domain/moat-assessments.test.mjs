@@ -17,7 +17,32 @@ function replicationTests() {
 }
 
 function evidence(ref = "evidence://pilot/001") {
-  return [{ ref, evidenceType: "pilot_metric", capturedAt: "2026-12-27T08:00:00Z", limitation: "Small pilot cohort." }];
+  return [{
+    ref, evidenceType: "pilot_metric", capturedAt: "2026-12-27T08:00:00Z",
+    sourceSystem: "contractor-crm-export", sourceOwner: "tenant-1",
+    rightsBasis: "tenant_provided", permittedPurpose: "Validate tenant enquiry performance.",
+    retentionClass: "source_controlled", retentionUntil: null,
+    integrity: { algorithm: "sha256", digest: "a".repeat(64) },
+    limitation: "Small pilot cohort."
+  }];
+}
+
+function metricDefinitions() {
+  return [{
+    metricId: "lead-response-within-target",
+    name: "Leads responded to within target",
+    intent: "Measure timely first meaningful response.",
+    numerator: "Eligible enquiries with qualifying first response within target.",
+    denominator: "Eligible enquiries received in the measurement window.",
+    population: "New inbound enquiries for the tenant.",
+    window: { type: "rolling", length: 30, unit: "days" },
+    exclusions: ["Test enquiries", "Duplicate spam"],
+    source: "Tenant enquiry and activity records",
+    calculationVersion: "1.0.0",
+    unit: "percentage",
+    direction: "increase",
+    limitations: "Depends on complete activity capture."
+  }];
 }
 
 function assessment(overrides = {}) {
@@ -35,6 +60,7 @@ function assessment(overrides = {}) {
     assets: ["Workflow history"],
     dependencies: ["Authenticated tenant workspace"],
     replicationTests: replicationTests(),
+    metricDefinitions: metricDefinitions(),
     economicHypothesis: "Improved conversion may increase collected revenue.",
     investment: "Engineering and pilot delivery time.",
     risks: ["Insufficient baseline data"],
@@ -76,7 +102,7 @@ test("requires all ten replication tests, including explicit unknowns", () => {
 test("rejects evidence references without an explicit valid timestamp", () => {
   assert.throws(() => validateMoatAssessment(assessment({
     maturityLevel: 3,
-    evidence: [{ ref: "evidence://bad-time", evidenceType: "pilot_metric", capturedAt: "yesterday" }]
+    evidence: [{ ...evidence()[0], ref: "evidence://bad-time", capturedAt: "yesterday" }]
   })), { code: "VALIDATION_ERROR" });
 });
 

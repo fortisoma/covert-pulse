@@ -305,3 +305,24 @@ The revocation session obtains the exclusive transaction-scoped advisory lock an
 This is an intentionally passing vulnerability reproduction, not a security pass. It demonstrates that PostgreSQL advisory locks do not automatically fence table writes and that an RLS policy which checks membership but does not acquire the same authority lock remains outside the ordering protocol. The runtime role is not a table owner, superuser or `BYPASSRLS` role, so the bypass is not dependent on those privileges. The experiment does not yet test every production relation, trigger, function or role grant; it establishes one concrete direct-SQL bypass path that the eventual design must close.
 
 The new negative control is wired into the PostgreSQL CI job. Its result remains **pending until the exact resulting commit completes CI**. No production authorization code, migration, grants or role topology have been changed. The next experiment must make the authority fence unavoidable rather than relying on repository convention or voluntary advisory-lock participation.
+
+
+### Authority-fence prototype — RLS-enforced shared/exclusive lock (CI pending)
+
+Added `isolated-identity-authority-fence-prototype.mjs` as a disposable PostgreSQL 16 experiment. Unlike the prior cooperative-lock prototype, the protected table's forced-RLS `USING` and `WITH CHECK` predicates call a `VOLATILE SECURITY DEFINER` authority predicate. That predicate acquires a transaction-scoped shared advisory lock keyed to the tenant before checking both active tenant status and active membership. A dedicated `NOLOGIN`, non-superuser, `NOBYPASSRLS` owner receives only SELECT on the authority tables; the ordinary runtime role receives no direct SELECT on those tables and only EXECUTE on the predicate.
+
+BEFORE triggers on membership INSERT/UPDATE/DELETE and tenant status UPDATE/DELETE acquire the matching transaction-scoped exclusive tenant lock. The intended serialization point is therefore inside the database: direct SQL against the forced-RLS business table cannot obtain a successful row-level predicate without first participating in the shared lock protocol, while authority mutation cannot commit until prior protected transactions release their shared lock.
+
+The prototype exercises:
+- A positive control in which an active tenant/member can read through RLS.
+- Ordering A: protected direct SQL reads and updates while holding the shared lock; a concurrent membership revocation reaches the trigger and waits for the exclusive lock; protected work commits first, then revocation commits.
+- Ordering B: revocation obtains the exclusive lock first; a later RLS read waits; after revocation commits, the VOLATILE predicate re-checks membership and denies the read and write.
+- Tenant suspension through the same exclusive lock, with a protected read waiting behind suspension and then being denied.
+
+**Critical snapshot question:** the predicate is VOLATILE and performs its authority SELECT after acquiring the advisory lock. The post-wait integration test is intended to prove that, at READ COMMITTED, the authority SELECT sees the committed revocation/suspension rather than retaining a pre-wait snapshot. This must be demonstrated by the exact CI run; the function volatility declaration alone is not evidence.
+
+This is a prototype, not a selected or approved production design. It currently tests one synthetic tenant, one hash-derived bigint lock key, one database, PostgreSQL 16, and READ COMMITTED only. It does not establish collision governance, deterministic multi-tenant lock ordering, deadlock freedom, complete policy coverage across all production relations, enforcement across all functions/triggers/workers/admin paths, pooler or multi-process fleet behaviour, or compatibility with REPEATABLE READ/SERIALIZABLE. Hash collisions would cause extra serialization, but lock-key derivation and lifecycle still require formal design and tests.
+
+**Identity provenance remains unresolved.** The helper consumes the caller-settable `app.user_id` setting. A caller with arbitrary SQL under the runtime credential may still substitute a different valid tenant/user pair. This experiment tests authority freshness and ordering only; it does not solve GUC forgery or independently authenticate the principal. The production repository, migrations, grants, roles and customer-data boundary are unchanged.
+
+The prototype is wired into PostgreSQL CI. Its result remains **pending until the exact resulting commit completes the full workflow**. A passing result would verify only the disposable mechanics above, not production security or architecture approval.

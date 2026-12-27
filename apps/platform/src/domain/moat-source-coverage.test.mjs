@@ -103,7 +103,9 @@ test("requires the selection contract digest to match the independently verified
   assert.throws(() => validateSourcePopulationCoverage({
     manifest, facts, verification: verification({ selectionContractDigest: "c".repeat(64) }), evidenceReferences, expectedScope: scope
   }), { code: "METRIC_COVERAGE_UNVERIFIED" });
-});\n\ntest("does not accept adapter metadata without independent source-control verification", () => {
+});
+
+test("does not accept adapter metadata without independent source-control verification", () => {
   assert.throws(() => validateSourcePopulationCoverage({
     manifest, facts, verification: { ...verification(), independentSourceControlVerified: false }, evidenceReferences, expectedScope: scope
   }), { code: "METRIC_COVERAGE_UNVERIFIED" });

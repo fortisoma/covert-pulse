@@ -161,11 +161,13 @@ test("rejects missing, malformed and duplicate session cookies", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("does not disguise membership database failures as authentication failures", async () => {
+test("classifies membership database outages as authentication service unavailable", async () => {
   const { boundary } = fixture({ failLookup: true });
   await assert.rejects(
     boundary.authenticate(request({ headers: sessionHeaders })),
-    /database unavailable/
+    error => error.code === "SESSION_SERVICE_UNAVAILABLE" &&
+      error.status === 503 &&
+      !error.message.includes("database unavailable")
   );
 });
 

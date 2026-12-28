@@ -88,7 +88,7 @@ END \$f\$;
 ALTER FUNCTION b17.request(text,text,text) OWNER TO "$ao";
 REVOKE ALL ON FUNCTION b17.request(text,text,text) FROM PUBLIC; GRANT EXECUTE ON FUNCTION b17.request(text,text,text) TO "$req";
 
-CREATE FUNCTION b17.approve(p_id uuid) RETURNS uuid
+CREATE FUNCTION b17.approve(p_id uuid,p_expected_digest text) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,b17 SET row_security=on AS \$f\$
 DECLARE p b17.principals%ROWTYPE;i b17.intents%ROWTYPE;
 BEGIN
@@ -96,11 +96,12 @@ BEGIN
  IF p.kind<>'approver' THEN RAISE EXCEPTION 'B17_APPROVER_REQUIRED' USING ERRCODE='42501'; END IF;
  SELECT * INTO STRICT i FROM b17.intents WHERE intent_id=p_id FOR UPDATE;
  IF p.tenant_id<>i.tenant_id OR p.principal_id=i.requester THEN RAISE EXCEPTION 'B17_APPROVAL_SCOPE_OR_SEPARATION_DENIED' USING ERRCODE='42501'; END IF;
+ IF p_expected_digest IS NULL OR p_expected_digest<>i.action_digest THEN RAISE EXCEPTION 'B17_APPROVAL_DIGEST_MISMATCH' USING ERRCODE='42501'; END IF;
  IF i.status<>'pending' OR i.expires_at<=clock_timestamp() THEN RAISE EXCEPTION 'B17_NOT_APPROVABLE' USING ERRCODE='55000'; END IF;
  UPDATE b17.intents SET status='approved',approver=p.principal_id WHERE intent_id=p_id; RETURN p_id;
 END \$f\$;
-ALTER FUNCTION b17.approve(uuid) OWNER TO "$ao";
-REVOKE ALL ON FUNCTION b17.approve(uuid) FROM PUBLIC; GRANT EXECUTE ON FUNCTION b17.approve(uuid) TO "$app","$cross","$selfapp";
+ALTER FUNCTION b17.approve(uuid,text) OWNER TO "$ao";
+REVOKE ALL ON FUNCTION b17.approve(uuid,text) FROM PUBLIC; GRANT EXECUTE ON FUNCTION b17.approve(uuid,text) TO "$app","$cross","$selfapp";
 
 -- pg_read_all_stats is isolated in a NOLOGIN verifier. It returns only the
 -- live backend tuple and is callable by the registration function owner only.
@@ -108,7 +109,8 @@ CREATE FUNCTION b17.discover(p_role name,p_instance text)
 RETURNS TABLE(pid integer,started timestamptz,role_name name,dbid oid,dbname name)
 LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path=pg_catalog,b17 AS \$f\$
 BEGIN
- IF session_user<>'$reg' THEN RAISE EXCEPTION 'B17_DISCOVERY_CALLER_DENIED' USING ERRCODE='42501'; END IF;
+ IF current_user<>'$do' OR session_user<>'$reg' THEN RAISE EXCEPTION 'B17_DISCOVERY_CALLER_DENIED' USING ERRCODE='42501'; END IF;
+ IF p_instance<>'$instance' THEN RAISE EXCEPTION 'B17_INSTANCE_SCOPE_MISMATCH' USING ERRCODE='42501'; END IF;
  RETURN QUERY SELECT a.pid,a.backend_start,a.usename,a.datid,a.datname
  FROM pg_catalog.pg_stat_activity a WHERE a.usename=p_role ORDER BY a.pid;
 END \$f\$;
@@ -120,7 +122,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,b17 SET ro
 DECLARE p b17.principals%ROWTYPE;i b17.intents%ROWTYPE;t b17.targets%ROWTYPE;n integer;
 BEGIN
  SELECT * INTO STRICT p FROM b17.principals WHERE login_role=session_user;
- IF p.kind<>'registrar' THEN RAISE EXCEPTION 'B17_REGISTRAR_REQUIRED' USING ERRCODE='42501'; END IF;
+ IF p.kind<>'registrar' OR current_user<>'$ro' OR session_user<>'$reg' THEN RAISE EXCEPTION 'B17_REGISTRAR_REQUIRED' USING ERRCODE='42501'; END IF;
  SELECT * INTO STRICT i FROM b17.intents WHERE intent_id=p_id FOR UPDATE;
  IF i.status='registered' THEN
   IF i.registration_key<>p_key THEN RAISE EXCEPTION 'B17_IDEMPOTENCY_CONFLICT' USING ERRCODE='22023'; END IF;
@@ -176,20 +178,22 @@ for i in {1..100}; do count="$("\${admin[@]}" -At -c "SELECT count(*) FROM pg_st
 if PGPASSWORD="$tp" psql -X -h "$PGHOST" -U "$target" -d "$PGDATABASE" -c "SELECT 1" >/dev/null 2>&1; then echo "B17 failure: NOLOGIN fence failed" >&2; exit 1; fi
 
 request(){ PGPASSWORD="$rp" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$req" -d "$PGDATABASE" -c "SELECT b17.request('$key','Approved synthetic runtime-principal revocation','$1')"; }
-approve(){ PGPASSWORD="$ap" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$app" -d "$PGDATABASE" -c "SELECT b17.approve('$1')"; }
+approve(){ PGPASSWORD="$ap" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$app" -d "$PGDATABASE" -c "SELECT b17.approve('$1','$2')"; }
 register(){ PGPASSWORD="$gp" psql -X -At -F '|' -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$1','$2')"; }
 
 id="$(request self-key-0001)"
-if PGPASSWORD="$sp" psql -X -h "$PGHOST" -U "$selfapp" -d "$PGDATABASE" -c "SELECT b17.approve('$id')" >/dev/null 2>&1; then echo "B17 failure: same-principal self-approval" >&2; exit 1; fi
+if PGPASSWORD="$sp" psql -X -h "$PGHOST" -U "$selfapp" -d "$PGDATABASE" -c "SELECT b17.approve('$id','invalid-digest')" >/dev/null 2>&1; then echo "B17 failure: same-principal self-approval" >&2; exit 1; fi
 if PGPASSWORD="$cp" psql -X -h "$PGHOST" -U "$cross" -d "$PGDATABASE" -c "SELECT b17.approve('$id')" >/dev/null 2>&1; then echo "B17 failure: cross-tenant approval" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','unapproved-key')" >/dev/null 2>&1; then echo "B17 failure: unapproved registration" >&2; exit 1; fi
-approve "$id" >/dev/null
+digest="$(${String.raw`${admin[@]}`} -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$id'")"
+if PGPASSWORD="$ap" psql -X -h "$PGHOST" -U "$app" -d "$PGDATABASE" -c "SELECT b17.approve('$id','wrong-digest')" >/dev/null 2>&1; then echo "B17 failure: altered approval digest accepted" >&2; exit 1; fi
+approve "$id" "$digest" >/dev/null
 "\${admin[@]}" -c "UPDATE b17.intents SET environment='production' WHERE intent_id='$id'" >/dev/null
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','wrong-env-key')" >/dev/null 2>&1; then echo "B17 failure: wrong environment accepted" >&2; exit 1; fi
 "\${admin[@]}" -c "UPDATE b17.intents SET environment='test',expires_at=clock_timestamp()-interval '1 second' WHERE intent_id='$id'" >/dev/null
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','expired-key')" >/dev/null 2>&1; then echo "B17 failure: expired intent accepted" >&2; exit 1; fi
 
-id="$(request runtime-key-0002)"; approve "$id" >/dev/null
+id="$(request runtime-key-0002)"; approve "$id" "$digest" >/dev/null
 result="$(register "$id" registration-key-0002)"
 IFS='|' read -r receipt n <<< "$result"
 [[ "$n" == "2" ]] || { echo "B17 failure: expected two discovered sessions, result=$result" >&2; exit 1; }

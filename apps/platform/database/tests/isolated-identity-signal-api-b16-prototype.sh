@@ -9,6 +9,7 @@ set -euo pipefail
 admin_psql=(psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE")
 suffix="$(openssl rand -hex 6)"
 owner="cp_b16_signal_owner_${suffix}"
+verifier="cp_b16_identity_verifier_${suffix}"
 operator="cp_b16_signal_operator_${suffix}"
 target="cp_b16_signal_target_${suffix}"
 other="cp_b16_signal_other_${suffix}"
@@ -33,6 +34,7 @@ DROP ROLE IF EXISTS "$operator";
 DROP ROLE IF EXISTS "$target";
 DROP ROLE IF EXISTS "$other";
 DROP ROLE IF EXISTS "$owner";
+DROP ROLE IF EXISTS "$verifier";
 SQL
 }
 trap cleanup EXIT
@@ -41,6 +43,9 @@ trap cleanup EXIT
 CREATE ROLE "$owner" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
   INHERIT NOREPLICATION NOBYPASSRLS;
 GRANT pg_signal_backend TO "$owner";
+CREATE ROLE "$verifier" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+  INHERIT NOREPLICATION NOBYPASSRLS;
+GRANT pg_read_all_stats TO "$verifier";
 CREATE ROLE "$operator" LOGIN PASSWORD 'operator-test-only'
   NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$target" LOGIN PASSWORD :'target_password'
@@ -63,6 +68,32 @@ REVOKE ALL ON b16.termination_queue FROM PUBLIC;
 GRANT USAGE ON SCHEMA b16 TO "$owner";
 GRANT SELECT (backend_pid, backend_start, target_role, target_datid, target_database),
       DELETE ON b16.termination_queue TO "$owner";
+GRANT USAGE ON SCHEMA b16 TO "$verifier";
+
+-- Isolate broad statistics visibility in a NOLOGIN role that has no signal
+-- capability. Only the signal-function owner can call this boolean verifier.
+CREATE FUNCTION b16.backend_identity_matches(
+  p_backend_pid integer, p_backend_start timestamptz, p_target_role name,
+  p_target_datid oid, p_target_database name
+) RETURNS boolean
+LANGUAGE sql
+SECURITY DEFINER
+STABLE
+SET search_path = pg_catalog
+AS \\$function\\$
+  SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_stat_activity a
+    WHERE a.pid = p_backend_pid
+      AND a.backend_start IS NOT DISTINCT FROM p_backend_start
+      AND a.usename IS NOT DISTINCT FROM p_target_role
+      AND a.datid IS NOT DISTINCT FROM p_target_datid
+      AND a.datname IS NOT DISTINCT FROM p_target_database
+  );
+\\$function\\$;
+ALTER FUNCTION b16.backend_identity_matches(integer,timestamptz,name,oid,name)
+  OWNER TO "$verifier";
+REVOKE ALL ON FUNCTION b16.backend_identity_matches(integer,timestamptz,name,oid,name) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION b16.backend_identity_matches(integer,timestamptz,name,oid,name) TO "$owner";
 
 CREATE FUNCTION b16.terminate_registered_backend(p_backend_pid integer)
 RETURNS boolean
@@ -77,10 +108,7 @@ DECLARE
   registered_role name;
   registered_datid oid;
   registered_database name;
-  observed_start timestamptz;
-  observed_role name;
-  observed_datid oid;
-  observed_database name;
+  identity_matches boolean;
   terminated boolean;
 BEGIN
   -- Consume atomically. Any identity mismatch raises inside this statement,
@@ -94,16 +122,15 @@ BEGIN
     RAISE EXCEPTION 'B16_UNREGISTERED_BACKEND' USING ERRCODE = '42501';
   END IF;
 
-  SELECT a.backend_start, a.usename, a.datid, a.datname
-    INTO observed_start, observed_role, observed_datid, observed_database
-  FROM pg_catalog.pg_stat_activity a
-  WHERE a.pid = p_backend_pid;
+  -- The verifier owns pg_read_all_stats, but has no signalling privilege.
+  -- It returns only a tuple-match boolean and is executable only by this
+  -- NOLOGIN signal owner, not by the application operator.
+  SELECT b16.backend_identity_matches(
+    p_backend_pid, registered_start, registered_role,
+    registered_datid, registered_database
+  ) INTO identity_matches;
 
-  IF observed_start IS NULL
-     OR observed_start IS DISTINCT FROM registered_start
-     OR observed_role IS DISTINCT FROM registered_role
-     OR observed_datid IS DISTINCT FROM registered_datid
-     OR observed_database IS DISTINCT FROM registered_database THEN
+  IF NOT COALESCE(identity_matches, false) THEN
     RAISE EXCEPTION 'B16_BACKEND_INCARNATION_OR_IDENTITY_MISMATCH'
       USING ERRCODE = '42501';
   END IF;
@@ -162,6 +189,20 @@ BEGIN
              JOIN pg_roles child ON child.oid=m.member
              WHERE child.rolname='$owner' AND m.roleid <> 'pg_signal_backend'::regrole) THEN
     RAISE EXCEPTION 'B16 failure: signal owner has unexpected role memberships';
+  END IF;
+  IF NOT pg_has_role('$verifier', 'pg_read_all_stats', 'MEMBER')
+     OR pg_has_role('$verifier', 'pg_signal_backend', 'MEMBER')
+     OR pg_has_role('$verifier', 'pg_monitor', 'MEMBER') THEN
+    RAISE EXCEPTION 'B16 failure: verifier role capabilities are incorrect';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_auth_members m
+             JOIN pg_roles child ON child.oid=m.member
+             WHERE child.rolname='$verifier' AND m.roleid <> 'pg_read_all_stats'::regrole) THEN
+    RAISE EXCEPTION 'B16 failure: verifier has unexpected role memberships';
+  END IF;
+  IF has_function_privilege('$operator',
+       'b16.backend_identity_matches(integer,timestamp with time zone,name,oid,name)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'B16 failure: operator can call identity verifier directly';
   END IF;
 END
 \$assert\$;

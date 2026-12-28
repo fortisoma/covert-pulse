@@ -10,6 +10,12 @@ COVERT PULSE is the first contractor-specific commercial proving ground for MERI
 - PREMA LATTICE: shared identity, tenant isolation, database and governance infrastructure.
 - GENSHI: governed agent orchestration.
 
+## Verified PREMA integration evidence
+
+The linked GitHub account exposes seven FORTISOMA repositories and no standalone MERIDIAN repository. MERIDIAN architecture and engineering branches exist in `fortisoma/prema-lattice`, including `architecture/meridian-adaptive-growth-v0-1`, `architecture/acquira-meridian-boundary-reconciliation-v0-1`, and `feat/meridian-gtm-event-contract`.
+
+PREMA issue #636, MERIDIAN GTM Engineering — Shared Infrastructure Integration Contract, identifies MERIDIAN as owner of commercial workflows and revenue engineering, including opportunity progression and follow-up. It also identifies PROMEQUANT as owner of intelligence, measurement and attribution. This is architectural evidence, not verification of an operational enquiry-command API or its receipt semantics.
+
 ## Existing provisional implementation
 
 | Component | Disposition |

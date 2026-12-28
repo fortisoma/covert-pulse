@@ -109,6 +109,14 @@ try {
   const publicExec = await admin.query("SELECT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(COALESCE(p.proacl, acldefault('f',p.proowner))) a WHERE p.oid='b9.mutate(uuid,text)'::regprocedure AND a.grantee=0 AND a.privilege_type='EXECUTE') allowed");
   assert.equal(publicExec.rows[0].allowed, false, "PUBLIC must not execute mutation API");
   assert.equal((await admin.query("SELECT pg_get_userbyid(proowner) owner FROM pg_proc WHERE oid='b9.mutate(uuid,text)'::regprocedure")).rows[0].owner, "b9_api_owner");
+  const authorityOperatorRole = (await admin.query("SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication FROM pg_roles WHERE rolname='b9_authority_operator'")).rows[0];
+  assert.deepEqual(authorityOperatorRole, { rolcanlogin: true, rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false });
+  assert.equal((await admin.query("SELECT count(*)::int n FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname='b9_authority_operator')")).rows[0].n, 0, "authority operator must not inherit any role");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM pg_auth_members WHERE roleid=(SELECT oid FROM pg_roles WHERE rolname='b9_authority_operator')")).rows[0].n, 0, "no role may inherit authority operator");
+  for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"]) {
+    assert.equal((await admin.query("SELECT has_table_privilege('b9_authority_operator','b9.tenant_identity',$1) allowed", [privilege])).rows[0].allowed, false, "authority operator unexpectedly has direct " + privilege);
+  }
+  assert.equal((await admin.query("SELECT has_table_privilege('b9_authority_operator','b9.enquiries','SELECT') allowed")).rows[0].allowed, false);
   const authorityOwner = (await admin.query("SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication FROM pg_roles WHERE rolname='b9_authority_owner'")).rows[0];
   assert.deepEqual(authorityOwner, { rolcanlogin: false, rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false });
   assert.equal((await admin.query("SELECT count(*)::int n FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname='b9_authority_owner')")).rows[0].n, 0);
@@ -179,7 +187,7 @@ try {
     await blocked;
     await second.query("ROLLBACK");
     assert.equal(await value(rowA), "tenant-a-record");
-    console.log("B10 PASS: both authority orderings for", column);
+    console.log("B11 PASS: authority API enforced both concurrency orderings for", column);
   }
   await reset();
   for (const isolation of ["REPEATABLE READ", "SERIALIZABLE"]) {
@@ -206,7 +214,7 @@ try {
   await timed.query("ROLLBACK");
   await held.query("ROLLBACK");
   assert.equal(await value(rowA), "tenant-a-record");
-  console.log("B10 PASS: authenticated mutation, authority ordering, isolation rejection, rollback and timeout");
+  console.log("B10 PASS: authenticated mutation, isolation rejection, rollback and timeout");\n  console.log("B11 PASS: revocation-only authority API, separate least-privilege owner/operator, direct-DML denial and both concurrency orderings");
 } finally {
   for (const c of clients) { try { await c.query("ROLLBACK"); } catch {} c.release(); }
   await a.end(); await b.end(); await authorityOperator.end();

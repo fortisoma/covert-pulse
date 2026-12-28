@@ -35,3 +35,18 @@ test("withdraws an issued quote with a version guard and audit evidence",async()
   assert.equal(f.audit.at(-1).action,"quote.withdrawn");
   await assert.rejects(f.service.withdraw(owner,{quoteId:q.id,expectedVersion:3}),/Only issued/);
 });
+
+
+test("activity and audit metadata exclude user-entered quotation references",async()=>{
+  const f=fixture();
+  const reference="PRIVATE-QUOTE-REF-07123456789";
+  const q=await f.service.create(owner,{enquiryId:"enquiry-a",reference,description:"Private scope",amountMinor:100});
+  assert.equal(q.reference,reference);
+  assert.equal(f.activity[0].summary,"Draft quotation created");
+  assert.equal(JSON.stringify(f.activity).includes(reference),false);
+  assert.equal(JSON.stringify(f.audit).includes(reference),false);
+  await f.service.issue(owner,{quoteId:q.id,expectedVersion:1});
+  await f.service.decide(owner,{quoteId:q.id,expectedVersion:2,decision:"accepted"});
+  assert.equal(JSON.stringify(f.activity).includes(reference),false);
+  assert.equal(JSON.stringify(f.audit).includes(reference),false);
+});

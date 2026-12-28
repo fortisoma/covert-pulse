@@ -180,8 +180,10 @@ try {
     $actor$;
   `;
   await admin.query(functionSql);
+  await admin.query('GRANT CREATE ON SCHEMA "' + schema + '" TO "' + owner + '"');
   await admin.query('ALTER FUNCTION "' + schema + '".verified_tenant_id() OWNER TO "' + owner + '"');
   await admin.query('ALTER FUNCTION "' + schema + '".verified_user_id() OWNER TO "' + owner + '"');
+  await admin.query('REVOKE CREATE ON SCHEMA "' + schema + '" FROM "' + owner + '"');
   await admin.query('GRANT SELECT ON "' + schema + '".signing_keys TO "' + owner + '"');
   await admin.query('GRANT SELECT, INSERT ON "' + schema + '".nonce_claims TO "' + owner + '"');
   await admin.query('REVOKE ALL ON ALL TABLES IN SCHEMA "' + schema + '" FROM PUBLIC, "' + runtimeRole + '"');

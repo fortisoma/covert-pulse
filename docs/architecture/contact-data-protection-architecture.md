@@ -230,6 +230,6 @@ Define retention classes and deadlines per data category and purpose, with a doc
 | Retention/erasure | No lifecycle implementation found | Not implemented; production gate |
 | Backups/restore | No deployment evidence in repository | Unverified; production gate |
 
-The next implementation should not invent a logger, export provider, deletion policy or backup system before their owners and operational dependencies are selected. The bounded next step is an explicit retention/data-lifecycle decision record, including the treatment of append-only audit and payment evidence, followed by an approved testable policy. Until then, the platform must remain without production contact-data routes or real customer-data processing.
+The next implementation should not invent a logger, export provider, deletion policy or backup system before their owners and operational dependencies are selected. The retention/data-lifecycle decision record is now drafted at [`contact-data-retention-decision-record.md`](./contact-data-retention-decision-record.md). It defines the policy decisions and acceptance evidence still requiring human approval; it does not select retention periods or authorise implementation. Until then, the platform must remain without production contact-data routes or real customer-data processing.
 
 **Review status:** Repository source review completed for the above paths. Deployment/provider sinks remain outside the available repository evidence. No production readiness or legal compliance claim is made.

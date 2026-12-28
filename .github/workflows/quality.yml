@@ -195,6 +195,14 @@ jobs:
           PGDATABASE: covert_pulse_test
         run: |
           node apps/platform/database/tests/authenticated-mutation-b10-prototype.mjs
+      - name: Prototype dual-control authority approval (B12; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/dual-control-authority-b12-prototype.mjs
       - name: Prototype signed tenant-context verification (HMAC; disposable proof only)
         env:
           PGPASSWORD: postgres

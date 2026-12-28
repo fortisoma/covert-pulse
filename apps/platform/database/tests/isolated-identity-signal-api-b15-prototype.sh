@@ -58,7 +58,7 @@ CREATE TABLE b15.termination_queue (
 ALTER TABLE b15.termination_queue OWNER TO postgres;
 REVOKE ALL ON b15.termination_queue FROM PUBLIC;
 GRANT USAGE ON SCHEMA b15 TO "$owner";
-GRANT SELECT (target_role), DELETE ON b15.termination_queue TO "$owner";
+GRANT SELECT (backend_pid, target_role), DELETE ON b15.termination_queue TO "$owner";
 
 CREATE FUNCTION b15.terminate_registered_backend(p_backend_pid integer)
 RETURNS boolean
@@ -130,6 +130,7 @@ BEGIN
     RAISE EXCEPTION 'B15 failure: signal owner has unnecessary queue write privileges';
   END IF;
   IF has_table_privilege('$owner', 'b15.termination_queue', 'SELECT')
+     OR NOT has_column_privilege('$owner', 'b15.termination_queue', 'backend_pid', 'SELECT')
      OR NOT has_column_privilege('$owner', 'b15.termination_queue', 'target_role', 'SELECT')
      OR has_table_privilege('$owner', 'b15.termination_queue', 'DELETE') IS NOT TRUE THEN
     RAISE EXCEPTION 'B15 failure: signal owner queue privileges are not column-minimal';

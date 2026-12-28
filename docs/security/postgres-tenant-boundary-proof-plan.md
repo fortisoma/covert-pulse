@@ -625,9 +625,77 @@ This is a prototype privilege boundary, not a claim that `pg_read_all_stats` is 
 
 The B16 runner is integrated into the PostgreSQL 16 tenant-isolation workflow. Acceptance requires both push and pull-request PostgreSQL jobs to execute the B16 PASS assertion on the same exact source head, while all pre-existing checks remain green. Browser/build workflow completion is tracked separately.
 
-**Status: B16 implementation and privilege-separation correction committed; exact-head CI verification pending.** The initial push run `52300458773` and pull-request run `52300466379` both failed the positive control because the original signal owner could not see the target's `backend_start`. The correction is committed in `a63adaf568fceccfa638c537d9ac7b2765fe00fa` and `d7e085ee589a76ad15ec819940fd3ac853b6daf8`. A further negative control explicitly attempts termination under `SET ROLE` to the verifier and requires permission denial (`360c1a083d52f3e71bf79b0e184401c439317c43`). None of these corrections is considered verified until fresh exact-head CI completes. No production role, grant, credential, migration, deployment or customer-data access is authorised.
+**Status: B16 disposable prototype implemented and exact-head CI-verified.** Exact tested head: `41d35c9dff41b0639e3bb3440fe5366ee9acb954`. Push workflow `52301421932`: PostgreSQL job `161749156057` and build-and-test job `161749155385` both passed. Pull-request workflow `52301428403`: PostgreSQL job `161749171521` and build-and-test job `161749172315` both passed. The initial push run `52300458773` and pull-request run `52300466379` failed the positive control because the original signal owner could not see the target's `backend_start`. The correction is committed in `a63adaf568fceccfa638c537d9ac7b2765fe00fa` and `d7e085ee589a76ad15ec819940fd3ac853b6daf8`. A further negative control explicitly attempts termination under `SET ROLE` to the verifier and requires permission denial (`360c1a083d52f3e71bf79b0e184401c439317c43`). The shell-heredoc delimiter correction is committed in `41d35c9dff41b0639e3bb3440fe5366ee9acb954`. No production role, grant, credential, migration, deployment or customer-data access is authorised.
 
 ### Residual boundary
 
 The disposable superuser still discovers and registers the identity tuple. The live-tuple comparison and subsequent `pg_terminate_backend(pid)` call are separate PostgreSQL operations; this prototype does not prove an atomic compare-and-signal primitive or eliminate every theoretical PID-reuse race between those operations. It rejects stale queued incarnations observed at validation time, but must not be represented as a formal race-free guarantee. This proof does not establish a trusted production discovery/registration controller, race-free fleet-wide discovery, role NOLOGIN fencing, credential rotation, dual-control approval, durable audit, pooler invalidation, cross-database coordination, or a production revocation SLA. The `pg_signal_backend` capability and the separate statistics-verifier trust component both require independent security review. A CI pass is prototype evidence, not production approval.
 
+
+
+## 20. B17 — trusted discovery and constrained registration (design gate; not implemented)
+
+**Objective:** remove the disposable-superuser registration dependency without giving an application-facing identity or revocation operator unrestricted authority to enqueue arbitrary PostgreSQL PIDs.
+
+**Status:** architecture exploration only. No role, table, function, grant, migration or production authority is approved by this section.
+
+### 20.1 Required authority separation
+
+B17 must distinguish four authorities, with no single application-facing principal able to discover arbitrary sessions, create arbitrary termination authorisations, and signal sessions:
+
+1. **Discovery / identity-verification authority.** A dedicated `NOLOGIN` statistics-reader role may own narrowly scoped SECURITY DEFINER functions that inspect `pg_stat_activity` and return or compare only the backend identity fields required by the lifecycle controller. It must have no `pg_signal_backend`, no termination-queue access, and no authority-registry mutation. Its underlying `pg_read_all_stats` membership is broad and must be treated as a privileged trust component, not described as a narrow PostgreSQL grant. The application operator must not receive direct statistics access.
+2. **Registration authority.** A separate registration-function owner may create termination-queue rows only from a durable, independently authorised lifecycle intent. It must not have `pg_signal_backend`, `pg_read_all_stats`, role-administration attributes, or general table mutation. Its only queue write should be the minimum INSERT capability required by the registration function; queue rows must be constrained by uniqueness and immutable intent binding.
+3. **Execution authority.** The B16 signal-function owner remains separate: `NOLOGIN`, the required `pg_signal_backend` capability, and only the exact queue read/delete privileges needed to consume and execute a registered tuple. It must not approve or register intents and must not administer login roles.
+4. **Approval authority.** Sensitive revocation intents must be created and independently approved through the separately authenticated requester/approver pattern proven synthetically in B12/B13. Requester and approver identities must be bound to authenticated PostgreSQL `session_user` mappings; self-approval and cross-tenant approval remain rejected. Approval must bind to the exact immutable action digest and environment.
+
+The application-facing registration login should receive EXECUTE on a single registration API only. It must not be able to call the statistics reader, verifier, queue table, approval tables or signal function directly.
+
+### 20.2 Registration must accept an intent, not a PID
+
+The registration API must not accept a caller-supplied PID or backend identity tuple as authority. It should accept only an opaque, stable lifecycle-intent identifier plus an idempotency key. Within one transaction, the protected function must:
+
+- resolve the authenticated registration principal from `session_user`;
+- load and validate an approved, unexpired, not-yet-registered intent;
+- verify environment, tenant, target principal/role, action, reason, approval digest, approver separation and revocation scope;
+- derive the target database login role from a protected principal-to-database-role mapping, not from caller input;
+- invoke the restricted discovery function to obtain the current live backend tuple(s) for that exact mapped role/database scope;
+- reject ambiguity, unsupported shared-role scope, missing target sessions or stale lifecycle generation rather than guessing;
+- insert exact B16 tuples together with intent ID, target identity, discovery timestamp and a one-time registration ID;
+- atomically claim the intent and append an audit event, with unique constraints that make exact retries idempotent and altered-payload key reuse fail;
+- return only a bounded registration receipt, not arbitrary statistics or queue contents.
+
+A shared database login used concurrently by multiple human principals cannot, by itself, identify which human owns each PostgreSQL backend. Caller-settable `application_name`, custom GUCs, client-supplied PIDs and unverified connection metadata are not acceptable substitutes. If a principal cannot be mapped to an independently authenticated, sufficiently isolated database identity or a separately verified backend-binding capability, B17 must reject per-principal backend registration. It may only use a separately approved role-wide revocation scope whose blast radius is explicit.
+
+### 20.3 Transaction and concurrency requirements
+
+- Intent approval, registration claim, queue insertion and audit append must be atomic or use a durable idempotent state machine with explicit uncertain-commit recovery.
+- A concurrent duplicate registration must yield one durable registration and the same receipt for an exact retry; changed intent content under the same idempotency key must be rejected.
+- Discovery and registration must be bound to the same current intent and lifecycle generation. If the target authority changes between discovery and registration, the operation must reject or be fenced by a shared, documented authority lock.
+- Registration expiry and queue expiry must be explicit. Expired, superseded, revoked, already-consumed and environment-mismatched intents must fail closed.
+- The design must state whether it authorises one observed backend or all backends for a target database identity. Partial discovery must never be reported as complete fleet-wide revocation.
+- No claim of race-free PID handling is permitted. B16 still performs identity comparison and `pg_terminate_backend(pid)` as separate operations. A future design must either obtain a genuinely atomic compare-and-signal primitive, prove a safe PostgreSQL-native fencing protocol under PID reuse, or retain this as a documented residual risk with a bounded, reviewed threat statement.
+
+### 20.4 Required B17 disposable proof
+
+Before implementation is considered complete, add negative and positive PostgreSQL 16 tests proving:
+
+1. An unapproved, expired, rejected, already-consumed or wrong-environment intent cannot create a queue row.
+2. A requester cannot approve their own intent; a cross-tenant approver cannot approve it; approval is bound to the exact action digest.
+3. A caller cannot register a caller-chosen PID, role, database, tenant or target principal.
+4. A registration principal cannot call discovery/verifier functions, read statistics, inspect queue rows, invoke the signal API directly, or terminate a backend.
+5. The discovery/verifier role cannot insert, update or delete queue rows, approve intents, administer roles or terminate backends.
+6. The registration owner cannot inspect arbitrary `pg_stat_activity`, signal sessions, mutate approval records or change target mappings.
+7. The execution owner cannot create or approve registrations, inspect unrelated lifecycle intents, or administer login roles.
+8. Duplicate registration is idempotent; altered intent/key reuse is rejected; transaction rollback leaves no partial queue/audit/claim state.
+9. A target role with multiple live sessions is handled according to an explicit all-sessions or single-session policy; partial discovery and concurrent connection creation are detected or conservatively reported as incomplete.
+10. Shared database-role ambiguity fails closed for principal-specific revocation.
+11. Direct privilege, role-membership, PUBLIC EXECUTE, schema CREATE, default-privilege, SECURITY DEFINER `search_path`, RLS and function-owner assertions cover every new object.
+12. Audit records identify requester, approver, registration actor, target identity, exact backend tuple, reason, environment, intent digest, timestamps and outcome, with append-only grants and explicit limits against owner/superuser tampering.
+
+Run the proof only against a disposable PostgreSQL 16 service with synthetic roles and data. Require exact-head push and PR CI, then independent review of the role graph, function bodies, grants, queue semantics and residual PID race. B17 passing CI would be prototype evidence only.
+
+### 20.5 Explicit non-goals and gates
+
+B17 does not authorise production provisioning, production role changes, credential rotation, secrets handling, a live identity provider, production migrations, deployment, customer-data processing or a production revocation SLA. Human approval remains required for any production or permission change.
+
+B17 should not begin implementation until the B16 result is recorded and the registration intent schema, target-identity model, all-session semantics, shared-role limitations and atomicity strategy are reviewed. If the selected identity architecture cannot bind a human/session to a database backend without trusting caller-controlled metadata, the correct result is to block principal-specific registration rather than weaken the trust boundary.

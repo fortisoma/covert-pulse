@@ -67,7 +67,7 @@ function fixture(options = {}) {
     repository,
     clock: () => new Date("2026-07-02T12:00:00.000Z"),
     idFactory: () => "generated-" + (++sequence),
-    verifyEvaluation: async ({ principal, evaluation: result }) => {
+    verifyEvaluation: async ({ principal, evaluation: result, input }) => {
       if (result?.tenantId !== principal.tenantId || result?.status !== "review_required") return false;
       return {
         verified: true,
@@ -75,19 +75,19 @@ function fixture(options = {}) {
         record: {
           tenantId: principal.tenantId,
           recordId: result.recordId,
-          recordClass: "enquiry_contact",
+          recordClass: options.recordClass ?? "enquiry_contact",
           purpose: "contractor_enquiry_follow_up",
           version: 4
         },
-        policy: { policyId: result.policyId, version: result.policyVersion, digest: "a".repeat(64) },
-        recordClassApproved: true,
+        policy: { policyId: result.policyId, version: result.policyVersion, digest: options.policyDigest ?? "a".repeat(64) },
+        recordClassApproved: options.recordClassApproved ?? true,
         legalHoldVerified: true,
         restrictionVerified: true,
         evaluationId: "evaluation-1",
         evaluatorVersion: "retention-evaluator/1",
         evaluatedAt: "2026-07-02T12:00:00.000Z",
-        holdEvidenceRef: "governance://holds/check/1",
-        restrictionEvidenceRef: "governance://restrictions/check/1"
+        holdEvidenceRef: options.holdEvidenceRef ?? "governance://holds/check/1",
+        restrictionEvidenceRef: options.restrictionEvidenceRef ?? "governance://restrictions/check/1"
       };
     }
   });
@@ -220,13 +220,15 @@ test("rejects blocked, not-due, or destructive-authorised evaluator results", as
 
 test("requires verified hold and restriction evidence and a policy digest", async () => {
   const { service } = fixture();
+  const missingHold = fixture({ holdEvidenceRef: null }).service;
+  const badDigest = fixture({ policyDigest: "not-a-digest" }).service;
   await assert.rejects(service.createReview(proposer, candidateInput({ legalHoldVerified: false })),
     { code: "RETENTION_EVIDENCE_UNVERIFIED" });
   await assert.rejects(service.createReview(proposer, candidateInput({ restrictionVerified: false })),
     { code: "RETENTION_EVIDENCE_UNVERIFIED" });
-  await assert.rejects(service.createReview(proposer, candidateInput({ holdEvidenceRef: null })),
+  await assert.rejects(missingHold.createReview(proposer, candidateInput()),
     { code: "VALIDATION_ERROR" });
-  await assert.rejects(service.createReview(proposer, candidateInput({ policyDigest: "not-a-digest" })),
+  await assert.rejects(badDigest.createReview(proposer, candidateInput()),
     { code: "VALIDATION_ERROR" });
 });
 
@@ -260,10 +262,9 @@ test("rejects unknown record classes unless the trusted taxonomy attests approva
     { code: "RETENTION_CLASS_UNAPPROVED" });
 });
 \ntest("rejects protected immutable record classes", async () => {
-  const { service } = fixture();
-  await assert.rejects(service.createReview(proposer, candidateInput({
-    recordClass: "payment_ledger"
-  })), { code: "RETENTION_CLASS_PROTECTED" });
+  const { service } = fixture({ recordClass: "payment_ledger" });
+  await assert.rejects(service.createReview(proposer, candidateInput()),
+    { code: "RETENTION_CLASS_PROTECTED" });
 });
 
 test("requires a human tenant principal and blocks cross-tenant candidates", async () => {

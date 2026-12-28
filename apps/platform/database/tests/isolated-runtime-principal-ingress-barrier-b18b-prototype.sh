@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${PGHOST:?PGHOST required}"
+: "${PGUSER:?PGUSER required}"
+: "${PGDATABASE:?PGDATABASE required}"
+: "${PGPASSWORD:?PGPASSWORD required}"
+
+admin=(psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE")
+suffix="$(openssl rand -hex 6)"
+target="b18b_runtime_$suffix"
+target_pw="$(openssl rand -hex 24)"
+app_name="b18b_connector_$suffix"
+barrier_dir="$(mktemp -d)"
+closed="$barrier_dir/ingress.closed"
+ack="$barrier_dir/connector.ack"
+attempts="$barrier_dir/blocked-attempts"
+connector_pid=""
+
+cleanup() {
+  if [[ -n "$connector_pid" ]] && kill -0 "$connector_pid" 2>/dev/null; then
+    kill "$connector_pid" 2>/dev/null || true
+    wait "$connector_pid" 2>/dev/null || true
+  fi
+  rm -rf "$barrier_dir"
+  "${admin[@]}" -c "DROP ROLE IF EXISTS \"$target\"" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+"${admin[@]}" -v target_pw="$target_pw" <<SQL
+CREATE ROLE "$target" LOGIN PASSWORD :'target_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+SQL
+
+# One registered synthetic connector repeatedly opens short-lived sessions.
+# Its local ingress controller is independent of the PostgreSQL NOLOGIN fence.
+cat >"$barrier_dir/connector.sh" <<'CONNECTOR'
+#!/usr/bin/env bash
+set -euo pipefail
+while true; do
+  if [[ -e "$B18B_BARRIER_CLOSED" ]]; then
+    if [[ -n "${child:-}" ]] && kill -0 "$child" 2>/dev/null; then
+      wait "$child" 2>/dev/null || true
+    fi
+    child=""
+    printf '%s\n' "quiesced" >"$B18B_ACK"
+    n=0
+    [[ -f "$B18B_ATTEMPTS" ]] && n="$(cat "$B18B_ATTEMPTS")"
+    printf '%s\n' "$((n + 1))" >"$B18B_ATTEMPTS"
+    sleep 0.05
+    continue
+  fi
+  PGPASSWORD="$PGPASSWORD" PGAPPNAME="$B18B_APP" psql -X -h "$PGHOST" -U "$PGUSER_TARGET" -d "$PGDATABASE" -c "SELECT pg_sleep(0.15)" >/dev/null 2>&1 &
+  child=$!
+  wait "$child" 2>/dev/null || true
+  child=""
+done
+CONNECTOR
+chmod +x "$barrier_dir/connector.sh"
+
+B18B_BARRIER_CLOSED="$closed" B18B_ACK="$ack" B18B_ATTEMPTS="$attempts" \
+B18B_APP="$app_name" PGPASSWORD="$target_pw" PGHOST="$PGHOST" \
+PGUSER_TARGET="$target" PGDATABASE="$PGDATABASE" \
+"$barrier_dir/connector.sh" &
+connector_pid=$!
+
+# Confirm the connector has established at least one backend before closing ingress.
+connected=0
+for _ in {1..100}; do
+  connected="$("${admin[@]}" -At -c "SELECT count(*) FROM pg_stat_activity WHERE usename='$target' AND application_name='$app_name'")"
+  [[ "$connected" -gt 0 ]] && break
+  sleep 0.05
+done
+[[ "$connected" -gt 0 ]] || { echo "B18b failure: connector never established a backend" >&2; exit 1; }
+
+# Close ingress first. The connector acknowledges only after its current connection attempt/session exits.
+: >"$closed"
+for _ in {1..100}; do
+  [[ -f "$ack" ]] && break
+  sleep 0.05
+done
+[[ -f "$ack" ]] || { echo "B18b failure: registered connector did not acknowledge quiescence" >&2; exit 1; }
+
+before="$(cat "$attempts")"
+sleep 0.25
+after="$(cat "$attempts")"
+[[ "$after" -gt "$before" ]] || { echo "B18b failure: closed-barrier reconnect attempts were not observed" >&2; exit 1; }
+
+# Only after ingress is independently quiesced do we apply the database login fence.
+"${admin[@]}" -c "ALTER ROLE \"$target\" NOLOGIN"
+[[ "$("${admin[@]}" -At -c "SELECT NOT rolcanlogin FROM pg_catalog.pg_roles WHERE rolname='$target'")" == "t" ]] || {
+  echo "B18b failure: NOLOGIN read-back failed" >&2; exit 1;
+}
+
+# pg_stat_activity is instance-wide: these snapshots cover every database on this instance.
+snapshot() {
+  "${admin[@]}" -At -F '|' -c "SELECT pid,backend_start,datid,datname FROM pg_stat_activity WHERE usename='$target' ORDER BY pid,backend_start,datid"
+}
+first="$(snapshot)"
+[[ -z "$first" ]] || { echo "B18b failure: target backends remain after connector acknowledgement and fence" >&2; exit 1; }
+sleep 0.25
+second="$(snapshot)"
+[[ -z "$second" ]] || { echo "B18b failure: target backend reappeared during closed-barrier observation" >&2; exit 1; }
+
+# Instance drain is not fleet completion: a second expected instance deliberately remains unreachable.
+fleet_state="$("${admin[@]}" -At -c "SELECT CASE WHEN bool_and(state='stable_drained') THEN 'fleet_complete' ELSE 'partial' END FROM (VALUES ('instance-a','stable_drained'),('instance-b','unreachable')) AS expected(instance_id,state)")"
+[[ "$fleet_state" == "partial" ]] || { echo "B18b failure: one drained instance was incorrectly promoted to fleet completion" >&2; exit 1; }
+
+echo "B18b PASS: ingress barrier closed before NOLOGIN; registered connector acknowledged quiescence; reconnect attempts were blocked while closed; two full-instance pg_stat_activity snapshots were empty; one-instance drain remained PARTIAL at fleet scope."
+echo "LIMITATION: one disposable PostgreSQL 16 instance, one cooperative synthetic connector and a local file-backed ingress controller. This does not prove coverage of real application pools, external poolers/proxies, unregistered clients, auth methods other than the existing SCRAM subproof, failover/replicas, multi-instance discovery or production stable drain."

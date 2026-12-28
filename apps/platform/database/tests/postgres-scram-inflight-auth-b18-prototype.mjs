@@ -179,7 +179,8 @@ async function main() {
   const expectedServerSignature = hmac(serverKey, authMessage).toString("base64");
   sendMessage("p", Buffer.from(`${clientFinalWithoutProof},p=${proof}`, "utf8"));
 
-  let authenticated = false;
+  let authenticationOk = false;
+  let readyForQuery = false;
   let serverFinalSeen = false;
   let authenticationError = "";
   for (;;) {
@@ -199,23 +200,23 @@ async function main() {
         if (serverAttrs.e) throw new Error(`SCRAM server-final error: ${serverAttrs.e}`);
         serverFinalSeen = true;
       } else if (code === 0) {
-        authenticated = true;
+        authenticationOk = true;
       }
     }
-    if (messageType(message) === "Z") break;
+    if (messageType(message) === "Z") { readyForQuery = true; break; }
   }
 
   const activeCount = Number(runPsql(process.env.PGUSER, process.env.PGPASSWORD,
-    `SELECT count(*) FROM pg_catalog.pg_stat_activity WHERE usename='${targetRole}' AND application_name='${applicationName}'`));
+    `SELECT count(*) FROM pg_catalog.pg_stat_activity WHERE usename='${targetRole}' AND backend_type='client backend'`));
   const loginEnabled = runPsql(process.env.PGUSER, process.env.PGPASSWORD,
     `SELECT rolcanlogin FROM pg_catalog.pg_roles WHERE rolname='${targetRole}'`);
 
-  if (authenticated && serverFinalSeen && activeCount > 0 && loginEnabled === "f") {
+  if (authenticationOk && serverFinalSeen && readyForQuery && activeCount > 0 && loginEnabled === "f") {
     console.log("B18 AUTH RACE OBSERVED: SCRAM authentication began before the NOLOGIN fence and completed afterwards; an ingress/authentication barrier is required.");
-  } else if (!authenticated && activeCount === 0 && loginEnabled === "f" && /not permitted to log in|cannot log in/i.test(authenticationError)) {
-    console.log("B18 AUTH RACE NOT OBSERVED: PostgreSQL rejected the paused SCRAM attempt after the NOLOGIN fence. This does not replace the independent ingress barrier or prove all connection paths.");
+  } else if (authenticationOk && serverFinalSeen && !readyForQuery && activeCount === 0 && loginEnabled === "f" && /not permitted to log in|cannot log in/i.test(authenticationError)) {
+    console.log("B18 AUTH RACE NOT OBSERVED: SCRAM proof reached AuthenticationOk, but PostgreSQL rejected session startup after the NOLOGIN fence and before ReadyForQuery; no target backend was established. This does not replace the independent ingress barrier or prove all connection paths.");
   } else {
-    throw new Error(`Unexpected paused-authentication result: authenticated=${authenticated}, serverFinal=${serverFinalSeen}, active=${activeCount}, rolcanlogin=${loginEnabled}, error=${authenticationError}`);
+    throw new Error(`Unexpected paused-authentication result: authenticationOk=${authenticationOk}, readyForQuery=${readyForQuery}, serverFinal=${serverFinalSeen}, active=${activeCount}, rolcanlogin=${loginEnabled}, error=${authenticationError}`);
   }
 
   if (authenticated) {

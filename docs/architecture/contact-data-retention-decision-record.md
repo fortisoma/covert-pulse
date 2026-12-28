@@ -104,3 +104,22 @@ Implementation must not begin until the policy decisions above identify the rele
 **Operational:** none of the above lifecycle capabilities.
 
 The next gate is a human-reviewed decision on R-01 through R-10. Only after those decisions are approved should engineering translate the selected policies into schema constraints, domain contracts, tenant-scoped commands, background execution and end-to-end acceptance tests.
+
+## 9. Non-destructive engineering increment (28 December 2026)
+
+Added `apps/platform/src/domain/retention-review.mjs` with a pure retention-review evaluator and `retention-review.test.mjs` regression coverage.
+
+The evaluator:
+- Requires an explicitly supplied policy marked approved, with policy ID/version, scope, accountable approver, approval timestamp and evidence reference.
+- Requires an exact record-class and purpose match; no implicit/default retention duration exists.
+- Supports only explicit creation-time or purpose-end anchors and a supplied positive duration.
+- Fails closed for active or unverified legal-hold states, restricted/unverified records, missing purpose-end timestamps, mismatched scope and policy approval that is not yet effective.
+- Strictly validates explicit-timezone timestamps, calendar dates, clock values and UTC offsets.
+- Returns only opaque tenant/record/policy references, the calculated review date and a candidate action.
+- Marks due records as `review_required` and explicitly returns `destructiveActionAuthorised: false`.
+
+This is deliberately **not** a retention scheduler, repository adapter, rights-request workflow, legal-hold service, erasure command or production authority boundary. The caller must authenticate the policy source and tenant-scoped record snapshot. The result can nominate a record for human review; it cannot authorise deletion or pseudonymisation. No database schema or migration was changed.
+
+The regression suite covers approved/draft policy handling, policy scope mismatch, future approval, active/unverified legal holds, restrictions, missing purpose-end timestamps, not-yet-due and due calculations, creation-time anchoring, invalid durations/actions, strict timestamp parsing, UTC-offset boundary behaviour and non-disclosure of contact fields.
+
+**Status:** Domain contract implemented; CI verification pending for the new branch head. Retention policy decisions R-01 through R-10 remain unapproved, and no destructive lifecycle capability is operational.

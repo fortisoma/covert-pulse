@@ -625,3 +625,22 @@ A promising design is to make resume claim and approval mutation follow the same
 **Status:** conditional lock-order risk identified; concrete claim-adapter lock path not yet verified; no PostgreSQL reproduction; no remediation implemented. Do not describe this as a confirmed deadlock or as deadlock-free.
 
 No PREMA source, migration or PR was modified.
+
+
+
+### Exact resume-controller ordering — 2026-12-28
+
+A further read of PR #629's exact head confirms the resume-side ordering directly in `lib/genshi/langgraph-mission-resume.mjs`:
+
+1. When human approval is required, call `acquireHumanApprovalExecutionPermit(...)`.
+2. Validate the returned permit with `approvalPermit.assertValid()`.
+3. Only after permit acquisition, call `claimMissionResume(...)`.
+4. Retain the permit through checkpoint inspection, graph invocation and durable settlement; release it after confirmed settlement (or through the relevant failure/recovery path).
+
+The permit implementation in `lib/genshi/agents/evidence-brief-approval-execution-permit-postgres.mjs` obtains shared session-level advisory locks for the authority and RAIL decision before returning. The approval writer's exclusive transaction locks conflict with those same keys.
+
+This removes ambiguity about the controller's order: **execution permit precedes the injected claim**. It does not remove the remaining uncertainty about the claim adapter. If that adapter acquires the mission lock, the conditional wait cycle described above is directly applicable. If it does not, the cycle is not proven, but the adapter still needs to demonstrate the required mission serialization and atomic claim semantics.
+
+The runtime composition contract in `lib/genshi/agents/evidence-brief-runtime.ts` declares the three functions as mandatory caller-supplied dependencies and forwards them to the resume controller. The composition test supplies in-memory callbacks. The PR #629 changed-file inventory contains no concrete PostgreSQL resume-claim or settlement adapter and no production composition root wiring those dependencies.
+
+**Updated conclusion:** controller lock ordering is source-confirmed; production adapter identity, transaction and mission-lock behaviour remain unverified. No deadlock reproduction has been run, and no remediation is implemented. The next gate remains identification of the exact production adapters and their shared pool/database identity, followed by a real PostgreSQL 16 concurrency test.

@@ -196,8 +196,8 @@ export function createEnquiryService({ repository, clock = () => new Date(), idF
         const now = clock().toISOString();
         const patch = {
           status: toStatus,
-          nextAction: TERMINAL.has(toStatus) ? null : (cleanNextAction ?? current.nextAction),
-          nextActionAt: TERMINAL.has(toStatus) ? null : (cleanNextActionAt ?? current.nextActionAt),
+          nextAction: TERMINAL.has(toStatus) ? null : (nextAction === undefined ? current.nextAction : cleanNextAction),
+          nextActionAt: TERMINAL.has(toStatus) ? null : (nextActionAt === undefined ? current.nextActionAt : cleanNextActionAt),
           updatedAt: now,
           version: current.version + 1
         };

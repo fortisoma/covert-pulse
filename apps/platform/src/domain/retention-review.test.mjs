@@ -102,7 +102,7 @@ test("a released legal hold requires attributable, effective release evidence", 
     evaluatedAt: "2030-01-01T00:00:00.000Z"
   });
   assert.equal(missingEvidence.status, "blocked");
-  assert.equal(missingEvidence.reason, "RETENTION_INPUT_INVALID");
+  assert.equal(missingEvidence.reason, "legal_hold_state_unverified");
 
   const futureRelease = evaluateRetentionReview({
     record: record({ legalHold: {

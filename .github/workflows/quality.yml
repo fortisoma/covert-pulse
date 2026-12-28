@@ -197,6 +197,15 @@ jobs:
         run: |
           bash apps/platform/database/tests/isolated-runtime-principal-fence-b18-prototype.sh
 
+      - name: Prototype B18b ingress barrier and instance-scoped stable drain (one disposable connector only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-runtime-principal-ingress-barrier-b18b-prototype.sh
+
       - name: Prototype transaction-scoped authority ordering (disposable semantics only; not a production design)
         env:
           PGPASSWORD: postgres

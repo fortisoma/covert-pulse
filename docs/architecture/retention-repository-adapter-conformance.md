@@ -95,3 +95,34 @@ The existing `.github/workflows/quality.yml` PostgreSQL job applies the current 
 - Production retention schema/migration, scheduler, destructive executor and customer-data processing: **not authorised**.
 
 This distinction is intentional. The next code increment is the isolated, test-only PostgreSQL conformance fixture and independent-connection harness, after the authenticated database authority contract is confirmed. It must not silently become a production schema or bypass the PREMA authority boundary.
+
+
+## PREMA authenticated-session integration contract — source audit
+
+Source was inspected on 2026-12-28 in PREMA LATTICE PRs #597 and #629. Both remain open, draft and unmerged. PREMA's own `docs/engineering/PREMA-AUTHENTICATED-DATABASE-SESSION-BOUNDARY.md` classifies the boundary as a gated migration contract, not approved for production application; it also states that its PostgreSQL 16 live tests have not yet run in this engineering session. PR #629 strengthens original PostgreSQL login checks in the issuer and privileged writers, but it too remains unmerged and its live PostgreSQL acceptance is unverified.
+
+The PREMA binder source (`lib/genshi/agents/prema-authenticated-database-session.mjs`) imposes the following requirements on any consuming adapter:
+
+1. Begin a transaction at `READ COMMITTED`; reject other isolation levels before protected work.
+2. Bind the short-lived opaque token on the exact checked-out client using `public.prema_bind_authenticated_session($1)`.
+3. Resolve `public.prema_authenticated_session_context()` on that same client and compare all four trusted dimensions: `tenantId`, `ownerRef`, `principalRef`, and `actorRef`.
+4. Perform every protected retention read and write on that same connection/transaction after successful binding. Do not substitute caller-controlled GUCs, pool labels or connection-string names for the database-resolved identity.
+5. Ensure token issuance comes from a canonical authenticated UPGA request context and the dedicated issuer capability. Do not accept a browser-provided token or identity mapping as authority.
+
+### COVERT PULSE identity-model gap
+
+The current COVERT PULSE tenant principal contract supplies `tenantId`, `userId`, `role` and `actorType`. It does not supply PREMA's `ownerRef`, `principalRef` or `actorRef` tuple. The PREMA session runtime derives those values from its issued UPGA request context; it does not define a generic mapping from COVERT PULSE's UUID tenant/user model.
+
+Therefore, adapter implementation must first define and verify a server-side identity mapping between the COVERT PULSE tenant/user/membership and the UPGA tenant/owner/principal/actor references. This mapping must be stable, tenant-scoped, non-client-selectable and independently verified. Do not infer `ownerRef` from `userId`, or `actorRef` from `actorType`, without an approved identity contract.
+
+The existing COVERT PULSE `createPostgresRepository` starts a transaction and sets `app.tenant_id` / `app.user_id` before membership checks. Its transaction mechanics are reusable as implementation reference, including its explicit `POSTGRES_COMMIT_OUTCOME_UNKNOWN` handling and destruction of a connection whose COMMIT acknowledgement is indeterminate. Its custom GUC values are not a substitute for PREMA authenticated-session binding, and its current runtime principal does not yet satisfy the four-dimensional PREMA scope contract.
+
+### Required order before the retention adapter is production-capable
+
+- Resolve the COVERT PULSE ↔ UPGA identity mapping and actor semantics.
+- Verify the PREMA #597 authenticated-session migrations, issuer and RLS behaviour with executable PostgreSQL 16 evidence; resolve the #629 original-login boundary and its live tests.
+- Obtain the separately governed broker login, issuer-role membership, runtime binding privileges and production pool configuration through the appropriate approval process. These are not granted by this COVERT PULSE PR.
+- Add an adapter composition that binds and compares the PREMA session on the same transaction client before invoking the retention service's authoritative `verifyEvaluation` and `verifyCurrentReview` callbacks.
+- Then build the disposable PostgreSQL retention fixture and execute RA-01–RA-12, including independent-connection races, atomic event rollback, tenant-scoped retries and uncertain-COMMIT recovery.
+
+Until these prerequisites are satisfied, the retention PostgreSQL adapter remains **not implemented**, the current principal/GUC repository is not an authenticated retention boundary, and no production schema or migration is authorised.

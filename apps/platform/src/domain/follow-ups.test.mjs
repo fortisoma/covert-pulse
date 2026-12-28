@@ -196,3 +196,26 @@ test('rejects unsafe task versions before completion or cancellation writes', as
   }
   assert.deepEqual(f.calls, []);
 });
+
+
+test("activity and audit records never copy free-text task titles or descriptions", async () => {
+  const f = fixture();
+  const title = "PRIVATE CUSTOMER DETAILS — 07123 456789";
+  const description = "Sensitive enquiry notes that must stay on the task record";
+  const task = await f.service.createTask(owner, {
+    enquiryId: "enquiry-a", title, description, dueAt: "2026-12-27T09:00:00Z"
+  });
+  assert.equal(task.title, title);
+  assert.equal(task.description, description);
+  assert.equal(f.activity[0].summary, "Follow-up task created");
+  assert.equal(JSON.stringify(f.activity).includes(title), false);
+  assert.equal(JSON.stringify(f.audit).includes(title), false);
+  await f.service.completeTask(owner, { taskId: task.id, expectedVersion: 1 });
+  assert.equal(f.activity.at(-1).summary, "Follow-up task completed");
+  assert.equal(JSON.stringify(f.activity).includes(title), false);
+  await f.service.cancelTask(owner, { taskId: (await f.service.createTask(owner, {
+    enquiryId: "enquiry-a", title, dueAt: "2026-12-28T09:00:00Z"
+  })).id, expectedVersion: 1 });
+  assert.equal(f.activity.at(-1).summary, "Follow-up task cancelled");
+  assert.equal(JSON.stringify(f.activity).includes(title), false);
+});

@@ -47,7 +47,7 @@ The adapter must treat the decision ID as tenant-scoped idempotency identity. Wi
 3. The lookup must not disclose a decision from another tenant.
 4. If the client loses its connection during commit, retrying the same decision ID must establish whether the first transaction committed without creating a second decision or event.
 
-Canonical comparison includes decision ID, review ID, tenant ID, decision, reviewer identity, rationale, evidence references and the original decision timestamp. The adapter must not silently replace the original timestamp on retry.
+Canonical comparison includes decision ID, review ID, tenant ID, decision, reviewer identity, rationale, evidence references, the expected review version, the derived terminal outcome and the original decision timestamp. The adapter must not silently replace the original timestamp on retry. The expected version and outcome are persisted with the decision so retries cannot change the precondition or return a contradictory status.
 
 ## Concurrency requirements
 

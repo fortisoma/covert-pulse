@@ -169,3 +169,20 @@ Transaction revalidation compares all six identity references, actor kind, mappi
 Synthetic tests exercise successful transaction-bound revalidation, revocation between preflight and transaction, membership/mapping/authority version drift, missing transaction/context and missing transaction-bound resolver support.
 
 This remains a **synthetic composition contract**, not a production identity authority or database implementation. The repository currently has no selected canonical mapping authority, no transaction-bound UPGA resolver, no approved COVERT↔UPGA mapping, and no live PostgreSQL proof that membership/authority locks or version guards serialize revocation against protected writes. The existing COVERT membership directory's pool-level lookup is not transaction-bound to later protected operations. Therefore this increment does not close the production revocation race; it defines and tests the required fail-closed boundary. Production identity and retention integration remain blocked.
+
+
+
+## 12. Upstream verification snapshot — 2026-12-28
+
+The upstream dependency status was rechecked against the live GitHub pull-request heads and their associated Actions runs.
+
+| Dependency | Inspected head | Observed verification |
+|---|---|---|
+| PREMA PR #597 | `7c7242a996f5a4146a0dfd88ed8f84130efc2a2c` | The PREMA LATTICE quality gates, BRUTALIS Foundation Checks, and GENSHI control-plane/mission-runtime validation workflows completed with failure. |
+| PREMA PR #629 | `8c64b2780f67436050fa08fb12c9756eb7556fea` | The PREMA LATTICE quality gates, RAIL issuer lifecycle writer, and GENSHI control-plane/mission-runtime validation workflows completed with failure. |
+
+Both pull requests remain open, draft and unmerged. The available workflow-job log artifacts could not be retrieved during this inspection, so the precise failing steps and causes are **not established here**. A failed aggregate workflow is not evidence that a particular migration, RLS policy or live PostgreSQL assertion failed; those causes must be taken from the actual job logs or fresh reproducible test output.
+
+The COVERT PULSE PR #4 head `a44e6e7ab856db1c56e5bcdde02003242491daa4` has a completed green workflow run `52402708253`, including both `build-and-test` and `postgres-tenant-isolation`. That verifies COVERT PULSE's current branch checks only. It does not promote PREMA's gated migrations to production-ready status and does not establish a COVERT PULSE ↔ UPGA identity mapping.
+
+**Integration decision:** continue to block production identity/session integration and the retention PostgreSQL adapter. Do not infer the upstream failure cause, merge either PREMA pull request, apply migrations, provision issuer/broker roles, or create a production mapping from this evidence. Resume integration only after the PREMA failures are diagnosed and the required PostgreSQL 16 live acceptance evidence is available, with the canonical UPGA resolver and COVERT PULSE mapping separately approved.

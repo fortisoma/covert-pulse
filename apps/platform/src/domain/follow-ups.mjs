@@ -75,7 +75,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
         await tx.insertFollowUpTask(task);
         await tx.appendActivity({
           id: idFactory(), tenantId: principal.tenantId, enquiryId, actorUserId: principal.userId,
-          eventType: "follow_up_task.created", summary: "Follow-up task created: " + title,
+          eventType: "follow_up_task.created", summary: "Follow-up task created",
           occurredAt: now, metadata: { taskId: task.id, assignedToUserId, dueAt }
         });
         await tx.appendAudit({
@@ -125,7 +125,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
         await tx.appendActivity({
           id: idFactory(), tenantId: principal.tenantId, enquiryId: current.enquiryId,
           actorUserId: principal.userId, eventType: "follow_up_task.completed",
-          summary: "Follow-up task completed: " + current.title, occurredAt: now,
+          summary: "Follow-up task completed", occurredAt: now,
           metadata: { taskId: id, version: updated.version }
         });
         await tx.appendAudit({
@@ -160,7 +160,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
         await tx.appendActivity({
           id: idFactory(), tenantId: principal.tenantId, enquiryId: current.enquiryId,
           actorUserId: principal.userId, eventType: "follow_up_task.cancelled",
-          summary: "Follow-up task cancelled: " + current.title, occurredAt: now,
+          summary: "Follow-up task cancelled", occurredAt: now,
           metadata: { taskId: id, version: updated.version }
         });
         await tx.appendAudit({

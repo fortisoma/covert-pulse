@@ -305,7 +305,7 @@ Therefore, absence from the general `ci.yml` migration list alone does not estab
 
 ### Exact-head migration coverage
 
-| PR / migration | Dedicated source-contract test | Source test invoked by CI | PostgreSQL 16 execution |
+| PR / migration | Dedicated source-contract test | Source test wired into CI | PG16 execution wired into CI |
 |---|---|---|---|
 | #597 / 0051 immutable approval material | Yes | Yes, GENSHI validation command | Yes, isolated mission-lifecycle live test |
 | #597 / 0052 human-authority currentness | Yes | Yes, GENSHI validation command | Yes, explicit general CI sequence |
@@ -322,7 +322,9 @@ Supporting exact-head evidence:
 
 ### Corrected conclusion
 
-The previously reported absence of PostgreSQL 16 execution for PR #597's 0051 and PR #629's 0052 was incorrect. Those migrations are exercised by the separate GENSHI-specific PostgreSQL live-test harness. PR #629's 0052 does not have a separately named source-contract test in the inspected tree, but the live PostgreSQL integration is stronger than source-text inspection alone for its exercised behaviours.
+The previously reported absence of PostgreSQL 16 test coverage for PR #597's 0051 and PR #629's 0052 was incorrect. Both migrations are included in the separate GENSHI-specific PostgreSQL live-test harness. PR #629's 0052 does not have a separately named source-contract test in the inspected tree, but its configured live PostgreSQL integration exercises the installed functions and immutable-row behaviour.
+
+Important qualification: the associated upstream PREMA workflows were reported as failed, and their job logs/step details were unavailable. The source proves that the PG16 tests are wired into the workflows and that the harnesses contain the migration-application and assertions; it does **not** prove those particular CI executions reached or passed those test steps. Treat this as configured coverage, not verified green CI.
 
 The genuine remaining distinction is between **each branch passing its own targeted tests** and **both PR branches being reconciled and tested together as one canonical migration lineage**. The latter is not established by the separate branch workflows.
 
@@ -340,7 +342,7 @@ The exact PR #629 head's `scripts/test-genshi-mission-lifecycle-postgres-live.te
 
 The live test then creates and retrieves an immutable mission specification through the migration-installed database functions and verifies that direct UPDATE and DELETE attempts fail with the expected immutable-contract error.
 
-This confirms that 0052 is not merely listed in a workflow path filter: it is actually read from the checked-out branch and executed against a fresh PostgreSQL 16 database by a test invoked from GENSHI validation.
+This confirms that 0052 is not merely listed in a workflow path filter: the invoked test harness reads it from the checked-out branch and executes it against a fresh PostgreSQL 16 database when that test step runs. Because the upstream workflow result is failed and its step logs are unavailable, completion and success of that CI execution remain unverified.
 
 The test fixture deliberately provisions prerequisite registry tables/roles and a narrow authenticated-session lock contract for its isolated test. It is a controlled integration test, not proof that a production deployment has the same role grants, authenticated session broker, applied migration ledger or runtime composition.
 

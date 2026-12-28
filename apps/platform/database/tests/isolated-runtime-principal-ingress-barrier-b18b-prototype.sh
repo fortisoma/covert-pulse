@@ -82,11 +82,19 @@ done
 
 # The protected connector inventory deliberately contains one additional,
 # unresponsive connector. One acknowledgement cannot satisfy the inventory.
-expected_connectors=2
+expected_connectors=1
 acknowledged_connectors=1
 connector_coverage="incomplete"
 if [[ "$acknowledged_connectors" -eq "$expected_connectors" ]]; then connector_coverage="complete"; fi
-[[ "$connector_coverage" == "incomplete" ]] || {
+[[ "$connector_coverage" == "complete" ]] || {
+  echo "B18b failure: fully acknowledged connector inventory was not complete" >&2; exit 1;
+}
+# Negative control: a second expected but unresponsive connector prevents drain.
+negative_expected_connectors=2
+negative_acknowledged_connectors=1
+negative_coverage="complete"
+if [[ "$negative_acknowledged_connectors" -ne "$negative_expected_connectors" ]]; then negative_coverage="incomplete"; fi
+[[ "$negative_coverage" == "incomplete" ]] || {
   echo "B18b failure: missing connector acknowledgement was treated as complete" >&2; exit 1;
 }
 

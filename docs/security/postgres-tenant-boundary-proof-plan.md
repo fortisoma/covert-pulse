@@ -725,7 +725,7 @@ Run the proof only against a disposable PostgreSQL 16 service with synthetic rol
 
 B17 does not authorise production provisioning, production role changes, credential rotation, secrets handling, a live identity provider, production migrations, deployment, customer-data processing or a production revocation SLA. Human approval remains required for any production or permission change.
 
-B17 should not begin implementation until the B16 result is recorded and the registration intent schema, target-identity model, all-session semantics, shared-role limitations and atomicity strategy are reviewed. If the selected identity architecture cannot bind a human/session to a database backend without trusting caller-controlled metadata, the correct result is to block principal-specific registration rather than weaken the trust boundary.
+Those design gates were satisfied sufficiently to implement the disposable runtime-principal registration prototype: B16 evidence was recorded; the intent and target-identity model were separated; all-session semantics were tested for two existing sessions; shared-role ambiguity remains explicitly out of scope; and intent claim, queue insertion and audit were verified as one transaction. These results do not approve a production implementation. If a future identity architecture cannot bind a human/session to a database backend without trusting caller-controlled metadata, the correct result remains to block principal-specific registration rather than weaken the trust boundary.
 
 
 ### 20.6 B17 prototype implementation boundary (PostgreSQL prototype verified; production gates remain)

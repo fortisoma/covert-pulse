@@ -14,7 +14,7 @@ app_name="b18b_connector_$suffix"
 barrier_dir="$(mktemp -d)"
 closed="$barrier_dir/ingress.closed"
 ack="$barrier_dir/connector.ack"
-attempts="$barrier_dir/blocked-attempts"
+attempts="$barrier_dir/rejected-ingress-requests"
 connector_pid=""
 
 cleanup() {
@@ -31,8 +31,9 @@ trap cleanup EXIT
 CREATE ROLE "$target" LOGIN PASSWORD :'target_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 SQL
 
-# One registered synthetic connector repeatedly opens short-lived sessions.
-# Its local ingress controller is independent of the PostgreSQL NOLOGIN fence.
+# One synthetic connector repeatedly requests short-lived sessions.
+# Its local ingress controller rejects connection-creation requests independently
+# of the PostgreSQL NOLOGIN fence; this is not an external TCP reconnect test.
 cat >"$barrier_dir/connector.sh" <<'CONNECTOR'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -72,7 +73,8 @@ for _ in {1..100}; do
 done
 [[ "$connected" -gt 0 ]] || { echo "B18b failure: connector never established a backend" >&2; exit 1; }
 
-# Close ingress first. The connector acknowledges only after its current connection attempt/session exits.
+# Close ingress first. The connector acknowledges only after its current session exits;
+# subsequent connection-creation requests are rejected locally by the closed barrier.
 : >"$closed"
 for _ in {1..100}; do
   [[ -f "$ack" ]] && break
@@ -101,7 +103,7 @@ if [[ "$negative_acknowledged_connectors" -ne "$negative_expected_connectors" ]]
 before="$(cat "$attempts")"
 sleep 0.25
 after="$(cat "$attempts")"
-[[ "$after" -gt "$before" ]] || { echo "B18b failure: closed-barrier reconnect attempts were not observed" >&2; exit 1; }
+[[ "$after" -gt "$before" ]] || { echo "B18b failure: closed-barrier ingress rejections were not observed" >&2; exit 1; }
 
 # Only after ingress is independently quiesced do we apply the database login fence.
 "${admin[@]}" -c "ALTER ROLE \"$target\" NOLOGIN"
@@ -123,5 +125,5 @@ second="$(snapshot)"
 fleet_state="$("${admin[@]}" -At -c "SELECT CASE WHEN bool_and(state='stable_drained') THEN 'fleet_complete' ELSE 'partial' END FROM (VALUES ('instance-a','stable_drained'),('instance-b','unreachable')) AS expected(instance_id,state)")"
 [[ "$fleet_state" == "partial" ]] || { echo "B18b failure: one drained instance was incorrectly promoted to fleet completion" >&2; exit 1; }
 
-echo "B18b PASS: ingress barrier closed before NOLOGIN; registered connector acknowledged quiescence; a second expected but unresponsive connector kept connector coverage INCOMPLETE; reconnect attempts were blocked while closed; two full-instance pg_stat_activity snapshots were empty; one-instance drain remained PARTIAL at fleet scope."
-echo "LIMITATION: one disposable PostgreSQL 16 instance, one cooperative synthetic connector and a local file-backed ingress controller. This does not prove coverage of real application pools, external poolers/proxies, unregistered clients, auth methods other than the existing SCRAM subproof, failover/replicas, multi-instance discovery or production stable drain."
+echo "B18b PASS: ingress barrier closed before NOLOGIN; registered connector acknowledged quiescence; a fixture negative control with a missing connector acknowledgement remained INCOMPLETE; subsequent connection-creation requests were rejected by the local barrier; two full-instance pg_stat_activity snapshots were empty; one-instance drain remained PARTIAL at fleet scope."
+echo "LIMITATION: one disposable PostgreSQL 16 instance, one cooperative synthetic connector and a local file-backed ingress controller. The local barrier rejects simulated connection-creation requests before any external TCP attempt; the connector inventory and second-instance aggregation are fixture controls. This does not prove coverage of real application pools, external poolers/proxies, unregistered clients, auth methods other than the existing SCRAM subproof, failover/replicas, multi-instance discovery or production stable drain."

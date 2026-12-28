@@ -26,7 +26,7 @@ export function buildFollowUpQueue({ tenantId, enquiries, asOf, limit = 50 }) {
     }
     seen.add(record.id);
     if (!STATUSES.has(record.status)) throw new TypeError("Unknown enquiry status.");
-    if (record.nextActionAt == null || record.nextActionAt === "") continue;
+    if (record.nextActionAt === null) continue;
     if (typeof record.nextActionAt !== "string" ||
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(record.nextActionAt)) {
       throw new TypeError("Invalid follow-up timestamp.");
@@ -48,6 +48,6 @@ export function buildFollowUpQueue({ tenantId, enquiries, asOf, limit = 50 }) {
       dueAt: date.toISOString()
     }));
   }
-  due.sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.enquiryId.localeCompare(b.enquiryId));
+  due.sort((a, b) => (a.dueAt < b.dueAt ? -1 : a.dueAt > b.dueAt ? 1 : a.enquiryId < b.enquiryId ? -1 : a.enquiryId > b.enquiryId ? 1 : 0));
   return Object.freeze({ totalDue: due.length, items: Object.freeze(due.slice(0, limit)) });
 }

@@ -41,11 +41,11 @@ function fixture(options = {}) {
           const current = state.reviews.get(key);
           if (!current || current.version !== version) return false;
           state.reviews.set(key, { ...current, ...structuredClone(changes) });
-          state.decisions.set(changes.decision.decisionId, structuredClone(changes.decision));
+          state.decisions.set(principal.tenantId + ":" + changes.decision.decisionId, structuredClone(changes.decision));
           return true;
         },
         async findRetentionDecisionById(id) {
-          const value = state.decisions.get(id);
+          const value = state.decisions.get(principal.tenantId + ":" + id);
           return value ? structuredClone(value) : null;
         },
         async appendRetentionEvent(event) {
@@ -353,6 +353,32 @@ test("exact decision retry is idempotent and does not append a second event", as
   const second = await service.decide(reviewer, input);
   assert.deepEqual(second, first);
   assert.equal(state.events.length, count);
+});
+
+test("decision identifiers are isolated by tenant and do not disclose another tenant's decision", async () => {
+  const { service, state } = fixture();
+  const reviewA = await createPending(service);
+  await service.decide(reviewer, {
+    reviewId: reviewA.reviewId, decisionId: "tenant-local-decision",
+    decision: "approve", expectedVersion: 1, rationale: "Tenant A review.",
+    evidenceRefs: ["governance://evidence/tenant-a"]
+  });
+
+  const proposerB = { ...proposer, tenantId: "tenant-b" };
+  const reviewerB = { ...reviewer, tenantId: "tenant-b" };
+  const reviewB = await service.createReview(proposerB, candidateInput({
+    evaluation: { ...evaluation, tenantId: "tenant-b" }
+  }));
+  const decisionB = await service.decide(reviewerB, {
+    reviewId: reviewB.reviewId, decisionId: "tenant-local-decision",
+    decision: "reject", expectedVersion: 1, rationale: "Tenant B review.",
+    evidenceRefs: ["governance://evidence/tenant-b"]
+  });
+
+  assert.equal(decisionB.tenantId, "tenant-b");
+  assert.equal(decisionB.reviewId, reviewB.reviewId);
+  assert.equal(decisionB.status, "rejected");
+  assert.equal(state.decisions.size, 2);
 });
 
 test("decision ID reuse with altered content is rejected", async () => {

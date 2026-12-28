@@ -479,3 +479,40 @@ PR #597's inspected mission lifecycle repository does not include this specifica
 5. Add combined PostgreSQL tests for concurrent duplicate creation, conflicting specification retries, rollback between lifecycle/specification calls, uncertain commit recovery, cross-tenant reads and expired/revoked writer privileges.
 
 No migration was applied and no PREMA source or branch was changed.
+
+
+
+## 21. Mission repository database identity and live-test boundary — 2026-12-28
+
+A follow-on source review of PR #629's `mission-lifecycle-postgres.mjs`, its shared authenticated-session helper and the PostgreSQL 16 live harness identified two additional integration facts.
+
+### Repository-level database identity
+
+PR #629 adds `expectedDatabaseIdentity` to `createGenshiMissionLifecyclePostgresRepository`. Construction fails before a pool connection is acquired if the expected `sessionUser` and `currentUser` are absent or malformed. At the start of every repository transaction, the shared binder queries PostgreSQL's `session_user` and `current_user` and compares both with the configured values before it binds the UPGA bearer session. The repository also requires READ COMMITTED and checks the resolved tenant/owner/principal/actor context on the same client.
+
+The #629 unit tests explicitly cover missing expected identity and a substituted login being rejected before `prema_bind_authenticated_session` is called. The inspected #597 repository version accepts no expected database identity parameter and invokes the binder without this explicit identity argument.
+
+**Integration requirement:** migrate every consumer and repository factory to supply the exact expected login/effective role pair. Do not make this optional for compatibility or replace it with a role-name-only check. Verify the actual connection pool role configuration and PostgreSQL role-inheritance behavior in live tests.
+
+### What the PostgreSQL 16 mission-specification live test proves — and does not prove
+
+The inspected live harness applies migration 0052, provisions its isolated database fixtures, creates a lifecycle mission, then calls `prema_genshi_create_mission_specification_v1` directly through `pool.query`. It reads the specification through the scoped function and asserts UPDATE and DELETE rejection.
+
+This is useful real-PostgreSQL evidence for the migration's SQL API and immutability triggers. However, the inspected live test does **not** call `createGenshiMissionLifecyclePostgresRepository.createMission({ specification })`; its lifecycle creation and specification insertion are separate direct pool calls. It therefore does not establish the repository-level same-client/same-transaction composition or rollback atomicity.
+
+The PR #629 repository unit test does assert that the lifecycle creation query precedes the specification query and that both use the repository's transaction client, but its fixture is a simulated PostgreSQL client. This is not a substitute for a real PostgreSQL integration test.
+
+### Required combined acceptance test
+
+Add a PostgreSQL 16 test that:
+1. Creates the repository with a dedicated pool and explicit expected `session_user`/`current_user` pair.
+2. Supplies a real authenticated UPGA session token and trusted four-reference scope.
+3. Calls the repository's `createMission` with a specification, proving both SQL operations use the same checked-out client and transaction.
+4. Forces the specification function to fail and proves the lifecycle row/event also roll back.
+5. Retries the exact request and verifies one lifecycle event and one immutable specification.
+6. Reuses the same mission/idempotency identity with a changed specification and proves a conflict, without changing the original record.
+7. Tests wrong login, wrong effective role, wrong UPGA context, cross-tenant reads, and the actual role grants against PostgreSQL.
+
+Until this test exists and passes in a combined clean PostgreSQL 16 migration sequence, report the application-level atomicity as unit-tested but not PostgreSQL-live-verified.
+
+No PREMA source, migration, branch or production configuration was changed.

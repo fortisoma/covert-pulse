@@ -691,3 +691,51 @@ The lifecycle repository's own `runTransaction` path and mission-lock behaviour 
 6. Verify the production runtime supplies the PostgreSQL claim, settlement and permit adapters from the intended database boundary before assigning an operational status.
 
 No PREMA source, migration, production configuration, or deployment was changed by this documentation review.
+
+
+## 25. Correction — existing PostgreSQL resume repository located — 2026-12-28
+
+The previous Section 24 conclusion that the PostgreSQL resume claim and settlement adapters were absent was too broad. A repository implementation already exists at `lib/genshi/langgraph-mission-resume-postgres.mjs` on the reviewed PR #629 head. It is not listed among PR #629's changed files because it is pre-existing source, not newly added by that PR. Section 24 should be read with this correction.
+
+### Existing implementation
+
+`createGenshiPostgresMissionResumeRepository({ pool, leaseMs, createLeaseRef })` exposes:
+- `claimMissionResume`;
+- `settleMissionResume`;
+- `markMissionPaused` and caller-transaction `markMissionPausedInTransaction`;
+- expired-lease listing and `recoverExpiredMissionResume`.
+
+The claim and settlement paths use the supplied pool, open their own transactions, acquire `prema_genshi_lock_approval_pending_v1(mission_id)` before resume-state operations, and update the approval-pending projection in the same transaction. Claim generates an opaque lease token, stores only domain-separated hashes through the SQL API, and returns a monotonically increasing generation as the fence token. Settlement checks the exact persisted approval decision, uses the lease/correlation fence, and rejects stale or expired workers. Recovery reclaims an expired lease, inspects the checkpoint outside the SQL transaction, then reacquires the mission lock for settlement.
+
+The repository therefore **does** implement the PostgreSQL claim/settlement adapter contract. It must be reused and reviewed, not duplicated.
+
+### What its existing tests prove — and do not prove
+
+`lib/genshi/langgraph-mission-resume-postgres.test.mjs` is included in the GENSHI validation workflow. It imports the repository implementation and exercises claim, settlement, idempotency, recovery, mission locking and checkpoint fencing through a hand-written `fakePool`/fake client. Its migration checks read SQL source and assert expected constructs.
+
+This is useful repository-level adapter testing, but it is **not a live PostgreSQL test**: the test constructs no `pg.Pool`, opens no real database connection and executes no migration. The reviewed workflow runs this test with Node's test runner, but no dedicated resume-repository PostgreSQL 16 live test was found in the inspected PR #629 changed-file inventory or the inspected GENSHI workflow command.
+
+### Remaining authenticated database boundary
+
+The repository module's documented contract says its supplied pool must already be a PREMA-authenticated, tenant/owner-scoped runtime pool. The implementation accepts that pool and trusted `checkpointScope` as injected inputs. It does not itself:
+- require or verify an explicit expected PostgreSQL `session_user` / `current_user` pair;
+- bind a UPGA bearer token on the checked-out transaction client;
+- compare the database-derived tenant/owner/principal/actor identity with the supplied trusted scope;
+- prove that the pool is the same database identity used by the approval writer and execution-permit provider.
+
+The SQL functions and RLS policies derive tenant/owner scope from authenticated PREMA database context, which is the correct direction, but the JavaScript adapter's trust boundary depends on the composition supplying a correctly authenticated and appropriately restricted pool. That deployment composition is not present in the reviewed PR #629 changed-file set and has not been verified here.
+
+### Updated engineering conclusion
+
+- PostgreSQL resume claim/settlement repository: **implemented in existing source**.
+- Adapter-level fake-client tests: **implemented and included in GENSHI validation**.
+- Real PostgreSQL 16 execution of this repository's claim/settlement/recovery paths: **not established by the inspected test**.
+- Explicit database login/effective-role verification and UPGA session binding on each claim/settlement transaction: **not implemented inside this repository adapter; required from a trusted wrapper/composition or a narrowly designed adapter enhancement**.
+- Production composition and shared database/pool identity with the approval writer and execution permit: **not verified**.
+- Conditional lock-order risk: **now more concrete**. The existing claim repository explicitly acquires the mission lock. The resume controller acquires the shared authority/RAIL execution permit before invoking this repository. Therefore the previously described wait cycle is source-supported if the production runtime composes these existing adapters with the existing PostgreSQL permit provider against the same database and conflicting keys. A real two-session PostgreSQL reproduction is still required before calling it a reproduced deadlock. Do not label the system deadlock-free.
+
+### Correct next engineering step
+
+Do not write another claim/settlement adapter. Establish the canonical composition boundary and database identity first, then resolve the lock order across the existing repository, execution-permit provider and approval writer. Add real PostgreSQL 16 integration tests using dedicated expected login/effective-role identities and authenticated UPGA session binding. The test must reproduce the resume-permit → mission-lock and approval mission-lock → exclusive-authority/RAIL-lock interleaving with bounded timeouts, then prove the chosen ordering avoids the cycle without weakening revocation guarantees or fencing.
+
+No PREMA source, migration, runtime composition, production configuration or deployment was changed by this correction.

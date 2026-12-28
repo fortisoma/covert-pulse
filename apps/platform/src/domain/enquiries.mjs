@@ -131,7 +131,7 @@ export function createEnquiryService({ repository, clock = () => new Date(), idF
         await tx.appendActivity({
           id: idFactory(), tenantId: principal.tenantId, enquiryId: record.id,
           actorUserId: principal.userId, eventType: "enquiry.created",
-          summary: "Enquiry created for " + contactName, occurredAt: now,
+          summary: "Enquiry created", occurredAt: now,
           metadata: { status: "new", source }
         });
         await tx.appendAudit({

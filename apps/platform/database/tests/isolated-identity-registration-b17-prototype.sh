@@ -48,7 +48,7 @@ ALTER TABLE b17.targets OWNER TO "$po";
 INSERT INTO b17.targets VALUES ('$key','$target','$instance','test','$ta','database_runtime_principal');
 CREATE TABLE b17.intents(intent_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),target_key text NOT NULL REFERENCES b17.targets,
  target_class text NOT NULL,environment text NOT NULL,tenant_id uuid NOT NULL,reason text NOT NULL,
- action_digest text NOT NULL,idempotency_key text NOT NULL,requester uuid NOT NULL,approver uuid,
+ action_digest text NOT NULL,approved_digest text,idempotency_key text NOT NULL,requester uuid NOT NULL,approver uuid,
  status text NOT NULL DEFAULT 'pending' CHECK(status IN('pending','approved','registered')),
  expires_at timestamptz NOT NULL DEFAULT(clock_timestamp()+interval '15 minutes'),
  registered_at timestamptz,registration_key text,backend_count integer NOT NULL DEFAULT 0,UNIQUE(tenant_id,requester,idempotency_key));
@@ -98,7 +98,7 @@ BEGIN
  IF p.tenant_id<>i.tenant_id OR p.principal_id=i.requester THEN RAISE EXCEPTION 'B17_APPROVAL_SCOPE_OR_SEPARATION_DENIED' USING ERRCODE='42501'; END IF;
  IF p_expected_digest IS NULL OR p_expected_digest<>i.action_digest THEN RAISE EXCEPTION 'B17_APPROVAL_DIGEST_MISMATCH' USING ERRCODE='42501'; END IF;
  IF i.status<>'pending' OR i.expires_at<=clock_timestamp() THEN RAISE EXCEPTION 'B17_NOT_APPROVABLE' USING ERRCODE='55000'; END IF;
- UPDATE b17.intents SET status='approved',approver=p.principal_id WHERE intent_id=p_id; RETURN p_id;
+ UPDATE b17.intents SET status='approved',approver=p.principal_id,approved_digest=p_expected_digest WHERE intent_id=p_id; RETURN p_id;
 END \$f\$;
 ALTER FUNCTION b17.approve(uuid,text) OWNER TO "$ao";
 REVOKE ALL ON FUNCTION b17.approve(uuid,text) FROM PUBLIC; GRANT EXECUTE ON FUNCTION b17.approve(uuid,text) TO "$app","$cross","$selfapp";
@@ -128,7 +128,7 @@ BEGIN
   IF i.registration_key<>p_key THEN RAISE EXCEPTION 'B17_IDEMPOTENCY_CONFLICT' USING ERRCODE='22023'; END IF;
   n:=i.backend_count; receipt:=p_key;backends:=n;RETURN NEXT;RETURN;
  END IF;
- IF i.status<>'approved' OR i.expires_at<=clock_timestamp() OR i.environment<>'test'
+ IF i.status<>'approved' OR i.expires_at<=clock_timestamp() OR i.environment<>'test' OR i.approved_digest IS DISTINCT FROM i.action_digest
  OR i.target_class<>'database_runtime_principal' OR i.tenant_id<>p.tenant_id THEN
   RAISE EXCEPTION 'B17_INTENT_NOT_REGISTERABLE' USING ERRCODE='42501';
  END IF;
@@ -193,6 +193,15 @@ if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT *
 "${admin[@]}" -c "UPDATE b17.intents SET environment='test',expires_at=clock_timestamp()-interval '1 second' WHERE intent_id='$id'" >/dev/null
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','expired-key')" >/dev/null 2>&1; then echo "B17 failure: expired intent accepted" >&2; exit 1; fi
 
+tamper_id="$(request digest-tamper-key-0004)"
+tamper_digest="$("\${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$tamper_id'")"
+approve "$tamper_id" "$tamper_digest" >/dev/null
+"\${admin[@]}" -c "UPDATE b17.intents SET action_digest='post-approval-tampering' WHERE intent_id='$tamper_id'" >/dev/null
+if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$tamper_id','tampered-approval-key')" >/dev/null 2>&1; then
+ echo "B17 failure: post-approval digest mutation accepted" >&2; exit 1
+fi
+[[ "$("\${admin[@]}" -At -c "SELECT count(*) FROM b17.queue WHERE intent_id='$tamper_id'")" == "0" ]] || { echo "B17 failure: tampered approval created queue rows" >&2; exit 1; }
+
 id="$(request runtime-key-0002)"; digest="$("${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$id'")"; approve "$id" "$digest" >/dev/null
 result="$(register "$id" registration-key-0002)"
 IFS='|' read -r receipt n <<< "$result"
@@ -219,5 +228,5 @@ fi
 rollback_state="$("${admin[@]}" -At -F '|' -c "SELECT status,(SELECT count(*) FROM b17.queue WHERE intent_id='$rollback_id'),(SELECT count(*) FROM b17.audit WHERE intent_id='$rollback_id') FROM b17.intents WHERE intent_id='$rollback_id'")"
 [[ "$rollback_state" == "approved|0|0" ]] || { echo "B17 failure: registration rollback left partial state: $rollback_state" >&2; exit 1; }
 
-echo "B17 PASS: dual-control runtime-principal intent; same-principal self/cross-tenant/unapproved/expired/wrong-environment rejection; disposable-admin NOLOGIN fence; constrained all-session discovery (2 sessions); caller supplies no PID or role; discovery/registration/signal privilege separation; idempotent registration, atomic queue/claim/audit rollback."
+echo "B17 PASS: dual-control runtime-principal intent; same-principal self/cross-tenant/unapproved/altered/post-approval-tampered/expired/wrong-environment rejection; disposable-admin NOLOGIN fence; constrained all-session discovery (2 sessions); caller supplies no PID or role; discovery/registration/signal privilege separation; idempotent registration, atomic queue/claim/audit rollback."
 echo "LIMITATION: disposable PostgreSQL 16 prototype only. NOLOGIN fencing is performed by the disposable administrator; instance identity is synthetic; no in-flight authentication drain, repeated stable-drain loop, multi-instance fleet enumeration, pooler invalidation, credential rotation, atomic compare-and-signal or production authority is established. B16's separate identity-check/signal operations retain the documented PID-reuse race."

@@ -39,7 +39,7 @@ trap cleanup EXIT
 
 "${admin_psql[@]}" -v target_password="$target_password" -v other_password="$other_password" <<SQL
 CREATE ROLE "$owner" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
-  NOINHERIT NOREPLICATION NOBYPASSRLS;
+  INHERIT NOREPLICATION NOBYPASSRLS;
 GRANT pg_signal_backend TO "$owner";
 CREATE ROLE "$operator" LOGIN PASSWORD 'operator-test-only'
   NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
@@ -117,7 +117,7 @@ BEGIN
          rolreplication, rolbypassrls
     INTO STRICT r FROM pg_roles WHERE rolname = '$owner';
   IF r.rolcanlogin OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole
-     OR r.rolinherit OR r.rolreplication OR r.rolbypassrls THEN
+     OR NOT r.rolinherit OR r.rolreplication OR r.rolbypassrls THEN
     RAISE EXCEPTION 'B15 failure: signal owner role attributes are too broad';
   END IF;
   IF NOT pg_has_role('$owner', 'pg_signal_backend', 'MEMBER') THEN

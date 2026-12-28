@@ -270,3 +270,22 @@ Earlier source comments on #629 document that the migration-0054 ordering issue 
 COVERT PULSE's own exact-head CI is now green. PREMA's upstream PRs remain unverified because their workflow failures expose no executable step evidence. Do not attribute those failures to source code, migrations or PostgreSQL until logs or a reproducible local/CI run identify the cause.
 
 The production integration block remains unchanged: canonical UPGA identity authority/mapping is not approved or configured; PREMA's authenticated database boundary has not been accepted through the required live PostgreSQL evidence; and the COVERT PULSE retention PostgreSQL adapter is not implemented. No migration, role, grant, production credential, production data path or destructive action is authorised by this update.
+
+
+
+## 14. PREMA migration-lineage integration risk — 2026-12-28
+
+A separate comparison of the changed migration filenames in PREMA PRs #597 and #629 found four shared numeric prefixes with different migration identities:
+
+| Prefix | PR #597 | PR #629 |
+|---|---|---|
+| `0051` | `prema_genshi_immutable_approval_material` | `prema_rail_decision_current_function_owner` |
+| `0052` | `prema_genshi_human_authority_currentness` | `prema_genshi_immutable_mission_specifications` |
+| `0053` | `prema_rail_historical_decision_revocation_lookup` | `prema_genshi_approval_writer_rail_currentness_privileges` |
+| `0054` | `prema_rail_mandate_key_execution_currentness_lock` | `prema_genshi_approval_authority_registry_read_privileges` |
+
+The filenames are distinct; this inspection does **not** establish that PostgreSQL itself rejects them or that either individual PR has a migration defect. It does establish that the two PR branches cannot be treated as one already-reconciled sequential migration line. Their CI workflows explicitly apply different files and dependency sequences, and their PR bases are different.
+
+Before the branches are combined or a shared deployment sequence is approved, PREMA needs a single migration-lineage reconciliation: identify the intended ancestry, allocate globally unambiguous sequence identifiers (or document a different canonical migration identity mechanism), order all prerequisites, and run the complete combined migration set from a clean PostgreSQL 16 database. Do not renumber or reorder either branch speculatively, and do not apply either migration set to production from this comparison.
+
+This is an additional integration-review gate, not an explanation for the current empty-step CI failures. The latter remain undiagnosed because the workflow logs are unavailable.

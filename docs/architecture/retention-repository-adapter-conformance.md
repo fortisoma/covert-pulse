@@ -67,3 +67,31 @@ The injected `verifyEvaluation` and `verifyCurrentReview` callbacks are trusted 
 6. Explicit approval of retention taxonomy, purpose, lawful basis, policy authority and legal-hold source.
 
 Until these gates are met, the governance service remains a repository-agnostic domain component. No scheduler, destructive executor, deletion permission, production migration or real customer-data processing is authorised by this document.
+
+
+## Current repository evidence and implementation gate
+
+The existing `apps/platform/src/infrastructure/postgres-repository.mjs` is the platform's commercial-data repository. It does not implement the retention transaction interface and must not be treated as a retention adapter merely because it already provides tenant transactions, row locks, version-guarded writes and explicit handling of indeterminate COMMIT outcomes.
+
+The existing `.github/workflows/quality.yml` PostgreSQL job applies the current platform migrations and runs tenant-isolation, append-only-audit and disposable identity-boundary prototypes. Those checks do not create retention tables, invoke `createRetentionGovernanceService` through PostgreSQL, or exercise RA-01–RA-12. A passing run is therefore platform PostgreSQL evidence, not retention repository conformance.
+
+### Required implementation sequence
+
+1. **Authority prerequisite:** verify the PREMA authenticated database-session boundary and its production integration contract. The current platform repository's transaction-local `app.tenant_id` and `app.user_id` settings are not, by themselves, proof of authenticated database identity.
+2. **Isolated persistence design:** prepare a retention-only schema proposal with tenant-composite review and decision keys, immutable event enforcement, least-privilege grants, explicit foreign-key and version semantics. Keep it separate from existing commercial tables and do not add a production migration at this stage.
+3. **Adapter implementation:** implement the five retention transaction methods against one checked-out PostgreSQL client and one active tenant transaction. Authoritative evaluation and freshness verifiers must receive that same transaction object.
+4. **Independent-connection conformance:** use at least two separately checked-out PostgreSQL clients for RA-06; coordinate them with explicit barriers so both transactions contend on the same review/version. Assert exactly one terminal resolution and one decision event.
+5. **Atomicity and retry:** force event insertion failure and verify review, decision and event state all roll back. Test tenant-scoped exact retry and altered-content conflict. Test uncertain commit by deliberately severing the client/response path around COMMIT and then retrying the same decision ID from a new connection; assert one durable decision and one event whether the first commit took effect or not.
+6. **Pool hygiene:** after rollback, cancellation and transport failure, verify the connection is either reset safely or destroyed. A connection with an indeterminate transaction outcome must never be returned to the pool as healthy.
+7. **Evidence retention:** publish the test output, PostgreSQL version, adapter commit, schema digest, test run ID and each RA result. A green generic CI job is not a substitute for this evidence.
+
+### Current status
+
+- Governance service: implemented as a repository-agnostic domain service with in-memory regression coverage.
+- Existing PostgreSQL repository: implemented for current commercial entities; no retention methods or retention schema are present.
+- Retention PostgreSQL adapter: **not implemented**.
+- RA-01–RA-12 against a retention adapter: **not run**.
+- PREMA authenticated DB-session production boundary: **not verified as an operational dependency**.
+- Production retention schema/migration, scheduler, destructive executor and customer-data processing: **not authorised**.
+
+This distinction is intentional. The next code increment is the isolated, test-only PostgreSQL conformance fixture and independent-connection harness, after the authenticated database authority contract is confirmed. It must not silently become a production schema or bypass the PREMA authority boundary.

@@ -46,7 +46,7 @@ INSERT INTO b17.principals VALUES
 CREATE TABLE b17.targets(target_key text PRIMARY KEY,target_role name UNIQUE NOT NULL,instance_id text NOT NULL,environment text NOT NULL,tenant_id uuid NOT NULL,target_class text NOT NULL CHECK(target_class='database_runtime_principal'));
 ALTER TABLE b17.targets OWNER TO "$po";
 INSERT INTO b17.targets VALUES ('$key','$target','$instance','test','$ta','database_runtime_principal');
-CREATE TABLE b17.intents(intent_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),target_key text NOT NULL REFERENCES b17.targets,
+CREATE TABLE b17.intents(intent_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),target_key text NOT NULL,
  target_class text NOT NULL,environment text NOT NULL,tenant_id uuid NOT NULL,reason text NOT NULL,
  action_digest text NOT NULL,approved_digest text,idempotency_key text NOT NULL,requester uuid NOT NULL,approver uuid,
  status text NOT NULL DEFAULT 'pending' CHECK(status IN('pending','approved','registered')),

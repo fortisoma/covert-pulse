@@ -216,3 +216,26 @@ test("refund retries reuse the original refund even when the server clock advanc
   assert.equal(retry.refund.id, first.refund.id);
   assert.equal([...f.payments.values()].filter(value => value.entryType === "refund").length, 1);
 });
+
+
+test("activity and audit records exclude invoice references and payment references", async () => {
+  const f = fixture();
+  const invoiceReference = "PRIVATE-INVOICE-REF-07123456789";
+  const paymentReference = "PRIVATE-BANK-REFERENCE-998877";
+  const invoice = await f.service.create(owner, {
+    enquiryId: "enquiry-a", reference: invoiceReference, description: "Private scope", amountMinor: 12000
+  });
+  assert.equal(invoice.reference, invoiceReference);
+  assert.equal(f.activities[0].summary, "Draft invoice created");
+  assert.equal(JSON.stringify(f.activities).includes(invoiceReference), false);
+  assert.equal(JSON.stringify(f.audits).includes(invoiceReference), false);
+  const issued = await f.service.issue(owner, { invoiceId: invoice.id, expectedVersion: 1 });
+  await f.service.recordReceipt(owner, {
+    idempotencyKey: "pii-minimisation-receipt", invoiceId: issued.id, amountMinor: 1000,
+    reference: paymentReference, paymentMethod: "bank_transfer"
+  });
+  assert.equal(JSON.stringify(f.activities).includes(invoiceReference), false);
+  assert.equal(JSON.stringify(f.activities).includes(paymentReference), false);
+  assert.equal(JSON.stringify(f.audits).includes(invoiceReference), false);
+  assert.equal(JSON.stringify(f.audits).includes(paymentReference), false);
+});

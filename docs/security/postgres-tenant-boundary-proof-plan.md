@@ -587,17 +587,27 @@ PostgreSQL 16 separates role-attribute administration from backend signalling. `
 
 ### Implemented disposable proof
 
-The new runner `apps/platform/database/tests/isolated-identity-signal-api-b16-prototype.sh` adds the following registered identity tuple:
+The runner `apps/platform/database/tests/isolated-identity-signal-api-b16-prototype.sh` binds each queued authorisation to five fields:
 
-- `backend_pid` — the backend process identifier;
-- `backend_start` — the observed start timestamp for that backend incarnation;
-- `target_role` — the authenticated PostgreSQL role (`pg_stat_activity.usename`);
-- `target_datid` — the database OID;
-- `target_database` — the database name.
+- `backend_pid` — backend process identifier;
+- `backend_start` — observed start timestamp for that backend incarnation;
+- `target_role` — authenticated PostgreSQL role (`pg_stat_activity.usename`);
+- `target_datid` — database OID;
+- `target_database` — database name.
 
-The SECURITY DEFINER function atomically claims the queue row with `DELETE ... RETURNING`, reads the live `pg_stat_activity` tuple and requires every identity field to match before invoking `pg_terminate_backend`. Any mismatch raises within the function statement, so PostgreSQL rolls back the queue deletion and preserves the authorisation record for investigation or controlled correction.
+The signal API atomically claims the queue row with `DELETE ... RETURNING`. It then invokes a separate SECURITY DEFINER identity-verification function, which compares the complete tuple in `pg_stat_activity`, and only then calls `pg_terminate_backend`. An identity mismatch raises within the outer function statement, rolling back the queue deletion.
 
-The function owner receives only DELETE and column-level SELECT on the five queue columns used by the predicate and RETURNING list. It is explicitly tested not to inherit `pg_read_all_stats` or `pg_monitor`; no broad statistics-reading role is granted. The operator remains limited to EXECUTE on the single termination function.
+### Privilege separation correction
+
+The first exact-head CI attempt failed on the positive control: the stale tuple was correctly rejected, but the restored tuple was also rejected. This exposed a real PostgreSQL visibility constraint. Without `pg_read_all_stats`, a normal role can see general session properties such as role and database, but sensitive statistics fields such as another session's `backend_start` are hidden. The original design incorrectly expected the signal owner to compare that timestamp while also having no broad statistics-reading capability.
+
+The corrected prototype separates these capabilities:
+
+- The signal-function owner is `NOLOGIN`, has `pg_signal_backend`, and retains only DELETE plus column-level SELECT on the five queue columns. It has no `pg_read_all_stats` or `pg_monitor` membership.
+- A separate `NOLOGIN` verifier owns the narrow SECURITY DEFINER comparison function and is a member of `pg_read_all_stats`. It has no `pg_signal_backend` membership and no queue access. The function returns only a boolean tuple-match result.
+- EXECUTE on the verifier is granted only to the signal-function owner. The application operator cannot call the verifier directly and receives only EXECUTE on the single termination API.
+
+This is a prototype privilege boundary, not a claim that `pg_read_all_stats` is intrinsically narrow. The verifier's broad underlying statistics capability remains a privileged trust component; its NOLOGIN ownership, function body, search path, grants and operational governance require independent review.
 
 ### Negative and positive controls
 
@@ -606,14 +616,17 @@ The function owner receives only DELETE and column-level SELECT on the five queu
 3. Restore the exact observed `backend_start` and invoke the API again. The matching target must be terminated.
 4. Verify the unrelated authenticated backend remains alive.
 5. Attempt replay after successful termination; the consumed authorisation must be rejected.
-6. Verify no test backend or queue row remains after cleanup.
+6. Verify the operator cannot call the identity verifier directly.
+7. Assert the signal owner has no statistics-reader membership and the verifier has no signal privilege.
+8. Verify no test backend or queue row remains after cleanup.
 
 ### CI integration and acceptance
 
 The B16 runner is integrated into the PostgreSQL 16 tenant-isolation workflow. Acceptance requires both push and pull-request PostgreSQL jobs to execute the B16 PASS assertion on the same exact source head, while all pre-existing checks remain green. Browser/build workflow completion is tracked separately.
 
-**Status: B16 prototype and CI integration committed; exact-head CI verification pending.** No production role, grant, credential, migration, deployment or customer-data access is authorised.
+**Status: B16 implementation and privilege-separation correction committed; exact-head CI verification pending.** The initial push run `52300458773` and pull-request run `52300466379` both failed the positive control because the original signal owner could not see the target's `backend_start`. The correction is committed in `a63adaf568fceccfa638c537d9ac7b2765fe00fa` and `d7e085ee589a76ad15ec819940fd3ac853b6daf8`; neither correction is considered verified until fresh exact-head CI completes. No production role, grant, credential, migration, deployment or customer-data access is authorised.
 
 ### Residual boundary
 
-The disposable superuser still discovers and registers the identity tuple. The live-tuple comparison and subsequent `pg_terminate_backend(pid)` call are separate PostgreSQL operations; this prototype does not prove an atomic compare-and-signal primitive or eliminate every theoretical PID-reuse race between those operations. It rejects stale queued incarnations observed at validation time, but must not be represented as a formal race-free guarantee. This proof does not establish a trusted production discovery/registration controller, race-free fleet-wide discovery, role NOLOGIN fencing, credential rotation, dual-control approval, durable audit, pooler invalidation, cross-database coordination, or a production revocation SLA. The `pg_signal_backend` capability remains powerful and requires independent security review. A CI pass is prototype evidence, not production approval.
+The disposable superuser still discovers and registers the identity tuple. The live-tuple comparison and subsequent `pg_terminate_backend(pid)` call are separate PostgreSQL operations; this prototype does not prove an atomic compare-and-signal primitive or eliminate every theoretical PID-reuse race between those operations. It rejects stale queued incarnations observed at validation time, but must not be represented as a formal race-free guarantee. This proof does not establish a trusted production discovery/registration controller, race-free fleet-wide discovery, role NOLOGIN fencing, credential rotation, dual-control approval, durable audit, pooler invalidation, cross-database coordination, or a production revocation SLA. The `pg_signal_backend` capability and the separate statistics-verifier trust component both require independent security review. A CI pass is prototype evidence, not production approval.
+

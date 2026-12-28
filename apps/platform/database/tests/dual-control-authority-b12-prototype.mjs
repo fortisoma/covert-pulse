@@ -193,7 +193,12 @@ try{
  await admin.query("UPDATE b9.authority_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE request_id=$1",[firstId]);
  await assert.rejects(approve(approver,firstId),e=>e.code==="55000");
  const event=(await admin.query("SELECT requester_principal_id,approver_principal_id,reason,idempotency_key,prior_membership_active,resulting_membership_active FROM b9.authority_audit_events WHERE request_id=$1",[concurrentId])).rows[0];
- assert.deepEqual(event,{requester_principal_id:"b12b0000-0000-4000-8000-000000000001",approver_principal_id:"b12b0000-0000-4000-8000-000000000002",reason:"Verified synthetic authority request",idempotency_key:"idem-key-0002",prior_membership_active:true,resulting_membership_active:false});
+ assert.equal(event.requester_principal_id,"b12b0000-0000-4000-8000-000000000001");
+ assert.ok(["b12b0000-0000-4000-8000-000000000002","b12b0000-0000-4000-8000-000000000003"].includes(event.approver_principal_id));
+ assert.equal(event.reason,"Verified synthetic authority request");
+ assert.equal(event.idempotency_key,"idem-key-0002");
+ assert.equal(event.prior_membership_active,true);
+ assert.equal(event.resulting_membership_active,false);
  assert.equal((await admin.query("SELECT count(*)::int n FROM b9.authority_audit_events")).rows[0].n,1);
 
  await admin.query("UPDATE b9.tenant_identity SET membership_active=true,tenant_active=true WHERE tenant_id=$1",[tenantAId]);

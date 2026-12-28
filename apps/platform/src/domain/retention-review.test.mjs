@@ -185,3 +185,21 @@ test("rejects out-of-range clock and UTC-offset components", () => {
     evaluatedAt: "2026-08-01T00:00:00Z"
   }), { code: "RETENTION_INPUT_INVALID" });
 });
+test("missing legal-hold evidence fails closed instead of implying no hold", () => {
+  const input = record();
+  delete input.legalHold;
+  const result = evaluateRetentionReview({
+    record: input, policy: policy(),
+    evaluatedAt: "2030-01-01T00:00:00Z"
+  });
+  assert.equal(result.status, "blocked");
+  assert.equal(result.reason, "legal_hold_state_unverified");
+});
+
+test("rejects a calculated review date outside the supported date range", () => {
+  assert.throws(() => evaluateRetentionReview({
+    record: record({ purposeEndedAt: "2026-06-01T00:00:00Z" }),
+    policy: policy({ retentionMs: Number.MAX_SAFE_INTEGER }),
+    evaluatedAt: "2030-01-01T00:00:00Z"
+  }), { code: "RETENTION_POLICY_INVALID" });
+});

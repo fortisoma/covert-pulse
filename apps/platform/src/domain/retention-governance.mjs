@@ -205,7 +205,7 @@ export function createRetentionGovernanceService({ repository, clock = () => new
         await appendEvent(tx, principal, candidate, "retention.review_created", candidate.createdAt);
         return snapshot(candidate);
       });
-    }
+    },
 
     async decide(principal, input) {
       requirePrincipal(principal);

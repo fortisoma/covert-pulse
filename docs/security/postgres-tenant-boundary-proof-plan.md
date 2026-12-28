@@ -578,4 +578,42 @@ PostgreSQL 16 separates role-attribute administration from backend signalling. `
 - `pg_signal_backend` is a powerful capability. The NOLOGIN owner, SECURITY DEFINER function, protected queue, grants, audit and deployment model require independent security review.
 - This test does not establish fleet-wide session discovery, pooler invalidation, cross-database coordination, dual-control approvals, tamper-evident audit or a production revocation SLA.
 
-**Status: prototype and CI integration committed; two PostgreSQL CI attempts have exposed privilege-boundary corrections, so verification remains pending.** The original `SELECT ... FOR UPDATE` required UPDATE on the queue. The first `DELETE ... RETURNING` correction then omitted SELECT on the predicate column `backend_pid`; PostgreSQL correctly rejected the operation. Commit `618d45d606776aa764f03748bbb37b1b53be839f` grants column-level SELECT on exactly `backend_pid` and `target_role`, retaining no table-wide SELECT, INSERT, UPDATE or TRUNCATE. The next exact-head CI run must pass before B15 can be described as verified. No production role, grant, credential, migration, deployment or customer-data access is authorised.
+**Status: B15 prototype implemented and PostgreSQL CI-verified on both push and pull-request workflows at the corrected exact head.** The push workflow completed successfully, and the PR workflow's PostgreSQL job passed; the PR build-and-test browser checks were still running at the time of the next B16 implementation. The original `SELECT ... FOR UPDATE` required UPDATE on the queue. The first `DELETE ... RETURNING` correction then omitted SELECT on the predicate column `backend_pid`; PostgreSQL correctly rejected the operation. Commit `618d45d606776aa764f03748bbb37b1b53be839f` grants column-level SELECT on exactly `backend_pid` and `target_role`, retaining no table-wide SELECT, INSERT, UPDATE or TRUNCATE. The next exact-head CI run must pass before B15 can be described as verified. No production role, grant, credential, migration, deployment or customer-data access is authorised.
+
+
+## 19. B16 — exact backend-incarnation binding (prototype; CI verification pending)
+
+**Objective:** strengthen B15 so a queued PID cannot authorise termination of a later PostgreSQL backend if the operating system reuses that PID. A process identifier alone is not a stable session identity.
+
+### Implemented disposable proof
+
+The new runner `apps/platform/database/tests/isolated-identity-signal-api-b16-prototype.sh` adds the following registered identity tuple:
+
+- `backend_pid` — the backend process identifier;
+- `backend_start` — the observed start timestamp for that backend incarnation;
+- `target_role` — the authenticated PostgreSQL role (`pg_stat_activity.usename`);
+- `target_datid` — the database OID;
+- `target_database` — the database name.
+
+The SECURITY DEFINER function atomically claims the queue row with `DELETE ... RETURNING`, reads the live `pg_stat_activity` tuple and requires every identity field to match before invoking `pg_terminate_backend`. Any mismatch raises within the function statement, so PostgreSQL rolls back the queue deletion and preserves the authorisation record for investigation or controlled correction.
+
+The function owner receives only DELETE and column-level SELECT on the five queue columns used by the predicate and RETURNING list. It is explicitly tested not to inherit `pg_read_all_stats` or `pg_monitor`; no broad statistics-reading role is granted. The operator remains limited to EXECUTE on the single termination function.
+
+### Negative and positive controls
+
+1. Register a live target tuple, deliberately alter only its queued `backend_start`, and invoke the API. The call must reject the stale incarnation.
+2. Verify the stale call leaves the target alive and preserves the queue entry.
+3. Restore the exact observed `backend_start` and invoke the API again. The matching target must be terminated.
+4. Verify the unrelated authenticated backend remains alive.
+5. Attempt replay after successful termination; the consumed authorisation must be rejected.
+6. Verify no test backend or queue row remains after cleanup.
+
+### CI integration and acceptance
+
+The B16 runner is integrated into the PostgreSQL 16 tenant-isolation workflow. Acceptance requires both push and pull-request PostgreSQL jobs to execute the B16 PASS assertion on the same exact source head, while all pre-existing checks remain green. Browser/build workflow completion is tracked separately.
+
+**Status: B16 prototype and CI integration committed; exact-head CI verification pending.** No production role, grant, credential, migration, deployment or customer-data access is authorised.
+
+### Residual boundary
+
+The disposable superuser still discovers and registers the identity tuple. This proof does not establish a trusted production discovery/registration controller, race-free fleet-wide discovery, role NOLOGIN fencing, credential rotation, dual-control approval, durable audit, pooler invalidation, cross-database coordination, or a production revocation SLA. The `pg_signal_backend` capability remains powerful and requires independent security review. A CI pass is prototype evidence, not production approval.

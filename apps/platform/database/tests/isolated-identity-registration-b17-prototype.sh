@@ -61,7 +61,7 @@ CREATE TABLE b17.audit(event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  requester uuid NOT NULL,approver uuid NOT NULL,registrar uuid NOT NULL,action_digest text NOT NULL,
  backend_count integer NOT NULL,registration_key text NOT NULL,occurred_at timestamptz NOT NULL DEFAULT clock_timestamp());
 ALTER TABLE b17.audit OWNER TO postgres;
-CREATE FUNCTION b17.force_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'B17_FORCED_AUDIT_FAILURE'; END $f$;
+CREATE FUNCTION b17.force_audit_failure() RETURNS trigger LANGUAGE plpgsql AS \$f\$ BEGIN RAISE EXCEPTION 'B17_FORCED_AUDIT_FAILURE'; END \$f\$;
 GRANT SELECT ON b17.principals,b17.targets TO "$ao","$ro","$do";
 GRANT SELECT,INSERT,UPDATE ON b17.intents TO "$ao";
 GRANT SELECT ON b17.intents TO "$ro";

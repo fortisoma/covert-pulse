@@ -116,7 +116,10 @@ export function evaluateRetentionReview({ record: recordInput, policy: policyInp
   }
 
   const legalHold = record.legalHold;
-  if (legalHold !== null && legalHold !== undefined) {
+  if (legalHold === undefined) {
+    return blocked("legal_hold_state_unverified", { tenantId, recordId, policyId, policyVersion: policy.version });
+  }
+  if (legalHold !== null) {
     object(legalHold, "record.legalHold");
     if (legalHold.status === "active") {
       return blocked("active_legal_hold", { tenantId, recordId, policyId, policyVersion: policy.version });
@@ -140,7 +143,7 @@ export function evaluateRetentionReview({ record: recordInput, policy: policyInp
   }
 
   const dueAtMs = anchor.valueOf() + policy.retentionMs;
-  if (!Number.isSafeInteger(dueAtMs)) {
+  if (!Number.isSafeInteger(dueAtMs) || Math.abs(dueAtMs) > 8.64e15) {
     throw new DomainError("RETENTION_POLICY_INVALID", "The calculated review date is outside the supported range.");
   }
   const dueAt = new Date(dueAtMs).toISOString();

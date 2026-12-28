@@ -80,15 +80,15 @@ function fixture(options = {}) {
           purpose: "contractor_enquiry_follow_up",
           version: 4
         },
-        policy: { policyId: result.policyId, version: result.policyVersion, digest: options.policyDigest ?? "a".repeat(64) },
+        policy: { policyId: result.policyId, version: result.policyVersion, digest: options.policyDigest === undefined ? "a".repeat(64) : options.policyDigest },
         recordClassApproved: options.recordClassApproved ?? true,
         legalHoldVerified: options.legalHoldVerified ?? true,
         restrictionVerified: options.restrictionVerified ?? true,
         evaluationId: "evaluation-1",
         evaluatorVersion: "retention-evaluator/1",
         evaluatedAt: "2026-07-02T12:00:00.000Z",
-        holdEvidenceRef: options.holdEvidenceRef ?? "governance://holds/check/1",
-        restrictionEvidenceRef: options.restrictionEvidenceRef ?? "governance://restrictions/check/1"
+        holdEvidenceRef: options.holdEvidenceRef === undefined ? "governance://holds/check/1" : options.holdEvidenceRef,
+        restrictionEvidenceRef: options.restrictionEvidenceRef === undefined ? "governance://restrictions/check/1" : options.restrictionEvidenceRef
       };
     }
   });

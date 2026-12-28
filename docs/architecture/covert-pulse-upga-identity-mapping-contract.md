@@ -289,3 +289,46 @@ The filenames are distinct; this inspection does **not** establish that PostgreS
 Before the branches are combined or a shared deployment sequence is approved, PREMA needs a single migration-lineage reconciliation: identify the intended ancestry, allocate globally unambiguous sequence identifiers (or document a different canonical migration identity mechanism), order all prerequisites, and run the complete combined migration set from a clean PostgreSQL 16 database. Do not renumber or reorder either branch speculatively, and do not apply either migration set to production from this comparison.
 
 This is an additional integration-review gate, not an explanation for the current empty-step CI failures. The latter remain undiagnosed because the workflow logs are unavailable.
+
+
+
+## 15. PREMA migration CI coverage and explicit execution order — 2026-12-28
+
+A direct comparison of the exact PREMA PR #597 and PR #629 heads' `.github/workflows/ci.yml`, migration directories, and test-script filenames refines the earlier migration-lineage concern.
+
+### What the PostgreSQL 16 CI workflow actually does
+
+The workflow does not discover and apply every migration by sorting numeric prefixes. It invokes `psql --file` against individually named migration files in an explicit, hand-authored order. That means a shared numeric prefix is not, by itself, evidence that PostgreSQL or this workflow will confuse two different filenames.
+
+The repository already contains two distinct `0001_*.sql` files in both inspected branch migration directories. This confirms that the numeric prefix is not a globally unique migration identity in the current repository convention.
+
+### Exact-head coverage gap
+
+The PR #597 workflow explicitly applies:
+- `0052_prema_genshi_human_authority_currentness.sql`
+- `0053_prema_rail_historical_decision_revocation_lookup.sql`
+- `0054_prema_rail_mandate_key_execution_currentness_lock.sql`
+
+It does **not** invoke the PR #597 file `0051_prema_genshi_immutable_approval_material.sql` in the inspected PostgreSQL 16 CI workflow.
+
+The PR #629 workflow explicitly applies:
+- `0051_prema_rail_decision_current_function_owner.sql`
+- `0053_prema_genshi_approval_writer_rail_currentness_privileges.sql`
+- `0054_prema_genshi_approval_authority_registry_read_privileges.sql`
+
+It does **not** invoke the PR #629 file `0052_prema_genshi_immutable_mission_specifications.sql` in the inspected PostgreSQL 16 CI workflow.
+
+The PR #629 scripts directory contains a dedicated source-contract test for the 0051 RAIL ownership migration. The inspected scripts directories do not contain a correspondingly named migration test for either omitted migration (PR #597 0051 immutable approval material or PR #629 0052 immutable mission specifications). This is a test-discovery observation, not proof that no indirect test exists elsewhere.
+
+### Consequence and correction
+
+The confirmed issue is narrower and more actionable than saying that repeated numeric prefixes necessarily break migration execution:
+
+1. The PostgreSQL CI workflow uses explicit filenames and explicit ordering, not a generic numeric-prefix migration runner.
+2. The two branches have different explicit migration sequences and dependency context; they still require a reviewed combined sequence before integration.
+3. Two branch-specific migrations are absent from their respective inspected PostgreSQL 16 CI apply steps: PR #597's 0051 and PR #629's 0052. Their SQL has therefore not been exercised by those workflow steps.
+4. Add exact migration-specific source tests and include both migrations in a clean PostgreSQL 16 integration sequence, after verifying prerequisites and expected role/function ownership. Do not merely append them at the end or renumber them without dependency analysis.
+
+No migration has been applied to a production database. The exact target-environment migration ledger and schema baseline remain unavailable. The upstream workflow failures remain separately undiagnosed; this CI coverage gap is not asserted to be their cause.
+
+**Status:** explicit CI migration-coverage gap identified; combined ordering not reconciled; no production change authorised.

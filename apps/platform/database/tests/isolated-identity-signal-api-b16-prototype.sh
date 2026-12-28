@@ -238,6 +238,12 @@ if [[ -z "$target_pid" || -z "$other_pid" || -z "$target_backend_start" || -z "$
   exit 1
 fi
 
+# The statistics verifier must not inherit the separate signalling capability.
+if "${admin_psql[@]}" -c "SET ROLE \"$verifier\"; SELECT pg_terminate_backend($other_pid);" >/dev/null 2>&1; then
+  echo "B16 failure: identity verifier unexpectedly terminated a backend." >&2
+  exit 1
+fi
+
 "${admin_psql[@]}" -v target_pid="$target_pid" -v target_backend_start="$target_backend_start" \
   -v target_datid="$target_datid" -v target_database="$target_database" <<SQL
 INSERT INTO b16.termination_queue(backend_pid, backend_start, target_role, target_datid, target_database)

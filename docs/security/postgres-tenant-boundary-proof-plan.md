@@ -755,7 +755,7 @@ The B17 status is **implemented / verified (disposable PostgreSQL 16 prototype)*
 
 **Objective:** establish when a database runtime-principal revocation can truthfully be reported as drained, including authentication attempts already in flight when NOLOGIN commits, connection-pool reconnection and multiple PostgreSQL instances.
 
-**Status:** proposed engineering workstream, not implemented or approved for production. B17 proves a one-snapshot registration of two already-established sessions after an administrator applies NOLOGIN. It does not prove that an authentication attempt which began before the fence cannot complete afterwards. It also does not prove stable drain or complete fleet coverage. B18 must close or explicitly bound those gaps before any revocation result can be described as complete.
+**Status:** the B18a disposable fence-controller subproof is implemented and verified; the wider B18 workstream remains incomplete and is not approved for production. Code head `e869e4596c0defbf618c77b652dabff981c7da71` passed the PostgreSQL tenant-isolation job in push run `52309132028` (job `161774991236`) and pull-request run `52309141485` (job `161775025928`). B17 proves one-snapshot registration of two already-established sessions after a fence; B18a proves a controlled SECURITY DEFINER fence can apply NOLOGIN to one approved registry-mapped target. Neither proves that an authentication attempt which began before the fence cannot complete afterwards, stable drain or complete fleet coverage. Those gaps remain open.
 
 ### 21.1 Threat and correctness boundary
 
@@ -799,7 +799,7 @@ B18 must identify and test every path capable of creating a backend:
 
 The barrier needs an authoritative inventory of these connectors and an acknowledgement/quiescence protocol. A connector that cannot be enumerated or confirmed quiescent is an explicit coverage gap. Pool shutdown alone is insufficient if another service can still use the credential.
 
-The database fence controller is a separate high-trust component. Its underlying ability to alter role attributes may require broad PostgreSQL CREATEROLE or equivalent authority. B18 must not describe that as least privilege merely because a SECURITY DEFINER wrapper accepts an opaque intent ID. The role graph, dynamic identifier handling, owner trust, role-admin scope, NOLOGIN read-back and bypass resistance need a dedicated disposable proof. The controller must derive the target role from the protected registry, never accept a role name from the caller, and must not possess credential-vault or secret-distribution authority.
+The database fence controller is a separate high-trust component. PostgreSQL 16 requires both CREATEROLE and ADMIN OPTION on the target role to change that role's attributes. The B18a prototype grants the NOLOGIN/NOINHERIT fence owner ADMIN OPTION on only the protected target role with INHERIT FALSE and SET FALSE; this prevents the owner from inheriting or assuming the target role, while preserving the role-administration capability required for ALTER ROLE. This is not a narrow PostgreSQL grant: CREATEROLE remains broad, and ADMIN OPTION can itself grant target-role membership to other roles if the SECURITY DEFINER owner is compromised or misused. B18 must not describe this as least privilege merely because a SECURITY DEFINER wrapper accepts an opaque intent ID. The role graph, dynamic identifier handling, owner trust, role-admin scope, NOLOGIN read-back and bypass resistance need independent review. The controller must derive the target role from the protected registry, never accept a role name from the caller, and must not possess credential-vault or secret-distribution authority.
 
 ### 21.4 Stable-drain condition and bounded claims
 
@@ -839,6 +839,14 @@ Use isolated PostgreSQL 16 instances and synthetic credentials only. The proof s
 
 If a mid-handshake test cannot reliably create or observe the race in the disposable environment, record that limitation. Do not infer safety from a test that only opens fully authenticated sessions before applying NOLOGIN.
 
-### 21.7 Explicit gates and non-goals
+### 21.7 B18a disposable fence-controller subproof (verified; not stable drain)
+
+The runner `apps/platform/database/tests/isolated-runtime-principal-fence-b18-prototype.sh` creates a NOLOGIN, NOINHERIT CREATEROLE fence owner and grants it ADMIN OPTION on the one synthetic target role with INHERIT FALSE and SET FALSE. The SECURITY DEFINER API accepts only an approved intent ID, resolves the operator through session_user, validates the exact target mapping and approval digest, executes a safely identifier-quoted ALTER ROLE ... NOLOGIN, reads back rolcanlogin=false, updates the intent and appends a fence audit record in the same transaction.
+
+The authenticated operator receives EXECUTE only. CI confirms it cannot directly ALTER ROLE or SET ROLE into the fence owner. The fence owner cannot inherit or SET ROLE into the target role despite its ADMIN membership. Pending, wrong-environment, expired and digest-mismatched intents are rejected without changing LOGIN state. The positive case fences the approved target, records the audit receipt, rejects a new login and leaves the already-established backend alive. Push and pull-request PostgreSQL 16 jobs both passed on the exact code head identified above.
+
+**Security qualification:** the fence owner has broad underlying CREATEROLE authority and ADMIN OPTION on the target. It can administer roles and, if its code/authority is compromised, may grant target-role membership elsewhere. INHERIT FALSE and SET FALSE reduce direct privilege inheritance/assumption; they do not remove this administrative blast radius. This remains a high-trust disposable proof, not a production least-privilege conclusion.
+
+### 21.8 Explicit gates and non-goals
 
 B18 is a design/proof workstream only. It does not authorise production role administration, production network or pooler changes, secret-vault access, credential rotation, production migrations, deployment, customer-data processing or a production revocation SLA. The fence controller's underlying role-admin capability is a high-trust security boundary and requires independent review before any production proposal. Human approval remains required for all production, permission and secret changes.

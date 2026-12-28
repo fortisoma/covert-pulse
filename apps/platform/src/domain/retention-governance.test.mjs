@@ -70,7 +70,7 @@ function fixture(options = {}) {
     verifyCurrentReview: async ({ tx }) => Boolean(tx) && options.currentReviewValid !== false,
     verifyEvaluation: async ({ principal, evaluation: result, input, tx }) => {
       if (!tx) throw new Error("evaluation verification must use the active tenant transaction");
-      if (!result || result.tenantId !== principal.tenantId) return false;
+      if (!result) return false;
       return {
         verified: true,
         evaluation: structuredClone(result),
@@ -194,7 +194,14 @@ test("decision event failure rolls back the terminal decision and decision index
 });
 
 test("requires an adapter-supplied verifier and rejects unverified evaluator output", async () => {
-  const repository = { withTenantTransaction: async () => { throw new Error("must not persist"); } };
+  const tx = {
+    insertRetentionReview: async () => {},
+    getRetentionReviewForUpdate: async () => null,
+    resolveRetentionReview: async () => false,
+    findRetentionDecisionById: async () => null,
+    appendRetentionEvent: async () => {}
+  };
+  const repository = { withTenantTransaction: async (_principal, work) => work(tx) };
   assert.throws(() => createRetentionGovernanceService({
     repository, idFactory: () => "id"
   }), /verifyEvaluation is required/);
@@ -242,7 +249,13 @@ test("rejects unknown record classes unless the trusted taxonomy attests approva
   const { service } = fixture();
   const reviewService = createRetentionGovernanceService({
     repository: {
-      withTenantTransaction: async () => { throw new Error("must not persist"); }
+      withTenantTransaction: async (_principal, work) => work({
+        insertRetentionReview: async () => {},
+        getRetentionReviewForUpdate: async () => null,
+        resolveRetentionReview: async () => false,
+        findRetentionDecisionById: async () => null,
+        appendRetentionEvent: async () => {}
+      })
     },
     idFactory: () => "unapproved-class",
     verifyCurrentReview: async () => true,

@@ -406,3 +406,23 @@ A CI-only timing defect in the B10 runner was corrected. The test previously sta
 - Both build-and-test jobs completed, including the platform test suite (69 browser checks passed in the PR run).
 
 **Status:** B10/B11 disposable PostgreSQL prototype is reproducibly CI-verified on this exact code head across push and pull-request events. Production security remains unproven. The identity-provenance weakness, REPEATABLE READ limitation, direct-SQL bypass boundary, incomplete production relation/role/pooler/fleet coverage, and operational controls remain open. PR #4 is still draft, open and unmerged. No production use is authorised.
+
+
+### B11 correction: column-minimal authority owner — 2026-12-28
+
+**Exact code head:** `2ceaff4dadd2a05490da1128995a7731f1d664a7`.
+
+This entry supersedes the earlier B11 implementation note above wherever it says the authority owner has SELECT on `membership_active` or `tenant_active`. The earlier implementation used CASE expressions that read those existing column values and therefore required the extra column-level SELECT grants. The corrected function no longer reads either status column.
+
+The authority function now has three explicit update branches: revoke membership only, suspend the tenant only, or apply both changes. The authority owner retains only column-level SELECT on `tenant_id` for row targeting and column-level UPDATE on `membership_active` and `tenant_active`. The runner asserts that SELECT on both status columns is false and that table-wide SELECT and UPDATE are both false. This is the narrower privilege boundary intended by B11.
+
+The API remains revocation-only: a request with both change flags false is rejected with SQLSTATE `22023`. The authority function obtains the exclusive transaction-scoped advisory lock itself. The two concurrency orderings for membership revocation and tenant suspension continue to execute through the synthetic authority operator API.
+
+**Exact-head CI evidence:**
+
+- Push workflow [52277909377](https://github.com/fortisoma/covert-pulse/actions/runs/52277909377): PostgreSQL job **161670774090** passed; build-and-test job **161670773781** passed.
+- Pull-request workflow [52277916599](https://github.com/fortisoma/covert-pulse/actions/runs/52277916599): PostgreSQL job **161670802666** passed; build-and-test job **161670803261** passed.
+- Both PostgreSQL logs show successful completion of the B10/B11 runner, including both authority orderings for `membership_active` and `tenant_active`, isolation rejection, rollback and timeout checks. The expected no-op rejection and permission-denied statements are negative-control outcomes.
+- Both push and PR jobs completed successfully on this exact code head.
+
+**Status: B11 disposable PostgreSQL 16 CI-verified with column-minimal authority-owner privileges.** This is not an independent security review or production approval. It does not establish operator authentication/approval separation, human attribution, durable audit, emergency recovery, production credential lifecycle, connection revocation, pooler/fleet compatibility, complete relation coverage, or operational safety. Existing identity-provenance and isolation-level limitations remain open. PR #4 remains draft, open and unmerged. No production roles, credentials, grants, migrations, deployment or customer-data access are authorised by this evidence.

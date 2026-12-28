@@ -551,3 +551,53 @@ The combined PostgreSQL 16 suite should run concurrent lifecycle transition, app
 - no deadlocks occur under repeated mixed-order contention, with bounded lock/statement timeouts and a captured PostgreSQL deadlock report on failure.
 
 This is a source-level lock-contract finding and test requirement, not a combined PostgreSQL concurrency result. No PREMA code or migration was changed.
+
+
+
+## 23. Confirmed mission-lock / execution-permit lock-order inversion — 2026-12-28
+
+The source-level deadlock hypothesis from the prior review is confirmed by the PR #629 resume controller and PostgreSQL migration contracts.
+
+### Opposing acquisition orders
+
+**Approval submission/replay path — `evidence-brief-approval-writer.mjs`:**
+1. Begin transaction and bind the authenticated PREMA session.
+2. Acquire `prema_genshi_lock_approval_pending_v1(mission_id)`.
+3. Read the idempotency record and mission/approval state.
+4. Resolve the RAIL decision and write/transition approval state.
+5. Acquire the canonical exclusive AUTHORITY and RAIL_DECISION advisory transaction locks.
+6. Revalidate authority and RAIL currentness, then commit.
+
+**Human-approved resume path — `langgraph-mission-resume.mjs` plus `evidence-brief-approval-execution-permit-postgres.mjs`:**
+1. Acquire canonical shared session advisory locks for AUTHORITY and RAIL_DECISION on a dedicated checked-out PostgreSQL client.
+2. Revalidate the approval while those shared locks are held.
+3. Call `claimMissionResume`.
+4. The PostgreSQL approval-pending claim/transition function acquires `prema_genshi_lock_approval_pending_v1(mission_id)` inside its own transaction.
+5. Keep the shared execution permit locks for the entire graph invocation and durable settlement.
+
+The migration explicitly defines the approval-pending lock as the first lock for resume claims and other mission lifecycle mutations. The resume controller explicitly acquires the shared execution permit before calling the claim function. The approval writer explicitly acquires the mission lock before its exclusive revocation locks.
+
+### Concrete wait cycle
+
+For a same-mission approval replay/submission and resume claim, the following interleaving is possible:
+
+- Transaction A (resume) holds shared AUTHORITY/RAIL execution locks and waits for the mission lock.
+- Transaction B (approval writer) holds the mission lock and waits for the exclusive AUTHORITY/RAIL locks.
+- A cannot claim/commit and release the mission lock until B releases it; B cannot acquire the exclusive locks until A releases its shared locks.
+
+This is a lock-order cycle. PostgreSQL may detect and abort one transaction if both waits are represented in the database lock manager; regardless, the design can block until lock timeout or deadlock detection. The existing source-level tests do not establish absence of this interleaving under real concurrent PostgreSQL sessions.
+
+### Required remediation before integration
+
+Do not treat this as a mere timeout-tuning issue. Establish one global lock order for mission lifecycle locks and authority/RAIL locks across all paths.
+
+Candidate designs to evaluate:
+1. **Mission lock before execution permit:** claim the resume lease under the mission lock, commit/release that lock, then acquire the shared execution permit before graph execution. Define a safe PAUSED/recovery transition if permit acquisition fails after the claim, and preserve fencing and no-execution-before-permit guarantees.
+2. **Revocation locks before mission lock:** restructure approval submission/replay so the exact authority/RAIL keys are known and acquired before the mission lock, without doing unprotected decision resolution or taking conflicting row locks first. Prove every approval path uses the same order.
+3. **Single lock coordinator:** provide a transaction/session-scoped coordinator that acquires all required keys in a deterministic global order, with explicit rules for locks held across transactions and graph execution.
+
+Whichever design is selected must be validated with a real PostgreSQL 16 two-session test that forces the interleaving above, asserts bounded completion without deadlock/lock-timeout, and checks that revoked approvals never execute. Also cover approval replay, competing resume claims, authority revocation and RAIL decision revocation. The test should capture `pg_locks`/wait-event diagnostics on failure.
+
+**Status:** confirmed source-level lock-order inversion; real PostgreSQL reproduction not yet run; no remediation implemented. PR #629 must not be described as deadlock-free until this is resolved and verified.
+
+No PREMA source, migration or PR was modified.

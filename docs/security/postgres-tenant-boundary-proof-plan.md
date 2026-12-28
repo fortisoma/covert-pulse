@@ -472,3 +472,28 @@ B12 is accepted only when the database—not an application preflight—enforces
 A passing B12 prototype would still not establish production identity proofing, human account lifecycle, MFA, external approval workflow, privileged break-glass recovery, audit export/retention, key management, alerting, operational monitoring, provider/pooler compatibility, or legal/compliance sufficiency. Any production deployment would require a separate reviewed architecture, operational runbooks, explicit human approval and migration plan.
 
 **Status: proposed only.** B12 is not implemented, verified, or approved. B11 remains the latest verified disposable authority API. PR #4 remains draft, open and unmerged; no production authority roles, credentials, migrations, deployment or customer-data access are authorised.
+
+
+## 15. B12 — dual-control authority prototype evidence — 2026-12-28
+
+**Exact source head:** `742547e83e8e85eb2e0f0c9fea4953ae37572360`.
+
+The disposable PostgreSQL 16 runner `apps/platform/database/tests/dual-control-authority-b12-prototype.mjs` now implements and exercises the B12 proof obligation. It reuses the B9 synthetic authenticated-login fixture and a B10-style mutation API; it creates no production objects.
+
+### Implemented prototype controls
+
+- Requester and approver are separate PostgreSQL LOGIN roles. Protected principal mappings bind each `session_user` to a synthetic principal ID, role and tenant. Caller-settable tenant/user GUCs do not supply authority identity.
+- Request creation is requester-only and tenant-scoped. It validates non-empty revocation actions, a bounded reason and idempotency-key length. A unique tenant/requester/key constraint plus payload comparison returns the original request for an identical retry and rejects key reuse with a different payload.
+- Approval is approver-only, tenant-scoped, READ COMMITTED-only and serialized by the same exclusive advisory lock used by B11. The function locks and re-reads the pending request, rejects expiry, self-approval, already-decided requests and already-revoked authority, then applies revocation only.
+- Request status, authority change and audit insertion execute in one transaction. A rollback test proves all three effects roll back together.
+- Concurrent approval tests use two independently authenticated approver roles. Exactly one approval succeeds; the other observes a non-pending request; exactly one audit event is written.
+- The audit table has a separate NOLOGIN owner. The authority function owner receives INSERT but not UPDATE or DELETE on the audit table. Requester and approver roles have no direct table privileges. This is database privilege separation, not cryptographic immutability against a database owner/superuser.
+- The runner tests self-approval via a second login mapped to the same principal, cross-tenant request/approval, forged GUCs, direct table access, role attributes/inheritance, PUBLIC function execution, expiry, idempotency conflict, and both B10 mutation/approval lock orderings.
+
+### CI evidence
+
+- Push workflow [52282259765](https://github.com/fortisoma/covert-pulse/actions/runs/52282259765): PostgreSQL job **161685266515** passed; build-and-test job **161685267232** passed.
+- Pull-request workflow [52282267002](https://github.com/fortisoma/covert-pulse/actions/runs/52282267002): PostgreSQL job **161685338487** passed; build-and-test job **161685338895** passed.
+- Both PostgreSQL logs contain all three explicit B12 PASS lines: identity/scope/idempotency/self-approval; one-time approval/atomic rollback/audit grants; and both authority-lock orderings.
+
+**Status: B12 disposable prototype implemented and CI-verified.** This is not production approval. Synthetic principal mappings do not establish real human identity proofing, MFA, account lifecycle or external approval assurance. The audit table is not tamper-proof against its owner or a database superuser. No production roles, credentials, grants, migrations, deployment or customer-data access are authorised. PR #4 remains open, draft and unmerged.

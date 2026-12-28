@@ -206,6 +206,15 @@ jobs:
         run: |
           bash apps/platform/database/tests/isolated-runtime-principal-ingress-barrier-b18b-prototype.sh
 
+      - name: Prototype authenticated generation-bound connector drain acknowledgements (B18d; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-runtime-principal-connector-ack-b18d-prototype.sh
+
       - name: Prototype transaction-scoped authority ordering (disposable semantics only; not a production design)
         env:
           PGPASSWORD: postgres

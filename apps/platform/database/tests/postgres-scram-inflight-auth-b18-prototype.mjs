@@ -219,7 +219,7 @@ async function main() {
     throw new Error(`Unexpected paused-authentication result: authenticationOk=${authenticationOk}, readyForQuery=${readyForQuery}, serverFinal=${serverFinalSeen}, active=${activeCount}, rolcanlogin=${loginEnabled}, error=${authenticationError}`);
   }
 
-  if (authenticated) {
+  if (readyForQuery) {
     const terminate = Buffer.alloc(4);
     terminate.writeInt32BE(4, 0);
     socket.write(Buffer.concat([Buffer.from("X"), terminate]));

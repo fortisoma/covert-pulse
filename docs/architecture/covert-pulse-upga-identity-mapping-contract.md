@@ -516,3 +516,38 @@ Add a PostgreSQL 16 test that:
 Until this test exists and passes in a combined clean PostgreSQL 16 migration sequence, report the application-level atomicity as unit-tested but not PostgreSQL-live-verified.
 
 No PREMA source, migration, branch or production configuration was changed.
+
+
+
+## 22. Shared mission serialization lock — 2026-12-28
+
+The next review checked the PostgreSQL advisory-lock contract across PR #629's approval writer, mission lifecycle repository, immutable specification function and RAIL revocation adapter.
+
+### Confirmed common lock
+
+The approval-pending lock function derives its transaction advisory key from the namespace `GENSHI_APPROVAL_PENDING_V1` plus the authenticated database scope's tenant, owner and mission identifiers. It acquires `pg_advisory_xact_lock`, so the lock is held until the surrounding transaction commits or rolls back.
+
+The inspected PR #629 paths use this common lock as follows:
+- Mission lifecycle repository transactions acquire it before the protected operation when the operation requires lifecycle serialization; mission creation uses that locked path.
+- The Evidence Brief approval writer binds its authenticated session, acquires the same mission lock before the idempotency lookup and mission/pending-projection reads, and retains it through decision persistence, approval-pending transition, final currentness checks and commit.
+- The immutable mission-specification SQL function acquires the same lock before checking the lifecycle row and inserting or replaying the immutable specification.
+- Approval-pending registration and transition SQL functions also acquire the same lock before mutating their projection/event rows.
+
+This gives the intended serialisation boundary for mission creation/specification, approval decisions and lifecycle changes, provided the combined deployed migration and all writers preserve the same lock function and key derivation.
+
+### RAIL revocation remains a separate lock domain
+
+The RAIL revocation ledger uses the shared `GENSHI_APPROVAL_REVOCATION_LOCK_V1` key derivation and acquires the exact decision's transaction advisory lock before changing its revocation row. The approval writer acquires the authority and RAIL-decision revocation locks for final currentness checks and retains them through commit. The RAIL ledger itself requires the caller's transaction client and does not begin or commit a transaction.
+
+The mission lock and authority/RAIL revocation locks therefore protect distinct state domains. The reviewed source establishes the intended acquisition sequence in the approval writer, but the two PR branches have not been run together under PostgreSQL contention. Do not claim deadlock freedom or race-free combined operation from source inspection alone.
+
+### Required concurrency acceptance
+
+The combined PostgreSQL 16 suite should run concurrent lifecycle transition, approval submission, specification replay and RAIL revocation operations for the same mission/decision, as well as independent sibling missions and decisions. It must assert:
+- one consistent mission lock serializes same-mission lifecycle/specification/approval operations;
+- unrelated tenant/owner/mission keys do not acquire the same logical lock;
+- no approval commits after the exact RAIL decision or human authority has been revoked;
+- rollback and uncertain-commit paths release or discard connections safely;
+- no deadlocks occur under repeated mixed-order contention, with bounded lock/statement timeouts and a captured PostgreSQL deadlock report on failure.
+
+This is a source-level lock-contract finding and test requirement, not a combined PostgreSQL concurrency result. No PREMA code or migration was changed.

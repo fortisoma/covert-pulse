@@ -389,3 +389,25 @@ This is not a small linear migration follow-up. The branch-specific green path c
 The PR changed-file inventories contain 215 paths for #597 and 83 for #629, with 53 paths changed by both PRs. The overlap includes both CI workflow files and shared implementation/test surfaces: Evidence Brief approval runtime, writer and RAIL policy; human-authority lifecycle and registry repositories; authenticated database-session and issuer modules; RAIL revocation-ledger adapters; mission-lifecycle repositories; the UPGA PREMA session runtime; and the mission-lifecycle PostgreSQL live test.
 
 This means the cross-branch integration review must reconcile shared application code and test harnesses as well as SQL migration filenames. A clean migration sequence alone would not establish a safe merge. Use a three-way review from the common ancestor, preserve the intended authority/transaction boundaries, and run the combined suites on the selected canonical branch before considering readiness.
+
+
+## 18. High-impact shared-file divergence sample — 2026-12-28
+
+To test whether the 53 overlapping changed paths are merely identical copies, ten high-impact shared files were fetched independently from both exact PR heads and their Git blob SHAs compared. All ten have different blob SHAs and different byte lengths:
+
+| Shared path | PR #597 bytes | PR #629 bytes | Same blob? |
+|---|---:|---:|---:|
+| `.github/workflows/ci.yml` | 33,864 | 32,539 | No |
+| `.github/workflows/genshi-validation.yml` | 25,811 | 20,713 | No |
+| `lib/genshi/agents/evidence-brief-approval-runtime.ts` | 7,052 | 4,911 | No |
+| `lib/genshi/agents/evidence-brief-approval-writer.mjs` | 21,096 | 20,177 | No |
+| `lib/genshi/agents/evidence-brief-rail-approval-policy.mjs` | 18,356 | 17,340 | No |
+| `lib/genshi/agents/prema-authenticated-database-session-issuer-postgres.mjs` | 6,362 | 12,178 | No |
+| `lib/genshi/agents/prema-authenticated-database-session.mjs` | 2,572 | 3,972 | No |
+| `lib/genshi/agents/prema-rail-decision-revocation-ledger-postgres.mjs` | 10,732 | 8,261 | No |
+| `lib/genshi/agents/mission-lifecycle-postgres.mjs` | 29,665 | 31,826 | No |
+| `lib/upga/prema-authenticated-database-session-runtime.ts` | 3,815 | 4,050 | No |
+
+This is not proof that every differing line is incompatible, but it confirms that both branches independently modify important shared contracts and runtime implementations. A blind merge, cherry-pick of one branch onto the other, or migration-only reconciliation would be inadequate. The integration needs a deliberate three-way semantic review of the shared identity/session, approval, RAIL authority, mission lifecycle and CI contracts, followed by the combined PostgreSQL and application suites.
+
+No source from either PREMA branch was changed during this comparison. This section records evidence only; it does not authorise merge, migration, production role changes or deployment.

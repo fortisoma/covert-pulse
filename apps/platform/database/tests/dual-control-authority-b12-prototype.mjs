@@ -33,7 +33,7 @@ try{
  await admin.query("ALTER TABLE b9.tenant_identity ADD COLUMN membership_active boolean NOT NULL DEFAULT true, ADD COLUMN tenant_active boolean NOT NULL DEFAULT true");
  await admin.query("GRANT UPDATE(payload) ON b9.enquiries TO b9_api_owner");
  await admin.query("GRANT CREATE ON SCHEMA b9 TO b9_api_owner");
- await admin.query(String.raw\`CREATE FUNCTION b9.mutate(p_id uuid,p_value text) RETURNS boolean
+ await admin.query(String.raw`CREATE FUNCTION b9.mutate(p_id uuid,p_value text) RETURNS boolean
  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,b9 SET row_security=on AS $fn$
  DECLARE t uuid; allowed boolean; n integer;
  BEGIN
@@ -60,6 +60,7 @@ try{
  CREATE ROLE b12_approver_b LOGIN PASSWORD 'b12_ci_approver_b_only' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
  CREATE ROLE b12_self_approver LOGIN PASSWORD 'b12_ci_self_approver_only' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
  GRANT USAGE ON SCHEMA b9 TO b12_authority_owner,b12_requester,b12_approver,b12_approver_two,b12_approver_b,b12_self_approver;
+ GRANT CREATE ON SCHEMA b9 TO b12_authority_owner,b12_principal_owner,b12_request_owner,b12_audit_owner;
 
  CREATE TABLE b9.authority_principal(login_role name PRIMARY KEY,principal_id uuid NOT NULL,principal_kind text NOT NULL CHECK(principal_kind IN ('requester','approver')),tenant_id uuid NOT NULL);
  ALTER TABLE b9.authority_principal OWNER TO b12_principal_owner;
@@ -144,7 +145,7 @@ try{
  ALTER FUNCTION b9.approve_authority_change(uuid) OWNER TO b12_authority_owner;
  REVOKE ALL ON FUNCTION b9.approve_authority_change(uuid) FROM PUBLIC;
  GRANT EXECUTE ON FUNCTION b9.approve_authority_change(uuid) TO b12_approver,b12_approver_two,b12_approver_b,b12_self_approver;
- REVOKE CREATE ON SCHEMA b9 FROM b12_authority_owner;\`);
+ REVOKE CREATE ON SCHEMA b9 FROM b12_authority_owner,b12_principal_owner,b12_request_owner,b12_audit_owner;`);
 
  const owners=["b12_authority_owner","b12_principal_owner","b12_request_owner","b12_audit_owner"];
  for(const role of owners){

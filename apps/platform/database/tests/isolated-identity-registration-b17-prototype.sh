@@ -12,14 +12,14 @@ key="synthetic-runtime"; instance="synthetic-pg16-instance"
 cleanup(){
  for p in "$c1" "$c2"; do if [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null; then kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; fi; done
  rm -f "$o1" "$o2"
- "\${admin[@]}" >/dev/null 2>&1 <<SQL || true
+ "${admin[@]}" >/dev/null 2>&1 <<SQL || true
 DROP SCHEMA IF EXISTS b17 CASCADE;
 DROP ROLE IF EXISTS "$req","$app","$selfapp","$cross","$reg","$target","$po","$ao","$do","$ro","$so";
 SQL
 }
 trap cleanup EXIT
 
-"\${admin[@]}" -v rp="$rp" -v sp="$sp" -v ap="$ap" -v cp="$cp" -v gp="$gp" -v tp="$tp" <<SQL
+"${admin[@]}" -v rp="$rp" -v sp="$sp" -v ap="$ap" -v cp="$cp" -v gp="$gp" -v tp="$tp" <<SQL
 CREATE ROLE "$po" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$ao" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$do" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
@@ -172,9 +172,9 @@ SQL
 PGPASSWORD="$tp" PGAPPNAME=b17_target_one psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$target" -d "$PGDATABASE" -c "SELECT pg_sleep(120);" >"$o1" 2>&1 & c1=$!
 PGPASSWORD="$tp" PGAPPNAME=b17_target_two psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$target" -d "$PGDATABASE" -c "SELECT pg_sleep(120);" >"$o2" 2>&1 & c2=$!
 count=0
-for i in {1..100}; do count="$("\${admin[@]}" -At -c "SELECT count(*) FROM pg_stat_activity WHERE usename='$target' AND application_name IN ('b17_target_one','b17_target_two') AND state='active';")"; [[ "$count" == "2" ]] && break; sleep .1; done
+for i in {1..100}; do count="$("${admin[@]}" -At -c "SELECT count(*) FROM pg_stat_activity WHERE usename='$target' AND application_name IN ('b17_target_one','b17_target_two') AND state='active';")"; [[ "$count" == "2" ]] && break; sleep .1; done
 [[ "$count" == "2" ]] || { cat "$o1" "$o2"; echo "B17 failure: target sessions not established" >&2; exit 1; }
-"\${admin[@]}" -c "ALTER ROLE \"$target\" NOLOGIN" >/dev/null
+"${admin[@]}" -c "ALTER ROLE \"$target\" NOLOGIN" >/dev/null
 if PGPASSWORD="$tp" psql -X -h "$PGHOST" -U "$target" -d "$PGDATABASE" -c "SELECT 1" >/dev/null 2>&1; then echo "B17 failure: NOLOGIN fence failed" >&2; exit 1; fi
 
 request(){ PGPASSWORD="$rp" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$req" -d "$PGDATABASE" -c "SELECT b17.request('$key','Approved synthetic runtime-principal revocation','$1')"; }
@@ -188,35 +188,35 @@ if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT *
 digest="$("${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$id'")"
 if PGPASSWORD="$ap" psql -X -h "$PGHOST" -U "$app" -d "$PGDATABASE" -c "SELECT b17.approve('$id','wrong-digest')" >/dev/null 2>&1; then echo "B17 failure: altered approval digest accepted" >&2; exit 1; fi
 approve "$id" "$digest" >/dev/null
-"\${admin[@]}" -c "UPDATE b17.intents SET environment='production' WHERE intent_id='$id'" >/dev/null
+"${admin[@]}" -c "UPDATE b17.intents SET environment='production' WHERE intent_id='$id'" >/dev/null
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','wrong-env-key')" >/dev/null 2>&1; then echo "B17 failure: wrong environment accepted" >&2; exit 1; fi
-"\${admin[@]}" -c "UPDATE b17.intents SET environment='test',expires_at=clock_timestamp()-interval '1 second' WHERE intent_id='$id'" >/dev/null
+"${admin[@]}" -c "UPDATE b17.intents SET environment='test',expires_at=clock_timestamp()-interval '1 second' WHERE intent_id='$id'" >/dev/null
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','expired-key')" >/dev/null 2>&1; then echo "B17 failure: expired intent accepted" >&2; exit 1; fi
 
 id="$(request runtime-key-0002)"; digest="$("${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$id'")"; approve "$id" "$digest" >/dev/null
 result="$(register "$id" registration-key-0002)"
 IFS='|' read -r receipt n <<< "$result"
 [[ "$n" == "2" ]] || { echo "B17 failure: expected two discovered sessions, result=$result" >&2; exit 1; }
-[[ "$("\${admin[@]}" -At -c "SELECT count(*) FROM b17.queue WHERE intent_id='$id'")" == "2" ]] || { echo "B17 failure: queue count mismatch" >&2; exit 1; }
-[[ "$("\${admin[@]}" -At -c "SELECT count(*) FROM b17.audit WHERE intent_id='$id'")" == "1" ]] || { echo "B17 failure: audit count mismatch" >&2; exit 1; }
+[[ "$("${admin[@]}" -At -c "SELECT count(*) FROM b17.queue WHERE intent_id='$id'")" == "2" ]] || { echo "B17 failure: queue count mismatch" >&2; exit 1; }
+[[ "$("${admin[@]}" -At -c "SELECT count(*) FROM b17.audit WHERE intent_id='$id'")" == "1" ]] || { echo "B17 failure: audit count mismatch" >&2; exit 1; }
 [[ "$(register "$id" registration-key-0002)" == "$result" ]] || { echo "B17 failure: exact retry mismatch" >&2; exit 1; }
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','altered-key')" >/dev/null 2>&1; then echo "B17 failure: changed idempotency key accepted" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.discover('$target','$instance')" >/dev/null 2>&1; then echo "B17 failure: registrar called discovery directly" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SET ROLE \"$ro\"" >/dev/null 2>&1; then echo "B17 failure: registrar assumed NOLOGIN owner" >&2; exit 1; fi
-if "\${admin[@]}" -c "SET ROLE \"$ro\"; SELECT pid FROM pg_stat_activity" >/dev/null 2>&1; then echo "B17 failure: registration owner read activity" >&2; exit 1; fi
-if "\${admin[@]}" -c "SET ROLE \"$ro\"; SELECT pg_terminate_backend(1)" >/dev/null 2>&1; then echo "B17 failure: registration owner signalled backend" >&2; exit 1; fi
-if "\${admin[@]}" -c "SET ROLE \"$do\"; SELECT pg_terminate_backend(1)" >/dev/null 2>&1; then echo "B17 failure: discovery owner signalled backend" >&2; exit 1; fi
-if "\${admin[@]}" -c "SET ROLE \"$so\"; INSERT INTO b17.queue VALUES(1,clock_timestamp(),'x',0,'x','x','x',gen_random_uuid())" >/dev/null 2>&1; then echo "B17 failure: signal owner inserted queue row" >&2; exit 1; fi
+if "${admin[@]}" -c "SET ROLE \"$ro\"; SELECT pid FROM pg_stat_activity" >/dev/null 2>&1; then echo "B17 failure: registration owner read activity" >&2; exit 1; fi
+if "${admin[@]}" -c "SET ROLE \"$ro\"; SELECT pg_terminate_backend(1)" >/dev/null 2>&1; then echo "B17 failure: registration owner signalled backend" >&2; exit 1; fi
+if "${admin[@]}" -c "SET ROLE \"$do\"; SELECT pg_terminate_backend(1)" >/dev/null 2>&1; then echo "B17 failure: discovery owner signalled backend" >&2; exit 1; fi
+if "${admin[@]}" -c "SET ROLE \"$so\"; INSERT INTO b17.queue VALUES(1,clock_timestamp(),'x',0,'x','x','x',gen_random_uuid())" >/dev/null 2>&1; then echo "B17 failure: signal owner inserted queue row" >&2; exit 1; fi
 
 # Force an error after queue insertion and intent claim, at the audit append.
 # The failed SECURITY DEFINER statement must roll back queue, intent claim and audit.
 rollback_id="$(request rollback-key-0003)"; rollback_digest="$("${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$rollback_id'")"; approve "$rollback_id" "$rollback_digest" >/dev/null
-"\${admin[@]}" -c "CREATE TRIGGER b17_force_audit_failure BEFORE INSERT ON b17.audit FOR EACH ROW EXECUTE FUNCTION b17.force_audit_failure()" >/dev/null
+"${admin[@]}" -c "CREATE TRIGGER b17_force_audit_failure BEFORE INSERT ON b17.audit FOR EACH ROW EXECUTE FUNCTION b17.force_audit_failure()" >/dev/null
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$rollback_id','rollback-registration-0003')" >/dev/null 2>&1; then
  echo "B17 failure: forced audit error did not abort registration" >&2; exit 1
 fi
-"\${admin[@]}" -c "DROP TRIGGER b17_force_audit_failure ON b17.audit" >/dev/null
-rollback_state="$("\${admin[@]}" -At -F '|' -c "SELECT status,(SELECT count(*) FROM b17.queue WHERE intent_id='$rollback_id'),(SELECT count(*) FROM b17.audit WHERE intent_id='$rollback_id') FROM b17.intents WHERE intent_id='$rollback_id'")"
+"${admin[@]}" -c "DROP TRIGGER b17_force_audit_failure ON b17.audit" >/dev/null
+rollback_state="$("${admin[@]}" -At -F '|' -c "SELECT status,(SELECT count(*) FROM b17.queue WHERE intent_id='$rollback_id'),(SELECT count(*) FROM b17.audit WHERE intent_id='$rollback_id') FROM b17.intents WHERE intent_id='$rollback_id'")"
 [[ "$rollback_state" == "approved|0|0" ]] || { echo "B17 failure: registration rollback left partial state: $rollback_state" >&2; exit 1; }
 
 echo "B17 PASS: dual-control runtime-principal intent; same-principal self/cross-tenant/unapproved/expired/wrong-environment rejection; disposable-admin NOLOGIN fence; constrained all-session discovery (2 sessions); caller supplies no PID or role; discovery/registration/signal privilege separation; idempotent registration, atomic queue/claim/audit rollback."

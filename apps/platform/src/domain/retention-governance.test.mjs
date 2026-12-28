@@ -80,7 +80,7 @@ function fixture(options = {}) {
           purpose: "contractor_enquiry_follow_up",
           version: 4
         },
-        policy: { policyId: result.policyId, version: result.policyVersion, digest: options.policyDigest === undefined ? "a".repeat(64) : options.policyDigest },
+        policy: { policyId: result.policyId, version: result.policyVersion, digest: options.policyDigest === undefined ? "a".repeat(64) : options.policyDigest, status: "approved", recordClass: options.recordClass ?? "enquiry_contact", purpose: "contractor_enquiry_follow_up", approvalEvidenceRef: result.approval?.approvalEvidenceRef },
         recordClassApproved: options.recordClassApproved ?? true,
         legalHoldVerified: options.legalHoldVerified ?? true,
         restrictionVerified: options.restrictionVerified ?? true,
@@ -252,7 +252,7 @@ test("rejects unknown record classes unless the trusted taxonomy attests approva
         tenantId: principal.tenantId, recordId: evaluation.recordId,
         recordClass: "unknown_record_class", purpose: "contractor_enquiry_follow_up", version: 4
       },
-      policy: { policyId: evaluation.policyId, version: evaluation.policyVersion, digest: "a".repeat(64) },
+      policy: { policyId: evaluation.policyId, version: evaluation.policyVersion, digest: "a".repeat(64), status: "approved", recordClass: "unknown_record_class", purpose: "contractor_enquiry_follow_up", approvalEvidenceRef: evaluation.approval?.approvalEvidenceRef },
       recordClassApproved: false,
       legalHoldVerified: true,
       restrictionVerified: true,

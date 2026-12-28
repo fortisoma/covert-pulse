@@ -1,7 +1,10 @@
 name: Website and platform quality
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Push and pull_request events for the same branch must not cancel each
+  # other. A documentation push can otherwise terminate the PR's PostgreSQL
+  # and platform checks before they reach the new commit's tests.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 on:

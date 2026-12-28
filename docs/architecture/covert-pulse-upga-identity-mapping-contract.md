@@ -411,3 +411,36 @@ To test whether the 53 overlapping changed paths are merely identical copies, te
 This is not proof that every differing line is incompatible, but it confirms that both branches independently modify important shared contracts and runtime implementations. A blind merge, cherry-pick of one branch onto the other, or migration-only reconciliation would be inadequate. The integration needs a deliberate three-way semantic review of the shared identity/session, approval, RAIL authority, mission lifecycle and CI contracts, followed by the combined PostgreSQL and application suites.
 
 No source from either PREMA branch was changed during this comparison. This section records evidence only; it does not authorise merge, migration, production role changes or deployment.
+
+
+
+## 19. PREMA approval/session/RAIL semantic review — 2026-12-28
+
+The next review pass compared the exact PR #597 head `7c7242a996f5a4146a0dfd88ed8f84130efc2a2c` with PR #629 head `8c64b2780f67436050fa08fb12c9756eb7556fea` across the authenticated-session issuer, RAIL revocation adapter, Evidence Brief RAIL policy and approval writer.
+
+### Findings to preserve from PR #629
+
+1. **Database issuer identity:** PR #629 requires an explicit expected database identity and verifies both the connected login identity and the effective issuer role. PR #597 checks only that `current_user` is the dedicated issuer capability role. The additional login identity check must not be lost during integration.
+2. **Revocation actor binding:** PR #629 validates the supplied UPGA context-session token against its SHA-256 digest, inserts its hash-only session record inside the revocation transaction, binds the token through PREMA's authenticated-session binder on that same client, and compares the database-derived tenant/owner/principal/actor context before calling the exact-target revocation authorizer. It then revokes the temporary context session before commit. PR #629 tests cover database-login mismatch, failed binding and a mismatched resolved actor.
+3. **RAIL transaction boundary:** PR #597's RAIL service exposes standalone `isRevoked` and historical lookup methods in addition to transaction-bound operations. Its approval policy can perform an initial standalone revocation preflight and permits an `assertCurrent` fallback without a transaction client. PR #629 removes those standalone methods from the service facade and requires a caller-owned transaction for initial authorization, original-decision resolution and authoritative currentness.
+4. **Exact transaction identity:** PR #629's RAIL approval policy captures the original transaction client and rejects currentness checks supplied with a different client. Its decision verifier is a separately authenticated verifier dependency; the approval writer does not receive verifier-table access.
+5. **Approval writer session lifecycle:** PR #629 binds the issued UPGA session before scoped reads and policy authorization, passes the same transaction client into RAIL authorization, and explicitly rebinds after rollback before the idempotency-conflict retry. This is a material correction to preserve alongside the RAIL API change.
+
+### Integration consequences
+
+- The #597 and #629 RAIL policy/service interfaces are not drop-in compatible. Any consumer of `isRevoked`, `isHistoricallyRevoked`, or `authorize(input)` must be inventoried and migrated to the transaction-bound contract before combining the branches.
+- Preserve the PR #629 expected database identity checks and same-client session binding; do not weaken them to a role-name-only check or a separate pool-level preflight.
+- Preserve the exact transaction client from session binding through mission/lifecycle locking, RAIL currentness, authority currentness and commit. Rollback/retry paths must rebind before any authenticated scoped lookup.
+- Reconcile the RAIL decision lock and mission lock order across approval, revocation and lifecycle mutation paths. A single consistent lock order and PostgreSQL concurrency tests are required to exclude deadlocks and revocation races.
+- The inspected issuer tests use mocked PostgreSQL clients. They establish expected query ordering and fail-closed behavior at the adapter boundary, not real PostgreSQL role, function-grant, transaction-isolation or concurrent-revocation behavior.
+- The source-level design is stronger in #629, but no combined branch or full integration suite has been run. The upstream PR workflow failures remain unexplained because their job logs were unavailable.
+
+### COVERT PULSE documentation CI refresh
+
+For COVERT PULSE commit `eec6845c7cc05d1a5d5207f289e01eae172e4d4d`, both GitHub Actions runs completed successfully:
+- Push run [52405913236](https://github.com/fortisoma/covert-pulse/actions/runs/52405913236): `build-and-test` and `postgres-tenant-isolation` passed.
+- Pull-request run [52405923307](https://github.com/fortisoma/covert-pulse/actions/runs/52405923307): `build-and-test` and `postgres-tenant-isolation` passed.
+
+This verifies the COVERT PULSE branch checks at that commit only. It does not verify the PREMA PRs, establish a combined PREMA integration, or approve production identity, migrations or deployment.
+
+No PREMA source, PR state, migration or production configuration was changed during this review.

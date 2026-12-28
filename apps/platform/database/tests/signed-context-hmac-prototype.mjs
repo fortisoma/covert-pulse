@@ -65,7 +65,7 @@ async function cleanup() {
 try {
   await admin.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
   await admin.query('CREATE ROLE "' + owner + '" NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION');
-  await admin.query('CREATE ROLE "' + runtimeRole + '" LOGIN PASSWORD \'"' + runtimePassword + '"\' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION');
+  await admin.query('CREATE ROLE "' + runtimeRole + '" LOGIN PASSWORD \'' + runtimePassword + '\' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION');
   rolesCreated = true;
 
   await admin.query('CREATE SCHEMA "' + schema + '" AUTHORIZATION ' + PGUSER);

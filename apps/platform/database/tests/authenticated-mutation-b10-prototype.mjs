@@ -214,7 +214,8 @@ try {
   await timed.query("ROLLBACK");
   await held.query("ROLLBACK");
   assert.equal(await value(rowA), "tenant-a-record");
-  console.log("B10 PASS: authenticated mutation, isolation rejection, rollback and timeout");\n  console.log("B11 PASS: revocation-only authority API, separate least-privilege owner/operator, direct-DML denial and both concurrency orderings");
+  console.log("B10 PASS: authenticated mutation, isolation rejection, rollback and timeout");
+  console.log("B11 PASS: revocation-only authority API, separate least-privilege owner/operator, direct-DML denial and both concurrency orderings");
 } finally {
   for (const c of clients) { try { await c.query("ROLLBACK"); } catch {} c.release(); }
   await a.end(); await b.end(); await authorityOperator.end();

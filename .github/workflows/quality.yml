@@ -188,6 +188,15 @@ jobs:
         run: |
           bash apps/platform/database/tests/isolated-identity-registration-b17-prototype.sh
 
+      - name: Prototype PostgreSQL runtime-principal login fence (B18; disposable CREATEROLE authority only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-runtime-principal-fence-b18-prototype.sh
+
       - name: Prototype transaction-scoped authority ordering (disposable semantics only; not a production design)
         env:
           PGPASSWORD: postgres

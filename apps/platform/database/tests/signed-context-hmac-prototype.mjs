@@ -65,7 +65,7 @@ async function cleanup() {
 try {
   await admin.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
   await admin.query('CREATE ROLE "' + owner + '" NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION');
-  await admin.query('CREATE ROLE "' + runtimeRole + '" LOGIN PASSWORD $1 NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION', [runtimePassword]);
+  await admin.query('CREATE ROLE "' + runtimeRole + '" LOGIN PASSWORD \'"' + runtimePassword + '"\' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION');
   rolesCreated = true;
 
   await admin.query('CREATE SCHEMA "' + schema + '" AUTHORIZATION ' + PGUSER);
@@ -199,7 +199,6 @@ try {
   assert.equal((await admin.query('SELECT has_table_privilege($1,$2,$3) allowed',[runtimeRole,schema+'.signing_keys','SELECT'])).rows[0].allowed,false);
   assert.equal((await admin.query('SELECT has_table_privilege($1,$2,$3) allowed',[runtimeRole,schema+'.nonce_claims','SELECT'])).rows[0].allowed,false);
   assert.equal((await admin.query('SELECT has_table_privilege($1,$2,$3) allowed',[runtimeRole,schema+'.nonce_claims','INSERT'])).rows[0].allowed,false);
-  await assert.rejects(admin.query('SELECT 1'),()=>false).catch(()=>{}); // keep the admin control connection live before runtime assertions
   await assert.rejects(runtime.query('SELECT * FROM "' + schema + '".signing_keys'),error=>error?.code==='42501');
   await assert.rejects(runtime.query('SELECT * FROM "' + schema + '".nonce_claims'),error=>error?.code==='42501');
   await assert.rejects(runtime.query('SET ROLE "' + owner + '"'),error=>error?.code==='42501');
@@ -221,8 +220,8 @@ try {
   }
 
   await expectRejected(valid);
-  const alteredTenant = { ...makeProof({}), tenant_id: tenantB };
-  alteredTenant.signature = makeProof({ tenantId: tenantA, nonce: alteredTenant.nonce }).signature;
+  const alteredTenant = makeProof({});
+  alteredTenant.tenant_id = tenantB;
   await expectRejected(alteredTenant);
   const tampered = { ...makeProof({}), signature: "0".repeat(64) };
   await expectRejected(tampered);

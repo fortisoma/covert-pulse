@@ -163,3 +163,15 @@ test("does not expose record content in the review result", () => {
   assert.equal("email" in result, false);
   assert.equal(result.candidateAction, "manual_review");
 });
+test("accepts a valid explicit offset that crosses the UTC calendar boundary", () => {
+  const result = evaluateRetentionReview({
+    record: record({
+      createdAt: "2026-01-01T00:30:00+02:00",
+      purposeEndedAt: "2026-06-01T00:30:00+02:00"
+    }),
+    policy: policy({ retentionMs: 60 * 60 * 1000 }),
+    evaluatedAt: "2026-06-01T00:00:00Z"
+  });
+  assert.equal(result.status, "review_required");
+  assert.equal(result.dueAt, "2026-05-31T23:30:00.000Z");
+});

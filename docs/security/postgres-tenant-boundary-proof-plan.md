@@ -471,7 +471,7 @@ B12 is accepted only when the database—not an application preflight—enforces
 
 A passing B12 prototype would still not establish production identity proofing, human account lifecycle, MFA, external approval workflow, privileged break-glass recovery, audit export/retention, key management, alerting, operational monitoring, provider/pooler compatibility, or legal/compliance sufficiency. Any production deployment would require a separate reviewed architecture, operational runbooks, explicit human approval and migration plan.
 
-**Status: proposed only.** B12 is not implemented, verified, or approved. B11 remains the latest verified disposable authority API. PR #4 remains draft, open and unmerged; no production authority roles, credentials, migrations, deployment or customer-data access are authorised.
+**Historical status at proposal time.** This proposal was subsequently implemented and verified as a disposable prototype; see Section 15 for the current B12 evidence and residual boundary. It remains unapproved for production.
 
 
 ## 15. B12 — dual-control authority prototype evidence — 2026-12-28

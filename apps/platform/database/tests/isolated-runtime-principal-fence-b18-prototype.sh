@@ -28,6 +28,7 @@ cleanup(){
   wait "$client_pid" 2>/dev/null || true
  fi
  rm -f "$client_log"
+ "${admin[@]}" -c "REVOKE \"$target\" FROM \"$fence_owner\"" >/dev/null 2>&1 || true
  "${admin[@]}" >/dev/null 2>&1 <<SQL || true
 DROP SCHEMA IF EXISTS b18 CASCADE;
 DROP ROLE IF EXISTS "$operator","$fence_owner","$target";

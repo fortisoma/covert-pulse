@@ -90,10 +90,13 @@ function canonicalDecision(value) {
   });
 }
 
-export function createRetentionGovernanceService({ repository, clock = () => new Date(), idFactory }) {
+export function createRetentionGovernanceService({ repository, clock = () => new Date(), idFactory, verifyEvaluation }) {
   assertRepository(repository);
   if (typeof idFactory !== "function") throw new TypeError("idFactory is required.");
   if (typeof clock !== "function") throw new TypeError("clock must be a function.");
+  if (typeof verifyEvaluation !== "function") {
+    throw new TypeError("verifyEvaluation is required; request-supplied evaluator output is not trusted.");
+  }
 
   function now() {
     const value = clock();
@@ -130,6 +133,11 @@ export function createRetentionGovernanceService({ repository, clock = () => new
     async createReview(principal, input) {
       requirePrincipal(principal, new Set(["tenant_owner", "administrator", "manager"]));
       const evaluation = input?.evaluation;
+      // The adapter must re-fetch authoritative tenant/record/policy/hold state and
+      // re-run the evaluator server-side. Never trust a browser-supplied result.
+      if (await verifyEvaluation({ principal, evaluation, input }) !== true) {
+        throw new DomainError("RETENTION_EVALUATION_UNVERIFIED", "The server could not verify the evaluator result against authoritative state.", 403);
+      }
       if (!evaluation || evaluation.status !== "review_required" ||
           evaluation.destructiveActionAuthorised !== false) {
         throw new DomainError("RETENTION_EVALUATION_NOT_ELIGIBLE", "Only a non-destructive review_required evaluation may enter the review queue.");

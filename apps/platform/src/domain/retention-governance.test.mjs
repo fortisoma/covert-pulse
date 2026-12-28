@@ -393,6 +393,32 @@ test("decision ID reuse with altered content is rejected", async () => {
     { code: "IDEMPOTENCY_KEY_REUSE" });
 });
 
+test("decision retry binds the original expected review version", async () => {
+  const { service } = fixture();
+  const review = await createPending(service);
+  const input = {
+    reviewId: review.reviewId, decisionId: "decision-version-reuse", decision: "approve",
+    expectedVersion: 1, rationale: "Reviewed.", evidenceRefs: ["governance://evidence/version"]
+  };
+  await service.decide(reviewer, input);
+  await assert.rejects(service.decide(reviewer, { ...input, expectedVersion: 2 }),
+    { code: "IDEMPOTENCY_KEY_REUSE" });
+});
+
+test("decision retry rejects a stored outcome inconsistent with its decision", async () => {
+  const { service, state } = fixture();
+  const review = await createPending(service);
+  const input = {
+    reviewId: review.reviewId, decisionId: "decision-outcome-reuse", decision: "approve",
+    expectedVersion: 1, rationale: "Reviewed.", evidenceRefs: ["governance://evidence/outcome"]
+  };
+  await service.decide(reviewer, input);
+  const stored = state.decisions.get("tenant-a:decision-outcome-reuse");
+  state.decisions.set("tenant-a:decision-outcome-reuse", { ...stored, status: "rejected" });
+  await assert.rejects(service.decide(reviewer, input),
+    { code: "IDEMPOTENCY_KEY_REUSE" });
+});
+
 
 test("rejects a decision when the authoritative source, policy or hold snapshot has changed", async () => {
   const { service, state } = fixture();

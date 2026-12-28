@@ -378,3 +378,34 @@ The exact CI coverage matrix is:
 The next safe PREMA improvement is to wire the PR #597 migration source tests into a CI-invoked test command, add a dedicated source-contract test for PR #629 0052, and then exercise the omitted SQL migrations in a reviewed clean PostgreSQL 16 sequence after prerequisite and ownership analysis. This does not authorise modifying either PREMA PR or applying any migration to a production environment.
 
 This coverage analysis remains separate from the upstream workflow failures: unavailable PREMA job logs still prevent attribution of those failures to any migration or test gap.
+
+
+
+## 17. PR #629 GENSHI migration prerequisite gap — 2026-12-28
+
+A further dependency inspection of the exact PR #629 head shows why its omitted 0052 migration must not simply be appended to the existing PostgreSQL 16 sequence.
+
+### Migration prerequisites
+
+The SQL for `0052_prema_genshi_immutable_mission_specifications.sql` references:
+- `public.prema_genshi_mission_lifecycle`;
+- `public.prema_genshi_lock_approval_pending_v1(text)`;
+- `public.prema_genshi_get_mission_lifecycle_v1(text)`;
+- the governed `prema_genshi_approval_provisioner` capability and approval-writer principal registry.
+
+The inspected predecessor migrations establish these dependencies:
+- `0034_prema_genshi_approval_pending_projection.sql` and `0035_prema_genshi_approval_pending_privileges.sql` establish the approval-pending projection/privilege boundary.
+- `0036_prema_genshi_mission_lifecycle.sql` defines the lifecycle tables and lifecycle/approval-lock functions.
+- `0037_prema_genshi_mission_lifecycle_privileges.sql` grants the narrowly scoped lifecycle function capabilities to the approval provisioner.
+
+The PR #629 PostgreSQL 16 workflow applies 0031, 0032 and 0033, but the inspected explicit sequence does not invoke 0034, 0035, 0036 or 0037. It therefore lacks the visible prerequisite chain needed by 0052. Adding 0052 alone would be an unsafe test edit and may fail on missing relations/functions or leave an incomplete privilege boundary.
+
+### Contrast with PR #597
+
+The PR #597 PostgreSQL 16 workflow explicitly applies 0034, 0035, 0036, 0037 and 0038 before its 0052–0054 sequence. Its omitted 0051 immutable-approval-material migration references the lifecycle table and approval-pending lock introduced in that earlier chain. This makes a reviewed insertion of 0051 after its actual prerequisites a plausible CI improvement, but it still requires execution-order and ownership verification; no change to PREMA CI is made here.
+
+### Safe next engineering action
+
+For PR #629, first reconcile why the workflow's GENSHI sequence stops at 0033 while the branch contains the later lifecycle migrations. Review the complete dependency graph and role/trigger ownership for 0034–0037, then decide whether those migrations belong in this workflow's canonical PG16 sequence. Only after that should 0052 be placed and tested. The sequence must be run from a clean PostgreSQL 16 database, with the relevant migration-specific source tests and live GENSHI acceptance suites.
+
+This is a confirmed CI prerequisite-coverage gap in the inspected workflow, not a confirmed SQL defect and not an explanation for the upstream failed runs. The missing PREMA job logs still prevent diagnosis of those failures. No PREMA workflow, migration, role or production environment was changed by this investigation.

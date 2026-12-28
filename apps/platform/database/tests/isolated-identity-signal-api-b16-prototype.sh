@@ -68,7 +68,7 @@ REVOKE ALL ON b16.termination_queue FROM PUBLIC;
 GRANT USAGE ON SCHEMA b16 TO "$owner";
 GRANT SELECT (backend_pid, backend_start, target_role, target_datid, target_database),
       DELETE ON b16.termination_queue TO "$owner";
-GRANT USAGE ON SCHEMA b16 TO "$verifier";
+GRANT USAGE, CREATE ON SCHEMA b16 TO "$verifier";
 
 -- Isolate broad statistics visibility in a NOLOGIN role that has no signal
 -- capability. Only the signal-function owner can call this boolean verifier.
@@ -80,7 +80,7 @@ LANGUAGE sql
 SECURITY DEFINER
 STABLE
 SET search_path = pg_catalog
-AS \\$function\\$
+AS \$function\$
   SELECT EXISTS (
     SELECT 1 FROM pg_catalog.pg_stat_activity a
     WHERE a.pid = p_backend_pid
@@ -92,6 +92,7 @@ AS \\$function\\$
 \\$function\\$;
 ALTER FUNCTION b16.backend_identity_matches(integer,timestamptz,name,oid,name)
   OWNER TO "$verifier";
+REVOKE CREATE ON SCHEMA b16 FROM "$verifier";
 REVOKE ALL ON FUNCTION b16.backend_identity_matches(integer,timestamptz,name,oid,name) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION b16.backend_identity_matches(integer,timestamptz,name,oid,name) TO "$owner";
 

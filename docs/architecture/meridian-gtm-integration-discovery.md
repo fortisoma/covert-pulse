@@ -42,6 +42,12 @@ The existing COVERT PULSE `meridian-contract.mjs` and dispatch/authorization sea
 - Idempotency and replay semantics must be inherited from the canonical MERIDIAN/PREMA implementation, not independently approximated in COVERT PULSE.
 - Downstream opportunity, follow-up, quote, referral and revenue workflows require their own discovered/approved MERIDIAN event or command contracts. Their existence must not be inferred from the current COVERT PULSE provisional adapter.
 
+## COVERT PULSE projection implementation (not connected)
+
+Commit `850dfe2` adds `apps/platform/src/domain/meridian-lead-created-projection.mjs`, with regression tests in `meridian-lead-created-projection.test.mjs` (commit `9ce1811`). The helper projects only the currently proposed `lead.created` opaque-reference payload fields, enforces the controlled service-interest/next-step/consent values, requires consent evidence when consent is `granted`, rejects additional fields, and rejects accessor properties without invoking them.
+
+This is a local payload projection helper only. It does not create a canonical event envelope, provision opaque references, persist or transmit an event, or call MERIDIAN. No existing enquiry intake route is wired to it. COVERT PULSE's current enquiry domain still handles contact details in its own product data path; that path requires its own approved privacy, retention, access and consent controls and must not be copied into the MERIDIAN event ledger.
+
 ## Explicit integration gates
 
 1. Reconcile PR #637 and #643 at exact source heads; confirm the canonical event envelope, enabled schemas, append API, replay semantics and consumer/read contracts.

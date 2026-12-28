@@ -152,6 +152,18 @@ try{
   assert.equal((await admin.query("SELECT rolcanlogin FROM pg_roles WHERE rolname=$1",[role])).rows[0].rolcanlogin,false);
   assert.equal((await admin.query("SELECT count(*)::int n FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname=$1)",[role])).rows[0].n,0);
  }
+ const registryOwner=(await admin.query("SELECT pg_get_userbyid(relowner) owner FROM pg_class WHERE oid='b9.authority_principal'::regclass")).rows[0].owner;
+ assert.equal(registryOwner,"b12_principal_owner");
+ assert.equal((await admin.query("SELECT count(*)::int n FROM pg_auth_members WHERE roleid=(SELECT oid FROM pg_roles WHERE rolname='b12_principal_owner')")).rows[0].n,0);
+ for(const privilege of ["INSERT","UPDATE","DELETE","TRUNCATE"])
+  assert.equal((await admin.query("SELECT has_table_privilege('b12_authority_owner','b9.authority_principal',$1) ok",[privilege])).rows[0].ok,false);
+ const publicRegistryAccess=(await admin.query("SELECT count(*)::int n FROM pg_class c,LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a WHERE c.oid='b9.authority_principal'::regclass AND a.grantee=0")).rows[0].n;
+ assert.equal(publicRegistryAccess,0);
+ await admin.query("BEGIN"); await admin.query("SET LOCAL ROLE b12_authority_owner");
+ await assert.rejects(admin.query("INSERT INTO b9.authority_principal VALUES('b12_forged_login','b12b0000-0000-4000-8000-000000000099','approver',$1)",[tenantAId]),e=>e.code==="42501");
+ await assert.rejects(admin.query("UPDATE b9.authority_principal SET principal_kind='approver' WHERE login_role='b12_requester'"),e=>e.code==="42501");
+ await assert.rejects(admin.query("DELETE FROM b9.authority_principal WHERE login_role='b12_requester'"),e=>e.code==="42501");
+ await admin.query("ROLLBACK");
  const operatorRoles=["b12_requester","b12_approver","b12_approver_two","b12_approver_b","b12_self_approver"];
  for(const role of operatorRoles){
   const attrs=(await admin.query("SELECT rolcanlogin,rolsuper,rolbypassrls,rolcreatedb,rolcreaterole,rolreplication FROM pg_roles WHERE rolname=$1",[role])).rows[0];
@@ -222,6 +234,7 @@ try{
  console.log("B12 PASS: authenticated requester/approver separation, tenant binding, idempotency, expiry and self-approval denial");
  console.log("B12 PASS: one-time concurrent approval, atomic rollback, attributable audit and append-only grants");
  console.log("B12 PASS: authority approval and tenant mutation serialize in both lock orderings");
+ console.log("B13 PASS: principal registry has NOLOGIN isolated ownership and no runtime provisioning or mutation path");
 }finally{
  for(const c of clients){try{await c.query("ROLLBACK");}catch{}c.release();}
  for(const p of [tenantA,requester,approver,approver2,approverB,selfApprover])await p.end();

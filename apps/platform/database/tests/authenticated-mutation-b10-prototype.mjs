@@ -78,10 +78,13 @@ try {
         RAISE EXCEPTION 'B11_NO_AUTHORITY_CHANGE' USING ERRCODE='22023';
       END IF;
       PERFORM pg_advisory_xact_lock(918273,1);
-      UPDATE b9.tenant_identity
-      SET membership_active=CASE WHEN p_revoke_membership THEN false ELSE membership_active END,
-          tenant_active=CASE WHEN p_suspend_tenant THEN false ELSE tenant_active END
-      WHERE tenant_id=p_tenant;
+      IF p_revoke_membership AND p_suspend_tenant THEN
+        UPDATE b9.tenant_identity SET membership_active=false, tenant_active=false WHERE tenant_id=p_tenant;
+      ELSIF p_revoke_membership THEN
+        UPDATE b9.tenant_identity SET membership_active=false WHERE tenant_id=p_tenant;
+      ELSE
+        UPDATE b9.tenant_identity SET tenant_active=false WHERE tenant_id=p_tenant;
+      END IF;
       GET DIAGNOSTICS n=ROW_COUNT;
       RETURN n=1;
     END $authority$;

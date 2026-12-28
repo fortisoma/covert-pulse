@@ -22,3 +22,11 @@ test('rejects invalid versions and actions', () => {
   }
   assert.throws(() => createMeridianEnquiryCommand({ ...valid, action: 'delete' }), TypeError);
 });
+
+test('preserves opaque idempotency keys and rejects ambiguous surrounding whitespace', () => {
+  const key = 'request:Case-Sensitive/1';
+  assert.equal(createMeridianEnquiryCommand({ ...valid, idempotencyKey: key }).idempotencyKey, key);
+  for (const idempotencyKey of [' request-1', 'request-1 ', '\trequest-1', 'request-1\n', '']) {
+    assert.throws(() => createMeridianEnquiryCommand({ ...valid, idempotencyKey }), TypeError);
+  }
+});

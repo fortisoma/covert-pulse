@@ -95,7 +95,7 @@ BEGIN
   END IF;
   INSERT INTO $schema.connector_ack(connector_id,instance_id,generation)
     VALUES(v_connector,p_instance_id,p_generation)
-    ON CONFLICT(connector_id,instance_id,generation) DO NOTHING;
+    ON CONFLICT ON CONSTRAINT connector_ack_pkey DO NOTHING;
   RETURN QUERY SELECT a.connector_id,a.acknowledged_at,a.receipt_id
     FROM $schema.connector_ack a
     WHERE a.connector_id=v_connector AND a.instance_id=p_instance_id AND a.generation=p_generation;

@@ -224,6 +224,15 @@ jobs:
         run: |
           bash apps/platform/database/tests/isolated-runtime-principal-inventory-freeze-b18e-prototype.sh
 
+      - name: Prototype unified authenticated connector drain authority (B18f; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-runtime-principal-unified-drain-b18f-prototype.sh
+
       - name: Prototype transaction-scoped authority ordering (disposable semantics only; not a production design)
         env:
           PGPASSWORD: postgres

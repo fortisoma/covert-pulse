@@ -156,9 +156,8 @@ finalize() { PGPASSWORD="$op" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$o
 # A concurrent authorised registration takes the shared lock first. Finalisation
 # waits, observes the new inventory member, and refuses until its own identity acknowledges.
 (
- "${admin[@]}" <<SQL
+ PGPASSWORD="$rp" psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$registrar" -d "$PGDATABASE" <<SQL
 BEGIN;
-SET ROLE "$registrar";
 SELECT $schema.register_connector('pool-c','$instance','$generation');
 SELECT pg_sleep(1.2);
 COMMIT;
@@ -181,6 +180,10 @@ ack "$b" "$bp" >/dev/null
 receipt="$(finalize)"
 retry="$(finalize)"
 [[ "$receipt" == "$retry" ]] || { echo "B18f failure: final receipt retry changed" >&2; exit 1; }
+
+# Prepare complete coverage on a second generation before reversing lock order.
+ack "$a" "$ap" "$generation2" >/dev/null
+ack "$b" "$bp" "$generation2" >/dev/null
 
 # Reverse ordering: finaliser holds the same transaction lock through commit;
 # registration and acknowledgement begun concurrently must wait, then reject.

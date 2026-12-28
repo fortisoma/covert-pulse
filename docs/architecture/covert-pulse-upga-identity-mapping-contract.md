@@ -140,3 +140,17 @@ Before implementation can be marked verified, provide:
 - Production retention schema/migrations and destructive execution: not authorised.
 
 The next permissible increment is an architecture decision on the canonical identity authority and mapping ownership, followed by a synthetic, non-production contract test. Do not create a mapping table, infer reference values, issue production tokens, provision roles or alter production database state until those decisions and approvals exist.
+
+
+## 10. UPGA resolver deployment dependency — additional source finding
+
+The inspected PREMA `lib/upga/request-runtime.ts` composes the canonical request boundary, but its `resolveTrustedIdentity` dependency is injected. `createUpgaLifecycleRequestContext` validates the six-reference result and issues an in-process context marker; it does not authenticate the request or determine how the six references are obtained. The PREMA source comments explicitly leave authentication to the injected trusted identity resolver.
+
+Consequently, the UPGA runtime code is not itself a configured identity provider, account-linking service or COVERT PULSE mapping authority. The integration needs a separately selected and verified resolver implementation that:
+- authenticates the incoming server request;
+- resolves a canonical identity from an authoritative source;
+- applies the approved COVERT PULSE ↔ UPGA account and tenant mapping;
+- derives authority and scope under the approved policy;
+- emits the exact six-reference identity only after those checks.
+
+Until that dependency is named, configured and independently tested, neither the UPGA context marker nor PREMA database token proves the correctness of the upstream human identity. The context marker proves only that the object passed through the injected resolver boundary in that process.

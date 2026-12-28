@@ -132,21 +132,29 @@ export function createRetentionGovernanceService({ repository, clock = () => new
   return Object.freeze({
     async createReview(principal, input) {
       requirePrincipal(principal, new Set(["tenant_owner", "administrator", "manager"]));
-      const evaluation = input?.evaluation;
-      // The adapter must re-fetch authoritative tenant/record/policy/hold state and
-      // re-run the evaluator server-side. Never trust a browser-supplied result.
-      if (await verifyEvaluation({ principal, evaluation, input }) !== true) {
+      // The adapter must re-fetch authoritative tenant, record, policy, taxonomy,
+      // legal-hold and restriction state, then re-run the evaluator server-side.
+      // It returns an attestation snapshot; request fields are never persisted as authority.
+      const attestation = await verifyEvaluation({ principal, evaluation: input?.evaluation, input });
+      if (!attestation || attestation.verified !== true || !attestation.evaluation ||
+          !attestation.record || !attestation.policy) {
         throw new DomainError("RETENTION_EVALUATION_UNVERIFIED", "The server could not verify the evaluator result against authoritative state.", 403);
       }
-      if (!evaluation || evaluation.status !== "review_required" ||
-          evaluation.destructiveActionAuthorised !== false) {
+      const evaluation = attestation.evaluation;
+      if (evaluation.status !== "review_required" || evaluation.destructiveActionAuthorised !== false) {
         throw new DomainError("RETENTION_EVALUATION_NOT_ELIGIBLE", "Only a non-destructive review_required evaluation may enter the review queue.");
       }
-      const tenantId = requiredText(evaluation.tenantId, "evaluation.tenantId", 128);
-      if (tenantId !== principal.tenantId) {
-        throw new DomainError("TENANT_SCOPE_MISMATCH", "The evaluated record does not belong to the authenticated tenant.", 403);
+      const tenantId = requiredText(attestation.record.tenantId, "attestation.record.tenantId", 128);
+      if (tenantId !== principal.tenantId || evaluation.tenantId !== tenantId ||
+          evaluation.recordId !== attestation.record.recordId ||
+          evaluation.policyId !== attestation.policy.policyId ||
+          evaluation.policyVersion !== attestation.policy.version) {
+        throw new DomainError("TENANT_SCOPE_MISMATCH", "The verified evaluation, record and policy do not share the authenticated tenant and version.", 403);
       }
-      const recordClass = requiredText(input.recordClass, "recordClass", 100);
+      const recordClass = requiredText(attestation.record.recordClass, "attestation.record.recordClass", 100);
+      if (attestation.recordClassApproved !== true) {
+        throw new DomainError("RETENTION_CLASS_UNAPPROVED", "The record class is not in the approved retention taxonomy.", 403);
+      }
       if (PROTECTED_CLASSES.has(recordClass)) {
         throw new DomainError("RETENTION_CLASS_PROTECTED", "This immutable record class is excluded from retention processing.", 403);
       }
@@ -154,24 +162,27 @@ export function createRetentionGovernanceService({ repository, clock = () => new
       if (!ACTIONS.has(candidateAction)) {
         throw new DomainError("RETENTION_ACTION_INVALID", "The candidate action is not recognised.");
       }
+      if (attestation.legalHoldVerified !== true || attestation.restrictionVerified !== true) {
+        throw new DomainError("RETENTION_EVIDENCE_UNVERIFIED", "Current legal-hold and restriction states must be explicitly verified before review creation.");
+      }
       const candidate = {
         reviewId: requiredText(idFactory(), "reviewId", 128),
         tenantId,
-        recordRef: requiredText(evaluation.recordId, "evaluation.recordId", 128),
+        recordRef: requiredText(attestation.record.recordId, "attestation.record.recordId", 128),
         recordClass,
-        purpose: requiredText(input.purpose, "purpose", 160),
-        sourceRecordVersion: positiveInteger(input.sourceRecordVersion, "sourceRecordVersion"),
-        policyId: requiredText(evaluation.policyId, "evaluation.policyId", 128),
-        policyVersion: positiveInteger(evaluation.policyVersion, "evaluation.policyVersion"),
-        policyDigest: requiredText(input.policyDigest, "policyDigest", 128),
-        evaluationId: requiredText(input.evaluationId, "evaluationId", 128),
-        evaluatorVersion: requiredText(input.evaluatorVersion, "evaluatorVersion", 80),
-        evaluatedAt: timestamp(input.evaluatedAt, "evaluatedAt"),
+        purpose: requiredText(attestation.record.purpose, "attestation.record.purpose", 160),
+        sourceRecordVersion: positiveInteger(attestation.record.version, "attestation.record.version"),
+        policyId: requiredText(attestation.policy.policyId, "attestation.policy.policyId", 128),
+        policyVersion: positiveInteger(attestation.policy.version, "attestation.policy.version"),
+        policyDigest: requiredText(attestation.policy.digest, "attestation.policy.digest", 128),
+        evaluationId: requiredText(attestation.evaluationId, "attestation.evaluationId", 128),
+        evaluatorVersion: requiredText(attestation.evaluatorVersion, "attestation.evaluatorVersion", 80),
+        evaluatedAt: timestamp(attestation.evaluatedAt, "attestation.evaluatedAt"),
         dueAt: timestamp(evaluation.dueAt, "evaluation.dueAt"),
         candidateAction,
         approvalEvidenceRef: requiredText(evaluation.approval?.approvalEvidenceRef, "evaluation.approval.approvalEvidenceRef", 256),
-        holdEvidenceRef: requiredText(input.holdEvidenceRef, "holdEvidenceRef", 256),
-        restrictionEvidenceRef: requiredText(input.restrictionEvidenceRef, "restrictionEvidenceRef", 256),
+        holdEvidenceRef: requiredText(attestation.holdEvidenceRef, "attestation.holdEvidenceRef", 256),
+        restrictionEvidenceRef: requiredText(attestation.restrictionEvidenceRef, "attestation.restrictionEvidenceRef", 256),
         proposedBy: requiredText(principal.userId, "principal.userId", 128),
         status: "pending_review",
         version: 1,
@@ -179,9 +190,6 @@ export function createRetentionGovernanceService({ repository, clock = () => new
       };
       if (!/^(?:sha256:)?[a-f0-9]{64}$/i.test(candidate.policyDigest)) {
         throw new DomainError("VALIDATION_ERROR", "policyDigest must be a SHA-256 digest.");
-      }
-      if (input.legalHoldVerified !== true || input.restrictionVerified !== true) {
-        throw new DomainError("RETENTION_EVIDENCE_UNVERIFIED", "Current legal-hold and restriction states must be explicitly verified before review creation.");
       }
       return transaction(principal, async tx => {
         await tx.insertRetentionReview(candidate);

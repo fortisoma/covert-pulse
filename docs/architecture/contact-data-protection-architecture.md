@@ -7,7 +7,7 @@
 
 ## 1. Executive finding
 
-The current platform stores identifiable prospect/customer information directly in the `enquiries` row. The enquiry creation service also copies the contact name into an append-only activity summary. Therefore, protecting or encrypting only the enquiry table would leave a secondary copy exposed.
+The current platform stores identifiable prospect/customer information directly in the `enquiries` row. Earlier versions also copied contact and commercial reference values into append-only activity summaries; those specific copies have since been removed and regression-tested. Primary records and other secondary sinks still require protection.
 
 The current repository evidence does not establish an implemented end-to-end control set for encryption/key custody, field-level access, retention, erasure, export, consent/legal-basis recording, or personal-data access auditing. The platform architecture describes several of these as production gates; that is not evidence that they are implemented.
 
@@ -18,18 +18,18 @@ No real customer or prospect data should be processed until the relevant control
 | Location | Current data / behaviour | Protection concern |
 |---|---|---|
 | `enquiries` | `contact_name`, `business_name`, `email`, `phone`, `summary`; source and workflow fields | Direct identifiers and unrestricted free text are stored in the operational record. |
-| Enquiry creation service | Validates and writes contact fields; activity summary is `Enquiry created for <contactName>` | Direct contact name is duplicated into the activity timeline. |
+| Enquiry creation service | Validates and writes contact fields; activity summary is the fixed label `Enquiry created` | The earlier contact-name duplication has been removed and regression-tested. |
 | `enquiry_activities` | Free-text `summary` and JSONB `metadata`; append-only | Secondary copy can retain personal data indefinitely; JSON metadata is an additional leakage surface. |
 | `audit_events` | JSONB `metadata` | Future callers could put personal data into an immutable audit record unless schema/service contracts prohibit it. |
-| Follow-up tasks | Free-text title and description; activity summaries include task title | Operators may enter contact details or sensitive narrative into task text. |
-| Quote / invoice domains | Enquiry-linked commercial records and descriptions | Must be included in a full data-flow review before production; this document does not assert that their fields are contact data. |
+| Follow-up tasks | Free-text title and description remain on task records; activity summaries use fixed labels | Free text can still contain personal data in the primary task record; activity summaries no longer copy the title/description. |
+| Quote / invoice domains | Enquiry-linked commercial records, references and descriptions remain on primary records | References are no longer copied into activity/audit metadata; free-text descriptions still require purpose and content controls. |
 | Application / integration boundary | No verified production customer route, live integration, or configured production database is established by the reviewed evidence | Logs, traces, exports, backups, caches, analytics, email/calendar connectors and support workflows remain unverified destinations. |
 
 ### Exact source observations
 
 - Migration `001_initial_tenant_schema.sql` defines direct contact fields on `enquiries`.
 - Migration `002_follow_up_tasks_and_activity.sql` defines free-text activity summaries and JSONB metadata.
-- `src/domain/enquiries.mjs` builds an activity summary containing `contactName` during enquiry creation.
+- Earlier versions of `src/domain/enquiries.mjs` built an activity summary containing `contactName`; the current branch uses the fixed label `Enquiry created`.
 - `src/infrastructure/postgres-repository.mjs` maps enquiry contact fields back into application records.
 - `docs/architecture/platform-architecture.md` says retention and erasure must be designed before production data is accepted and lists encryption, redacted logs, export/deletion and UK GDPR review as production gates.
 
@@ -76,7 +76,7 @@ Do not create a second COVERT PULSE-specific identity, tenant-session, key-manag
 
 ### 5.3 Secondary copies and observability
 - Activity and audit records should contain event type, opaque record reference, actor reference, timestamp and controlled metadata only.
-- Replace the current contact-name activity summary with a non-identifying summary before any customer-data use.
+- Keep activity and audit summaries on fixed, non-identifying labels; regression tests now cover enquiry, follow-up, quotation and invoice activity-copy minimisation.
 - Prohibit contact details and raw message bodies in routine application logs, traces, metrics, exception payloads and model/tool traces.
 - Inventory and govern exports, generated files, backups, replicas, caches, search indexes, notifications and connected providers.
 
@@ -110,7 +110,7 @@ The architecture is not ready for production until evidence demonstrates all of 
 
 - Keep the platform unauthenticated and do not enable customer-data routes or production database access.
 - Do not activate the speculative MERIDIAN dispatch seam.
-- Treat the current activity-summary duplication as a confirmed design defect to remove before customer-data use.
+- Treat the historical activity-summary duplication as corrected; retain the broader secondary-copy and primary-record protection gates before customer-data use.
 - Do not implement a contact vault, encryption migration, key system or retention job until the ownership and PREMA dependency decisions are approved.
 - Next bounded step: complete a repository-wide source-to-sink inventory (routes, repository methods, reports, exports, logs and integration adapters), then propose the smallest safe migration and acceptance-test plan for review.
 
@@ -126,10 +126,10 @@ This section records the bounded repository review completed after the initial i
 | `src/infrastructure/postgres-repository.mjs` | Enquiry reads and returned domain objects | `mapEnquiry`, `getEnquiry` and `listEnquiries` return the direct contact fields to their caller. Caller/route access therefore needs a separate explicit field-authorisation contract. |
 | `src/domain/enquiries.mjs` | `enquiry_activities.summary` | Previously copied `contactName` into the activity summary. Corrected in commit `bb117f5` to the fixed string `Enquiry created`; regression assertion added in commit `2ac02c5`. |
 | `src/domain/enquiries.mjs` | `audit_events.metadata` | Current enquiry-created audit payload contains only the status; no direct contact values are passed by this service. The JSONB schema remains permissive, so this is not a global guarantee. |
-| `src/domain/follow-ups.mjs` | `follow_up_tasks.title/description`, activity summary | Free text is accepted; task titles are copied into activity summaries. No PII filtering or field-purpose enforcement is established. |
-| `src/domain/quotes.mjs` | `quotes.description`, activity/audit metadata | Free-text quote description is persisted. Current activity summaries use the quote reference, not enquiry contact fields. |
-| `src/domain/invoices.mjs` | `invoices.description`, activity/audit metadata | Free-text invoice description is persisted. Current activity summaries use the invoice reference. |
-| `src/domain/invoices.mjs` | `invoice_payments.reference/payment_method` and payment activity | Optional reference and method values are persisted; current code places the reference into receipt/refund activity summaries. These fields need explicit rules against entering personal or payment-account data. |
+| `src/domain/follow-ups.mjs` | `follow_up_tasks.title/description`, activity summary | Free text remains on the task record; activity summaries now use fixed labels and regression tests confirm title/description are not copied. No PII filtering or field-purpose enforcement is established for the primary task fields. |
+| `src/domain/quotes.mjs` | `quotes.description`, activity/audit metadata | Free-text quote description remains on the quote record; activity summaries and metadata no longer copy the quote reference. |
+| `src/domain/invoices.mjs` | `invoices.description`, activity/audit metadata | Free-text invoice description remains on the invoice record; activity summaries and metadata no longer copy the invoice reference. |
+| `src/domain/invoices.mjs` | `invoice_payments.reference/payment_method` and payment activity | Optional reference and method values remain on payment records; activity summaries and metadata no longer copy the payment reference. These primary fields still need explicit rules against entering personal or payment-account data. |
 | `src/domain/commercial-reporting.mjs` | Reporting response | Returns aggregate counts and monetary totals; no direct contact fields are selected by the reporting domain contract. |
 | `src/domain/meridian-lead-created-projection.mjs` | Candidate MERIDIAN event projection | Explicit allowlist excludes names, email, phone and free-text enquiry summary; projection remains local and is not a verified live dispatch path. |
 
@@ -143,7 +143,7 @@ This bounded review did not establish deployed logging configuration, production
 
 ### Immediate code correction
 
-The contact-name duplication into the activity timeline has been removed. The activity now records only `Enquiry created`; the domain test asserts that the contact name is absent. The source and regression test are committed on the PR branch. GitHub Actions is still pending for the latest source/test commit, so this correction is **implemented but not yet CI-verified**.
+The contact-name duplication into the activity timeline has been removed. The activity now records only `Enquiry created`; the domain test asserts that the contact name is absent. The source and regression test are committed on the PR branch, and the exact source/test head `457259d` passed both push and pull-request workflows.
 
 ## 9. Follow-up source-to-sink corrections and CI evidence (28 December 2026)
 

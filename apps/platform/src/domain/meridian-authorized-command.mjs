@@ -8,7 +8,14 @@ export async function buildAuthorizedMeridianCommand({ principal, payload, autho
     throw new TypeError('verified principal required');
   }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new TypeError('payload required');
-  const command = createMeridianEnquiryCommand({ ...payload, tenantId: principal.tenantId, actorId: principal.userId });
+  const command = createMeridianEnquiryCommand({
+    tenantId: principal.tenantId,
+    actorId: principal.userId,
+    enquiryId: payload.enquiryId,
+    expectedVersion: payload.expectedVersion,
+    idempotencyKey: payload.idempotencyKey,
+    action: payload.action
+  });
   const allowed = await authorize({ principal, tenantId: command.tenantId, enquiryId: command.enquiryId, action: command.action });
   if (allowed !== true) throw new Error('MERIDIAN_COMMAND_FORBIDDEN');
   return command;

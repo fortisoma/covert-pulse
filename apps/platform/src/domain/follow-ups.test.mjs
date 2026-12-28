@@ -186,3 +186,13 @@ test("cancellation rejects stale versions, unassigned actors and cross-tenant ac
   assert.equal(f.activity.filter(row => row.eventType === "follow_up_task.cancelled").length, 0);
   assert.equal(f.audit.filter(row => row.action === "follow_up_task.cancelled").length, 0);
 });
+
+test('rejects unsafe task versions before completion or cancellation writes', async () => {
+  const f = fixture();
+  for (const expectedVersion of [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1, 1.5, '1']) {
+    for (const operation of ['completeTask', 'cancelTask']) {
+      await assert.rejects(f.service[operation](owner, { taskId: 'generated-1', expectedVersion }), error => error.code === 'VERSION_REQUIRED');
+    }
+  }
+  assert.deepEqual(f.calls, []);
+});

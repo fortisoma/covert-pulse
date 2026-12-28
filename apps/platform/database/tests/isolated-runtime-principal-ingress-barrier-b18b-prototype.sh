@@ -42,10 +42,10 @@ while true; do
       wait "$child" 2>/dev/null || true
     fi
     child=""
-    printf '%s\n' "quiesced" >"$B18B_ACK"
     n=0
     [[ -f "$B18B_ATTEMPTS" ]] && n="$(cat "$B18B_ATTEMPTS")"
     printf '%s\n' "$((n + 1))" >"$B18B_ATTEMPTS"
+    printf '%s\n' "quiesced" >"$B18B_ACK"
     sleep 0.05
     continue
   fi

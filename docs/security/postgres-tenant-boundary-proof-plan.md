@@ -441,3 +441,34 @@ The runner emits distinct B11 pass lines for the membership and tenant-status co
 - Both PostgreSQL logs explicitly include the B11 concurrency pass lines for `membership_active` and `tenant_active`, and the final B11 summary line. Expected direct-access permission denials and the no-op SQLSTATE `22023` are negative-control outcomes.
 
 **Status: B11 operator-role isolation assertions CI-verified in disposable PostgreSQL 16.** This remains synthetic test evidence only. It does not establish real operator authentication, human identity attribution, independent approval or dual control, durable tamper-evident audit, emergency recovery, credential lifecycle, connection revocation, pooler/fleet compatibility, full tenant-relation coverage, or production readiness. No production authority roles, credentials, grants, migrations, deployment or customer-data access are authorised by this evidence.
+
+
+## 14. B12 — dual-control authority approval and attributable audit (proposed)
+
+B11 demonstrates a restricted synthetic operator path, but a single operator login can still invoke a revocation API without independent approval or human attribution. B12 is the next disposable PostgreSQL proof obligation. It must not weaken B11's revocation-only boundary.
+
+### Objective
+
+Demonstrate that a sensitive tenant membership revocation or tenant suspension requires two independently authenticated principals: one requester and a different approver. The database must enforce separation of duties, serialize approval against tenant mutations, and produce an append-only, attributable audit record in the same transaction as the authority change.
+
+### Candidate construction
+
+1. Use distinct synthetic LOGIN roles for requester and approver. Map each authenticated `session_user` to a stable synthetic principal identifier and explicit role. Do not accept requester, approver, tenant, or authority identity from caller-settable GUCs or function arguments.
+2. The requester API may create a pending request only. It must not change membership or tenant status. Require a bounded reason, a unique idempotency key, target tenant, requested revocation/suspension flags, and a database-generated request timestamp.
+3. The approval API must reject self-approval by comparing the authenticated requester and approver principals from protected mappings. It must reject missing, expired, already-decided, malformed, or mismatched requests.
+4. Only the approval API may apply the authority change. It must acquire the same exclusive transaction-scoped tenant authority lock used by B11 before re-reading request and current authority state, then apply revocation-only updates. No reactivation path is permitted.
+5. The approval function must append an audit event containing request ID, tenant ID, action, requester principal, approver principal, reason, idempotency key, prior and resulting authority state, and database timestamp. The authority mutation, request decision and audit append must commit or roll back atomically.
+6. Keep audit storage behind a separate owner and narrowly scoped function privileges. Application/requester/approver roles must have no direct UPDATE, DELETE or TRUNCATE rights on audit events. Do not describe a database-owner-controlled table as cryptographically immutable.
+7. Test duplicate submission, duplicate approval, replayed idempotency keys, self-approval, cross-tenant request substitution, forged GUCs, direct table access, role inheritance, PUBLIC execution, and function owner/settings. Concurrent approval attempts must result in exactly one decision and one audit event.
+8. Test both orderings against B10 mutation: an admitted mutation completes before approval obtains the exclusive lock; a mutation waiting behind a committed approval is denied. Preserve READ COMMITTED-only mutation semantics and bounded lock/statement timeouts.
+9. Use only disposable PostgreSQL 16 roles, schemas, credentials and synthetic rows. Record exact source head and full push/PR logs.
+
+### Acceptance criteria
+
+B12 is accepted only when the database—not an application preflight—enforces requester/approver separation, authenticated principal attribution, request state transitions, replay protection, one-time approval, atomic audit, and the B11 lock ordering. Both push and PR PostgreSQL jobs must pass the full positive and negative test matrix on the exact same commit. Inspect actual grants and function definitions independently of test output.
+
+### Residual boundary
+
+A passing B12 prototype would still not establish production identity proofing, human account lifecycle, MFA, external approval workflow, privileged break-glass recovery, audit export/retention, key management, alerting, operational monitoring, provider/pooler compatibility, or legal/compliance sufficiency. Any production deployment would require a separate reviewed architecture, operational runbooks, explicit human approval and migration plan.
+
+**Status: proposed only.** B12 is not implemented, verified, or approved. B11 remains the latest verified disposable authority API. PR #4 remains draft, open and unmerged; no production authority roles, credentials, migrations, deployment or customer-data access are authorised.

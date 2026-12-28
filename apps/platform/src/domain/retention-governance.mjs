@@ -90,12 +90,15 @@ function canonicalDecision(value) {
   });
 }
 
-export function createRetentionGovernanceService({ repository, clock = () => new Date(), idFactory, verifyEvaluation }) {
+export function createRetentionGovernanceService({ repository, clock = () => new Date(), idFactory, verifyEvaluation, verifyCurrentReview }) {
   assertRepository(repository);
   if (typeof idFactory !== "function") throw new TypeError("idFactory is required.");
   if (typeof clock !== "function") throw new TypeError("clock must be a function.");
   if (typeof verifyEvaluation !== "function") {
     throw new TypeError("verifyEvaluation is required; request-supplied evaluator output is not trusted.");
+  }
+  if (typeof verifyCurrentReview !== "function") {
+    throw new TypeError("verifyCurrentReview is required; review snapshots must be revalidated before decisions.");
   }
 
   function now() {
@@ -238,6 +241,11 @@ export function createRetentionGovernanceService({ repository, clock = () => new
         }
         if (current.status !== "pending_review") {
           throw new DomainError("RETENTION_REVIEW_ALREADY_DECIDED", "This retention review is already in a terminal state.", 409);
+        }
+        // Re-read source record, policy, taxonomy, hold and restriction state
+        // inside the tenant transaction immediately before accepting a decision.
+        if (await verifyCurrentReview({ principal, review: current }) !== true) {
+          throw new DomainError("RETENTION_REVIEW_STALE", "The source record, policy, taxonomy, legal-hold or restriction state changed; reevaluation is required.", 409);
         }
         if (current.version !== expectedVersion) {
           throw new DomainError("VERSION_CONFLICT", "The retention review changed. Refresh before retrying.", 409);

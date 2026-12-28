@@ -444,3 +444,38 @@ For COVERT PULSE commit `eec6845c7cc05d1a5d5207f289e01eae172e4d4d`, both GitHub 
 This verifies the COVERT PULSE branch checks at that commit only. It does not verify the PREMA PRs, establish a combined PREMA integration, or approve production identity, migrations or deployment.
 
 No PREMA source, PR state, migration or production configuration was changed during this review.
+
+
+
+## 20. Immutable mission specification and lifecycle integration review — 2026-12-28
+
+A further three-way semantic pass inspected `mission-lifecycle-postgres.mjs`, PR #629 migration `0052_prema_genshi_immutable_mission_specifications.sql`, its unit tests and its PostgreSQL 16 live-test harness.
+
+### Material PR #629 capability
+
+PR #629 extends mission creation with an optional, bounded Evidence Brief specification:
+- It validates schema version `GENSHI_EVIDENCE_BRIEF_MISSION_SPEC_V1`, exact mission binding, non-empty bounded objective, approved classification and a 32 KiB canonical JSON ceiling.
+- It computes a tenant/owner/mission-bound SHA-256 digest and incorporates that digest into the lifecycle creation request and event digests.
+- It calls `prema_genshi_create_mission_specification_v1` on the same PostgreSQL client and within the same transaction as lifecycle creation. A persistence mismatch throws before commit, so lifecycle and specification cannot be intentionally committed as separate application transactions.
+- On an exact lifecycle idempotency replay, the repository still submits the specification. The SQL function accepts only an exact match to the existing immutable record and rejects semantic drift; this preserves retry safety rather than silently replacing the original specification.
+
+The #629 migration adds a tenant/owner/mission composite primary key and foreign key to the lifecycle row, forced RLS using the authenticated database scope, immutable UPDATE/DELETE/TRUNCATE triggers, a narrow SECURITY DEFINER creation/read API, and capability-owned function privileges. It dynamically grants or revokes those functions as approval-writer principals are activated, expired or changed.
+
+PR #597's inspected mission lifecycle repository does not include this specification persistence path. Therefore this is a real schema and API capability difference, not a textual refactor.
+
+### Test evidence and limits
+
+- PR #629's mission lifecycle unit test file contains 33 tests; the specification-specific test checks that the specification function is called from the creation transaction and receives the calculated digest and exact specification.
+- The PostgreSQL 16 live harness explicitly applies migration 0052, creates and reads an immutable specification, and asserts that UPDATE and DELETE are rejected.
+- The live harness is configured in GENSHI validation. As already recorded, the upstream workflow runs failed and their downloadable job logs return `BlobNotFound`; configured coverage must not be reported as a successful execution.
+- The inspected live assertions establish the SQL immutability/RLS path in the harness. They do not independently prove every application-level uncertain-commit and cross-instance retry interleaving against PostgreSQL; the repository unit tests use a simulated client for those paths.
+
+### Integration requirements
+
+1. Preserve the mission specification table, its RLS and immutability controls, the provisioner-owned functions and the active-writer privilege synchronisation as one coherent capability.
+2. Keep lifecycle creation and specification creation on the same transaction client and under the same canonical mission lock.
+3. Preserve exact replay comparison: a reused mission ID/idempotency key with a changed specification must fail closed, not overwrite or return the earlier digest as if the new request matched.
+4. Reconcile the migration's dependency on the lifecycle table, authenticated scope function, approval-pending lock and approval-writer principal registry with PR #597's human-authority and approval-material migrations. The selected combined order must be proven on a clean PostgreSQL 16 database.
+5. Add combined PostgreSQL tests for concurrent duplicate creation, conflicting specification retries, rollback between lifecycle/specification calls, uncertain commit recovery, cross-tenant reads and expired/revoked writer privileges.
+
+No migration was applied and no PREMA source or branch was changed.

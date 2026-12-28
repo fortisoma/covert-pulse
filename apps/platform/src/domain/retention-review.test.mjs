@@ -95,6 +95,43 @@ test("an unknown legal-hold state fails closed", () => {
   assert.equal(result.reason, "legal_hold_state_unverified");
 });
 
+test("a released legal hold requires attributable, effective release evidence", () => {
+  const missingEvidence = evaluateRetentionReview({
+    record: record({ legalHold: { status: "released" } }),
+    policy: policy(),
+    evaluatedAt: "2030-01-01T00:00:00.000Z"
+  });
+  assert.equal(missingEvidence.status, "blocked");
+  assert.equal(missingEvidence.reason, "RETENTION_INPUT_INVALID");
+
+  const futureRelease = evaluateRetentionReview({
+    record: record({ legalHold: {
+      status: "released",
+      holdId: "hold-1",
+      releasedBy: "legal-reviewer-1",
+      releasedAt: "2031-01-01T00:00:00.000Z",
+      releaseEvidenceRef: "governance://holds/hold-1/release"
+    } }),
+    policy: policy(),
+    evaluatedAt: "2030-01-01T00:00:00.000Z"
+  });
+  assert.equal(futureRelease.status, "blocked");
+  assert.equal(futureRelease.reason, "legal_hold_release_not_yet_effective");
+
+  const validRelease = evaluateRetentionReview({
+    record: record({ legalHold: {
+      status: "released",
+      holdId: "hold-1",
+      releasedBy: "legal-reviewer-1",
+      releasedAt: "2026-06-15T00:00:00.000Z",
+      releaseEvidenceRef: "governance://holds/hold-1/release"
+    } }),
+    policy: policy(),
+    evaluatedAt: "2026-07-02T00:00:00.000Z"
+  });
+  assert.equal(validRelease.status, "review_required");
+});
+
 test("a restricted or unverified restriction state blocks review", () => {
   const result = evaluateRetentionReview({
     record: record({ restricted: true }),

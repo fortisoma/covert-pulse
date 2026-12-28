@@ -154,3 +154,18 @@ Consequently, the UPGA runtime code is not itself a configured identity provider
 - emits the exact six-reference identity only after those checks.
 
 Until that dependency is named, configured and independently tested, neither the UPGA context marker nor PREMA database token proves the correctness of the upstream human identity. The context marker proves only that the object passed through the injected resolver boundary in that process.
+
+
+## 11. Synthetic resolver contract gate and revocation freshness
+
+A server-side composition gate now exists at `apps/platform/src/infrastructure/upga-identity-contract.mjs`. It accepts only the module-verified COVERT PULSE principal, delegates canonical mapping and authority resolution to an injected trusted resolver, validates the six UPGA references, actor kind, mapping/provenance references, mapping validity window, and operation-specific authority/scope decision, and issues a module-local verified context marker.
+
+The gate requires versioned `mappingVersion`, `membershipVersion`, and `authorityVersion` values, plus a `checkedAt` timestamp. Preflight evidence older than the configured freshness window is rejected.
+
+**Preflight is not sufficient for a protected operation.** The gate also exposes `revalidateInTransaction({ principal, context, tx })`. A protected service must call this only after opening its active tenant transaction and before performing the protected read/write. The trusted resolver must implement `revalidateInTransaction` and read the authoritative mapping, membership and authority records through that exact transaction. It must compare-and-swap or lock the relevant records, or use an equivalent database-enforced version protocol, so a membership downgrade, suspension, mapping revocation or authority change cannot commit concurrently between revalidation and the protected write.
+
+Transaction revalidation compares all six identity references, actor kind, mapping/provenance version, membership version, authority version and operation with the preflight context. Any change fails closed. A missing transaction, copied context, absent transaction-bound resolver method, stale check or unavailable authority is rejected.
+
+Synthetic tests exercise successful transaction-bound revalidation, revocation between preflight and transaction, membership/mapping/authority version drift, missing transaction/context and missing transaction-bound resolver support.
+
+This remains a **synthetic composition contract**, not a production identity authority or database implementation. The repository currently has no selected canonical mapping authority, no transaction-bound UPGA resolver, no approved COVERT↔UPGA mapping, and no live PostgreSQL proof that membership/authority locks or version guards serialize revocation against protected writes. The existing COVERT membership directory's pool-level lookup is not transaction-bound to later protected operations. Therefore this increment does not close the production revocation race; it defines and tests the required fail-closed boundary. Production identity and retention integration remain blocked.

@@ -128,7 +128,7 @@ test("does not mark a record due before the approved duration elapses", () => {
 test("supports a policy explicitly anchored to creation time", () => {
   const result = evaluateRetentionReview({
     record: record(),
-    policy: policy({ anchor: "created_at", retentionMs: 24 * 60 * 60 * 1000 }),
+    policy: policy({ anchor: "created_at", retentionMs: 24 * 60 * 60 * 1000, approvedAt: "2026-01-01T00:00:00.000Z" }),
     evaluatedAt: "2026-01-03T00:00:00.000Z"
   });
   assert.equal(result.status, "review_required");

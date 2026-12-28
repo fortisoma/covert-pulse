@@ -64,6 +64,9 @@ test("creates an enquiry in the principal tenant and writes an audit event", asy
   assert.equal(created.version, 1);
   assert.equal(activity[0].eventType, "enquiry.created");
   assert.equal(activity[0].actorUserId, ownerA.userId);
+  assert.equal(activity[0].summary, "Enquiry created");
+  assert.equal(activity[0].summary.includes(created.contactName), false);
+  assert.equal(activity[0].metadata.source, "website");
   assert.equal(audit[0].action, "enquiry.created");
   assert.equal(audit[0].tenantId, "tenant-a");
 });

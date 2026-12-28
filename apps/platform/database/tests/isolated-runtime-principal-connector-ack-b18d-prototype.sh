@@ -40,6 +40,7 @@ CREATE ROLE "$operator" LOGIN PASSWORD :'op_pw' NOSUPERUSER NOCREATEDB NOCREATER
 CREATE SCHEMA $schema AUTHORIZATION postgres;
 REVOKE ALL ON SCHEMA $schema FROM PUBLIC;
 GRANT USAGE ON SCHEMA $schema TO "$owner","$connector_a","$connector_b","$unregistered","$operator";
+GRANT CREATE ON SCHEMA $schema TO "$owner";
 
 CREATE TABLE $schema.connector_registry (
   connector_id text PRIMARY KEY,
@@ -142,6 +143,7 @@ BEGIN
 END
 \$f\$;
 ALTER FUNCTION $schema.finalize_instance_drain(text,uuid) OWNER TO "$owner";
+REVOKE CREATE ON SCHEMA $schema FROM "$owner";
 REVOKE ALL ON FUNCTION $schema.finalize_instance_drain(text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION $schema.finalize_instance_drain(text,uuid) TO "$operator";
 SQL

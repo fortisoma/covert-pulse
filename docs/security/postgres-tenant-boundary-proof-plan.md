@@ -521,3 +521,33 @@ B13 adds explicit checks to `apps/platform/database/tests/dual-control-authority
 - Both PostgreSQL logs emitted `B13 PASS: principal registry has NOLOGIN isolated ownership and no runtime provisioning or mutation path`.
 
 **Status: B13 runtime registry-integrity proof implemented and CI-verified.** This does not establish a complete identity lifecycle. The synthetic bootstrap operation remains an administrative trust root; real-world identity proofing, operator authentication, MFA, credential provisioning/rotation, personnel offboarding, emergency recovery, and independently approved registry changes remain open proof obligations. The prototype is not a production migration or deployment approval.
+
+## 17. B14 — identity provisioning, credential rotation and explicit reactivation proof
+
+**Status: prototype added; CI verification pending.** This is a disposable PostgreSQL 16 test, not a production identity-management design.
+
+The new runner `apps/platform/database/tests/isolated-identity-lifecycle-b14-prototype.sh` exercises the lifecycle mechanics that are not established by the earlier session-revocation tests.
+
+### Proof sequence
+
+1. Provision a synthetic LOGIN identity with a random initial credential and assert it has no superuser, database-creation, role-creation, replication, bypass-RLS or inherited-role capability.
+2. Authenticate with the initial credential and hold a real PostgreSQL backend open.
+3. Fence new sessions with `NOLOGIN`, separately terminate the already-authenticated backend, and verify no backend for that identity remains.
+4. Rotate the credential while LOGIN remains disabled.
+5. Prove the rotated credential cannot connect while the role remains NOLOGIN; password rotation must not implicitly reactivate the identity.
+6. Explicitly reactivate LOGIN as a separate administrative operation.
+7. Prove the old credential is rejected and the new credential succeeds.
+
+### CI integration
+
+The B14 runner is added to the PostgreSQL tenant-isolation job in `.github/workflows/quality.yml`. Acceptance requires both push and pull-request PostgreSQL jobs to execute the B14 PASS assertion on the same source head, with all existing B7–B13 checks remaining green.
+
+### Boundaries not established
+
+- The disposable CI superuser is the provisioning, credential-rotation, termination and reactivation authority. No least-privilege production lifecycle operator or independently authorised recovery path is proven.
+- Synthetic role creation is not human identity proofing, MFA, operator authentication, HR/offboarding integration or approval workflow.
+- The test does not integrate a secrets vault, demonstrate secure credential delivery, or prove rotation across external poolers, multiple databases, or a distributed application fleet.
+- The test verifies one observed pre-rotation backend; the earlier B7-derived multi-session and multi-pool prototypes cover bounded known sessions but do not prove race-free fleet-wide discovery or a production revocation SLA.
+- A production lifecycle still needs an independently reviewed authority model, dual-control provisioning/recovery, audit and alerting, operational runbooks, bounded revocation objectives, and explicit human approval.
+
+**No production identity, secret, role, database migration or deployment is changed or authorised by this prototype.**

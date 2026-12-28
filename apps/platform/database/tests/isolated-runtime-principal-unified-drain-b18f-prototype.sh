@@ -150,7 +150,7 @@ REVOKE CREATE ON SCHEMA $schema FROM "$owner";
 SQL
 
 reg() { PGPASSWORD="$rp" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$registrar" -d "$PGDATABASE" -c "SELECT $schema.register_connector('$1','$instance','$2')"; }
-ack() { PGPASSWORD="$2" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$1" -d "$PGDATABASE" -c "SELECT $schema.acknowledge_drain('$instance','$generation')"; }
+ack() { PGPASSWORD="$2" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$1" -d "$PGDATABASE" -c "SELECT $schema.acknowledge_drain('$instance','$3')"; }
 finalize() { PGPASSWORD="$op" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$operator" -d "$PGDATABASE" -c "SELECT $schema.finalize_drain('$instance','$generation')"; }
 
 # Make the race discriminating: original inventory is already fully acknowledged.

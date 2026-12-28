@@ -170,6 +170,15 @@ jobs:
           PGDATABASE: covert_pulse_test
         run: |
           bash apps/platform/database/tests/isolated-identity-signal-api-b15-prototype.sh
+      - name: Prototype exact PostgreSQL backend-incarnation termination API (B16; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-signal-api-b16-prototype.sh
+
       - name: Prototype transaction-scoped authority ordering (disposable semantics only; not a production design)
         env:
           PGPASSWORD: postgres

@@ -180,9 +180,9 @@ wait "$reg_pid"
 if wait "$fin_pid"; then echo "B18f failure: finaliser ignored concurrent connector registration" >&2; exit 1; fi
 grep -q B18F_COVERAGE_INCOMPLETE "$tmp/finalize.out" || { cat "$tmp/finalize.out" >&2; exit 1; }
 # pool-c can now acknowledge only as its own authenticated login.
-ack "$c" "$cp" >/dev/null
-ack "$a" "$ap" >/dev/null
-ack "$b" "$bp" >/dev/null
+ack "$c" "$cp" "$generation" >/dev/null
+ack "$a" "$ap" "$generation" >/dev/null
+ack "$b" "$bp" "$generation" >/dev/null
 receipt="$(finalize)"
 retry="$(finalize)"
 [[ "$receipt" == "$retry" ]] || { echo "B18f failure: final receipt retry changed" >&2; exit 1; }

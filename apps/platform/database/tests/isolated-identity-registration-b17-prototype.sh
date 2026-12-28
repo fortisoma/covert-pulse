@@ -242,5 +242,18 @@ rm -f "$rollback_output"
 rollback_state="$("${admin[@]}" -At -F '|' -c "SELECT status,backend_count,(SELECT count(*) FROM b17.queue WHERE intent_id='$rollback_id'),(SELECT count(*) FROM b17.audit WHERE intent_id='$rollback_id') FROM b17.intents WHERE intent_id='$rollback_id'")"
 [[ "$rollback_state" == "approved|0|0|0" ]] || { echo "B17 failure: registration rollback left partial state: $rollback_state" >&2; exit 1; }
 
+# Explicitly clean the disposable roles/schema and prove that the temporary
+# pg_stat_activity ACL change has been restored to its original PUBLIC state.
+cleanup
+trap - EXIT
+remaining_roles="$("${admin[@]}" -At -c "SELECT count(*) FROM pg_catalog.pg_roles WHERE rolname IN ('$req','$app','$selfapp','$cross','$reg','$target','$po','$ao','$do','$ro','$so')")"
+remaining_schema="$("${admin[@]}" -At -c "SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname='b17'")"
+public_stats_after="$("${admin[@]}" -At -c "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(c.relacl,pg_catalog.acldefault('r',c.relowner))) a WHERE n.nspname='pg_catalog' AND c.relname='pg_stat_activity' AND a.grantee=0 AND a.privilege_type='SELECT')")"
+[[ "$remaining_roles" == "0" && "$remaining_schema" == "0" && "$public_stats_after" == "$public_stats_select" ]] || {
+ echo "B17 failure: disposable cleanup incomplete (roles=$remaining_roles schema=$remaining_schema public_stats=$public_stats_after original=$public_stats_select)" >&2
+ exit 1
+}
+echo "B17 CLEANUP PASS: synthetic roles/schema removed and original pg_stat_activity PUBLIC ACL restored."
+
 echo "B17 PASS: dual-control runtime-principal intent; same-principal self/cross-tenant/unapproved/altered/post-approval-tampered/expired/wrong-environment rejection; disposable-admin NOLOGIN fence; constrained all-session discovery (2 sessions); caller supplies no PID or role; discovery/registration/signal privilege separation; idempotent registration, atomic queue/claim/audit rollback."
 echo "LIMITATION: disposable PostgreSQL 16 prototype only. NOLOGIN fencing is performed by the disposable administrator; instance identity is synthetic; no in-flight authentication drain, repeated stable-drain loop, multi-instance fleet enumeration, pooler invalidation, credential rotation, atomic compare-and-signal or production authority is established. B16's separate identity-check/signal operations retain the documented PID-reuse race."

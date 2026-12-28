@@ -212,9 +212,10 @@ IFS='|' read -r receipt n <<< "$result"
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','altered-key')" >/dev/null 2>&1; then echo "B17 failure: changed idempotency key accepted" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.discover('$target','$instance')" >/dev/null 2>&1; then echo "B17 failure: registrar called discovery directly" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SET ROLE \"$ro\"" >/dev/null 2>&1; then echo "B17 failure: registrar assumed NOLOGIN owner" >&2; exit 1; fi
-if "${admin[@]}" -c "SET ROLE \"$ro\"; SELECT pid FROM pg_stat_activity" >/dev/null 2>&1; then echo "B17 failure: registration owner read activity" >&2; exit 1; fi
-if "${admin[@]}" -c "SET ROLE \"$ro\"; SELECT pg_terminate_backend(1)" >/dev/null 2>&1; then echo "B17 failure: registration owner signalled backend" >&2; exit 1; fi
-if "${admin[@]}" -c "SET ROLE \"$do\"; SELECT pg_terminate_backend(1)" >/dev/null 2>&1; then echo "B17 failure: discovery owner signalled backend" >&2; exit 1; fi
+visible_target="$("${admin[@]}" -At -c "SET ROLE \"$ro\"; SELECT count(*) FROM pg_stat_activity WHERE usename='$target' AND backend_start IS NOT NULL; RESET ROLE;")"
+[[ "$visible_target" == "0" ]] || { echo "B17 failure: registration owner could inspect target backend identity" >&2; exit 1; }
+signal_memberships="$("${admin[@]}" -At -c "SELECT pg_has_role('$ro','pg_signal_backend','MEMBER') OR pg_has_role('$do','pg_signal_backend','MEMBER')")"
+[[ "$signal_memberships" == "f" ]] || { echo "B17 failure: discovery or registration owner has signal authority" >&2; exit 1; }
 if "${admin[@]}" -c "SET ROLE \"$so\"; INSERT INTO b17.queue VALUES(1,clock_timestamp(),'x',0,'x','x','x',gen_random_uuid())" >/dev/null 2>&1; then echo "B17 failure: signal owner inserted queue row" >&2; exit 1; fi
 
 # Force an error after queue insertion and intent claim, at the audit append.

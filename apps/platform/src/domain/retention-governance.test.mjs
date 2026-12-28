@@ -67,6 +67,7 @@ function fixture(options = {}) {
     repository,
     clock: () => new Date("2026-07-02T12:00:00.000Z"),
     idFactory: () => "generated-" + (++sequence),
+    verifyCurrentReview: async () => options.currentReviewValid !== false,
     verifyEvaluation: async ({ principal, evaluation: result, input }) => {
       if (result?.tenantId !== principal.tenantId || result?.status !== "review_required") return false;
       return {
@@ -179,7 +180,8 @@ test("decision event failure rolls back the terminal decision and decision index
     },
     clock: () => new Date("2026-07-02T12:00:00.000Z"),
     idFactory: () => "failure-id",
-    verifyEvaluation: async () => true
+    verifyEvaluation: async () => true,
+    verifyCurrentReview: async () => true
   });
   await assert.rejects(failing.decide(reviewer, {
     reviewId: review.reviewId, decisionId: "decision-rollback", decision: "approve",
@@ -199,7 +201,8 @@ test("requires an adapter-supplied verifier and rejects unverified evaluator out
   const service = createRetentionGovernanceService({
     repository,
     idFactory: () => "id",
-    verifyEvaluation: async () => { verified = true; return false; }
+    verifyEvaluation: async () => { verified = true; return false; },
+    verifyCurrentReview: async () => true
   });
   await assert.rejects(service.createReview(proposer, candidateInput()),
     { code: "RETENTION_EVALUATION_UNVERIFIED" });
@@ -348,7 +351,37 @@ test("decision ID reuse with altered content is rejected", async () => {
     { code: "IDEMPOTENCY_KEY_REUSE" });
 });
 
-test("stale versions and new decisions after terminal resolution fail closed", async () => {
+
+test("rejects a decision when the authoritative source, policy or hold snapshot has changed", async () => {
+  const { service, state } = fixture();
+  const review = await createPending(service);
+  const staleService = createRetentionGovernanceService({
+    repository: {
+      withTenantTransaction: async (principal, work) => {
+        const tx = {
+          insertRetentionReview: async () => {},
+          getRetentionReviewForUpdate: async id => {
+            const value = state.reviews.get(principal.tenantId + ":" + id);
+            return value ? structuredClone(value) : null;
+          },
+          resolveRetentionReview: async () => { throw new Error("must not resolve stale review"); },
+          findRetentionDecisionById: async id => state.decisions.get(id) ?? null,
+          appendRetentionEvent: async () => { throw new Error("must not append stale event"); }
+        };
+        return work(tx);
+      }
+    },
+    idFactory: () => "stale-id",
+    verifyEvaluation: async () => true,
+    verifyCurrentReview: async () => false
+  });
+  await assert.rejects(staleService.decide(reviewer, {
+    reviewId: review.reviewId, decisionId: "decision-stale-source", decision: "approve",
+    expectedVersion: 1, rationale: "Attempted after source changed.", evidenceRefs: ["governance://evidence/stale"]
+  }), { code: "RETENTION_REVIEW_STALE" });
+  assert.equal(state.reviews.get("tenant-a:" + review.reviewId).status, "pending_review");
+});
+\ntest("stale versions and new decisions after terminal resolution fail closed", async () => {
   const { service } = fixture();
   const review = await createPending(service);
   const input = {

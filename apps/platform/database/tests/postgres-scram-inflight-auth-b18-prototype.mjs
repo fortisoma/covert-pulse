@@ -85,8 +85,10 @@ function parseError(message) {
   return fields.M || fields.C || "PostgreSQL authentication error";
 }
 
+function messageType(message) { return String.fromCharCode(message[0]); }
+
 function authCode(message) {
-  if (message[0] !== "R" || message.length < 9) return null;
+  if (messageType(message) !== "R" || message.length < 9) return null;
   return message.readInt32BE(5);
 }
 
@@ -134,8 +136,8 @@ async function main() {
   socket.write(startup);
 
   const saslRequest = await readMessage();
-  if (saslRequest[0] === "E") throw new Error(parseError(saslRequest));
-  if (authCode(saslRequest) !== 10) throw new Error(`Server did not request SCRAM-SHA-256 authentication (messageType=${saslRequest[0]}, authCode=${authCode(saslRequest)}, response=${saslRequest.toString("hex")})`);
+  if (messageType(saslRequest) === "E") throw new Error(parseError(saslRequest));
+  if (authCode(saslRequest) !== 10) throw new Error(`Server did not request SCRAM-SHA-256 authentication (messageType=${messageType(saslRequest)}, authCode=${authCode(saslRequest)}, response=${saslRequest.toString("hex")})`);
   const mechanisms = saslRequest.subarray(9).toString("utf8");
   if (!mechanisms.includes("SCRAM-SHA-256\0")) throw new Error("SCRAM-SHA-256 mechanism unavailable");
 
@@ -184,11 +186,11 @@ async function main() {
     let message;
     try { message = await readMessage(10000); }
     catch (error) { authenticationError = error.message; break; }
-    if (message[0] === "E") {
+    if (messageType(message) === "E") {
       authenticationError = parseError(message);
       break;
     }
-    if (message[0] === "R") {
+    if (messageType(message) === "R") {
       const code = authCode(message);
       if (code === 12) {
         const finalMessage = message.subarray(9).toString("utf8");
@@ -200,7 +202,7 @@ async function main() {
         authenticated = true;
       }
     }
-    if (message[0] === "Z") break;
+    if (messageType(message) === "Z") break;
   }
 
   const activeCount = Number(runPsql(process.env.PGUSER, process.env.PGPASSWORD,

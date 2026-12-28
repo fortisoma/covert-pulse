@@ -38,26 +38,35 @@ function mapping(overrides = {}) {
     scopeRef: "upga-scope:synthetic-retention",
     actorKind: "human",
     mappingVersion: "synthetic-v1",
+    membershipVersion: "membership-v1",
+    authorityVersion: "authority-v1",
     provenanceRef: "synthetic-mapping-record-1",
     effectiveAt: 500,
     expiresAt: 2_000,
+    checkedAt: 900,
     authorityDecision: {
       allowed: true,
       operation: "retention.review.decide",
       authorityRef: "upga-authority:synthetic-reviewer",
-      scopeRef: "upga-scope:synthetic-retention"
+      scopeRef: "upga-scope:synthetic-retention",
+      version: "authority-v1"
     },
     ...overrides
   };
 }
 
-function gateFor(result, { calls = [], clock = () => 1_000, reject = false } = {}) {
+function gateFor(result, { calls = [], clock = () => 1_000, reject = false, revalidatedResult } = {}) {
   return createUpgaIdentityContractGate({
     trustedResolver: {
       async resolveForPrincipal(input) {
-        calls.push(input);
+        calls.push({ type: "preflight", ...input });
         if (reject) throw new Error("synthetic authority outage");
         return typeof result === "function" ? result(input) : result;
+      },
+      async revalidateInTransaction(input) {
+        calls.push({ type: "transaction-revalidation", ...input });
+        if (reject) throw new Error("synthetic authority outage");
+        return revalidatedResult ?? (typeof result === "function" ? result(input) : result);
       }
     },
     clock
@@ -214,4 +223,110 @@ test("does not accept caller-supplied identity fields as an override", async () 
   assert.equal(context.tenantId, "upga-tenant:synthetic-a");
   assert.equal(context.authorityRef, "upga-authority:synthetic-reviewer");
   assert.equal(calls[0].principal, principal);
+});
+
+
+test("requires transaction-bound revalidation before protected work", async () => {
+  const principal = await verifiedPrincipal();
+  const calls = [];
+  const gate = gateFor(mapping(), { calls });
+  const context = await gate.resolve({
+    principal,
+    operation: "retention.review.decide",
+    requireHumanActor: true
+  });
+  const tx = Object.freeze({ transactionId: "synthetic-tx-1" });
+  const accepted = await gate.revalidateInTransaction({ principal, context, tx });
+  assert.equal(accepted, context);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].type, "transaction-revalidation");
+  assert.equal(calls[1].tx, tx);
+  assert.equal(calls[1].context, context);
+});
+
+test("rejects membership downgrade or revocation between preflight and transaction", async () => {
+  const principal = await verifiedPrincipal();
+  const revoked = mapping({ mappingStatus: "revoked" });
+  const gate = gateFor(mapping(), { revalidatedResult: revoked });
+  const context = await gate.resolve({
+    principal,
+    operation: "retention.review.decide",
+    requireHumanActor: true
+  });
+  await assert.rejects(
+    gate.revalidateInTransaction({ principal, context, tx: {} }),
+    error => error.code === "UPGA_IDENTITY_MAPPING_REJECTED"
+  );
+});
+
+test("rejects membership, mapping or authority version changes between preflight and transaction", async () => {
+  const principal = await verifiedPrincipal();
+  for (const changed of [
+    mapping({ membershipVersion: "membership-v2" }),
+    mapping({ mappingVersion: "synthetic-v2" }),
+    mapping({ authorityVersion: "authority-v2", authorityDecision: {
+      allowed: true,
+      operation: "retention.review.decide",
+      authorityRef: "upga-authority:synthetic-reviewer",
+      scopeRef: "upga-scope:synthetic-retention",
+      version: "authority-v2"
+    } })
+  ]) {
+    const gate = gateFor(mapping(), { revalidatedResult: changed });
+    const context = await gate.resolve({
+      principal,
+      operation: "retention.review.decide",
+      requireHumanActor: true
+    });
+    await assert.rejects(
+      gate.revalidateInTransaction({ principal, context, tx: {} }),
+      error => error.code === "UPGA_IDENTITY_CONTEXT_STALE"
+    );
+  }
+});
+
+test("requires an active transaction and a verified context for revalidation", async () => {
+  const principal = await verifiedPrincipal();
+  const gate = gateFor(mapping());
+  const context = await gate.resolve({
+    principal,
+    operation: "retention.review.decide",
+    requireHumanActor: true
+  });
+  await assert.rejects(
+    gate.revalidateInTransaction({ principal, context, tx: null }),
+    error => error.code === "UPGA_IDENTITY_TRANSACTION_REQUIRED"
+  );
+  await assert.rejects(
+    gate.revalidateInTransaction({ principal, context: { ...context }, tx: {} }),
+    error => error.code === "UPGA_IDENTITY_CONTEXT_UNVERIFIED"
+  );
+});
+
+test("fails closed when transaction-bound revalidation is not implemented", async () => {
+  const principal = await verifiedPrincipal();
+  const gate = createUpgaIdentityContractGate({
+    trustedResolver: { async resolveForPrincipal() { return mapping(); } },
+    clock: () => 1_000
+  });
+  const context = await gate.resolve({
+    principal,
+    operation: "retention.review.decide",
+    requireHumanActor: true
+  });
+  await assert.rejects(
+    gate.revalidateInTransaction({ principal, context, tx: {} }),
+    error => error.code === "IDENTITY_AUTHORITY_UNAVAILABLE"
+  );
+});
+
+test("rejects stale preflight evidence before issuing a context", async () => {
+  const principal = await verifiedPrincipal();
+  await assert.rejects(
+    gateFor(mapping({ checkedAt: 0 }), { clock: () => 10_000 }).resolve({
+      principal,
+      operation: "retention.review.decide"
+    }),
+    error => error.code === "UPGA_IDENTITY_MAPPING_STALE"
+  );
 });

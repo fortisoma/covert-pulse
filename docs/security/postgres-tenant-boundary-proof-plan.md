@@ -749,3 +749,96 @@ The discovery helper is owned by a NOLOGIN role with `pg_read_all_stats`, explic
 - Credential rotation, secret distribution, production role administration, a production revocation SLA and production operational readiness remain out of scope.
 
 The B17 status is **implemented / verified (disposable PostgreSQL 16 prototype)**, not operational. Both exact-code-head PostgreSQL push and pull-request jobs passed, and the logs confirmed the positive path, negative controls, forced rollback and cleanup assertions. This is prototype evidence only. Independent review of the role graph, SECURITY DEFINER bodies, function grants, transaction rollback, audit boundary, multi-session semantics and residual PID race remains required before any production design decision.
+
+
+## 21. B18 — authentication-fence settlement and fleet-complete drain semantics (design gate; not implemented)
+
+**Objective:** establish when a database runtime-principal revocation can truthfully be reported as drained, including authentication attempts already in flight when NOLOGIN commits, connection-pool reconnection and multiple PostgreSQL instances.
+
+**Status:** proposed engineering workstream, not implemented or approved for production. B17 proves a one-snapshot registration of two already-established sessions after an administrator applies NOLOGIN. It does not prove that an authentication attempt which began before the fence cannot complete afterwards. It also does not prove stable drain or complete fleet coverage. B18 must close or explicitly bound those gaps before any revocation result can be described as complete.
+
+### 21.1 Threat and correctness boundary
+
+ALTER ROLE ... NOLOGIN prevents subsequent successful logins after the server observes the committed role attribute, but it is not, by itself, evidence that every authentication exchange already in progress has failed or that every connection pool has stopped reconnecting. A backend may be created while the authentication exchange is still underway, and pg_stat_activity is not a sufficient substitute for an independently controlled connection-establishment barrier.
+
+The protocol must therefore distinguish:
+
+- **Login fenced:** the target role is confirmed NOLOGIN on one named PostgreSQL instance.
+- **Connection establishment quiesced:** every authorised ingress path and application/pooler connector for that target has stopped initiating new connections, and in-flight connection attempts have either completed or been conclusively failed under a documented bound.
+- **Existing sessions drained:** no established backend authenticated as the target role remains on that instance.
+- **Stable drain:** the connection-establishment barrier remains closed, all in-flight attempts are accounted for, and repeated backend discovery remains empty for the full configured settlement interval.
+- **Fleet complete:** every expected registered instance has independently reached stable drain. Any unreachable, unverified, stale or partially observed instance makes the aggregate result incomplete.
+
+These are separate states and must never be collapsed into a single revoked=true flag.
+
+### 21.2 Required per-instance state machine
+
+The design should model each instance/target pair with monotonic, auditable transitions:
+
+1. APPROVED — a separately approved runtime-principal revocation intent exists and is bound to the protected target mapping and action digest.
+2. FENCING — the narrowly scoped fence controller is applying NOLOGIN to the mapped role on the selected instance.
+3. LOGIN_FENCED — a read-back confirms the target role is NOLOGIN; the receipt identifies the instance and target role.
+4. INGRESS_QUIESCING — all registered application pools, poolers and connection gateways are told to stop new connection creation and to close or quarantine the target credential.
+5. AUTHENTICATION_SETTLING — all already-started connection attempts are allowed to finish or are failed by an independently enforced connection deadline/barrier. The protocol must not infer completion merely from an empty pg_stat_activity query.
+6. DRAINING — the discovery authority enumerates all established target-role backends across every database on that instance; exact B16 tuples are registered for execution.
+7. STABLE_DRAINED — the barrier remains closed, no in-flight connection attempts remain within the defined ingress scope, and at least two consecutive full-instance discovery snapshots are empty, separated by the documented settlement interval.
+8. INCOMPLETE — any ingress path, pool, authentication attempt, database, instance or discovery source is unaccounted for, unavailable, stale or outside the protocol's bound.
+9. ROTATION_PENDING / RESTORE_PENDING — separate approval-gated operations. If compromise is suspected, the old credential must never be restored; replacement secret distribution must complete before any new login is enabled.
+
+Transitions must be monotonic for a given intent generation. A retry returns the existing state/receipt; it must not silently restart or downgrade a completed instance result. Reversal requires a new, separately approved lifecycle intent.
+
+### 21.3 Connection-establishment barrier
+
+B18 must identify and test every path capable of creating a backend:
+
+- application process pools and their reconnect loops;
+- external poolers and proxies;
+- scheduled jobs, workers, migration runners and administrative clients;
+- direct service-to-database paths;
+- failover, read-replica and region-specific connection endpoints.
+
+The barrier needs an authoritative inventory of these connectors and an acknowledgement/quiescence protocol. A connector that cannot be enumerated or confirmed quiescent is an explicit coverage gap. Pool shutdown alone is insufficient if another service can still use the credential.
+
+The database fence controller is a separate high-trust component. Its underlying ability to alter role attributes may require broad PostgreSQL CREATEROLE or equivalent authority. B18 must not describe that as least privilege merely because a SECURITY DEFINER wrapper accepts an opaque intent ID. The role graph, dynamic identifier handling, owner trust, role-admin scope, NOLOGIN read-back and bypass resistance need a dedicated disposable proof. The controller must derive the target role from the protected registry, never accept a role name from the caller, and must not possess credential-vault or secret-distribution authority.
+
+### 21.4 Stable-drain condition and bounded claims
+
+A stable-drain claim is allowed only when all of the following are true for one instance:
+
+- the target role is confirmed NOLOGIN after the fence transaction commits;
+- every registered connection creator for that target is confirmed quiescent;
+- the system has a documented maximum lifetime for an authentication attempt already in progress, or a stronger independently enforced barrier that conclusively fails those attempts;
+- the settlement interval exceeds that documented bound;
+- the discovery authority has complete visibility across all databases on the instance;
+- at least two consecutive full-instance snapshots contain no target-role backend tuples;
+- no connector has re-opened, no target backend has reappeared, and the barrier remained closed for the entire observation interval.
+
+If PostgreSQL or an upstream connector does not expose enough evidence to prove that an authentication attempt has completed or failed, the protocol must remain INCOMPLETE; it must not invent a timeout-based guarantee. Any configured timeout is a policy bound, not proof that the server has no hidden in-flight attempt, unless the relevant connection path is independently forced to terminate at that bound.
+
+The result must state the exact instance, target role, databases covered, snapshot count, observation interval, ingress connectors acknowledged, and any excluded path. STABLE_DRAINED is an instance-scoped result, not a fleet result.
+
+### 21.5 Fleet coverage and aggregation
+
+A protected instance registry must enumerate the expected PostgreSQL cluster identities and their approved endpoints for the revocation scope. The caller cannot supply or omit endpoints. Every instance receives its own state machine, fence receipt, ingress-barrier receipt, discovery receipts and stable-drain result.
+
+The aggregate result is FLEET_COMPLETE only when every expected instance is verified and STABLE_DRAINED for the same intent generation. Otherwise it is PARTIAL or INCOMPLETE, with the exact set of successful, failed, unreachable and unverified instance IDs. An unavailable replica, failover target or region cannot be silently omitted. A successful termination on one instance must never be described as complete revocation across the fleet.
+
+### 21.6 Required disposable proof before B18 implementation is accepted
+
+Use isolated PostgreSQL 16 instances and synthetic credentials only. The proof should include:
+
+1. a dedicated fence-owner privilege experiment, including whether a NOLOGIN SECURITY DEFINER owner can apply NOLOGIN to only the registry-mapped role without exposing general role administration to the caller;
+2. an authentication attempt deliberately paused mid-handshake while NOLOGIN is committed, then resumed, to observe whether the attempt can still establish a session;
+3. a second test in which the independent ingress barrier closes before the role fence, proving the ordering and identifying which control actually prevents a late connection;
+4. repeated discovery while a connector attempts reconnection, proving that an empty snapshot alone is not stable drain;
+5. application-pool and pooler quiescence acknowledgements, including a negative control for an unregistered connector;
+6. two independent PostgreSQL instances, with one unreachable or deliberately omitted, proving the aggregate remains PARTIAL/INCOMPLETE;
+7. failover or replica endpoint inventory and an explicit result when a registered endpoint is offline;
+8. stable-drain receipt idempotency, monotonic state transitions, concurrent retries, expiry and altered-payload rejection;
+9. cleanup proving all synthetic roles, grants, credentials, network barriers and temporary ACL changes are removed or restored.
+
+If a mid-handshake test cannot reliably create or observe the race in the disposable environment, record that limitation. Do not infer safety from a test that only opens fully authenticated sessions before applying NOLOGIN.
+
+### 21.7 Explicit gates and non-goals
+
+B18 is a design/proof workstream only. It does not authorise production role administration, production network or pooler changes, secret-vault access, credential rotation, production migrations, deployment, customer-data processing or a production revocation SLA. The fence controller's underlying role-admin capability is a high-trust security boundary and requires independent review before any production proposal. Human approval remains required for all production, permission and secret changes.

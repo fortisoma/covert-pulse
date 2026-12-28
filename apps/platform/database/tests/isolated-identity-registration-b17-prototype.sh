@@ -194,13 +194,13 @@ if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT *
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','expired-key')" >/dev/null 2>&1; then echo "B17 failure: expired intent accepted" >&2; exit 1; fi
 
 tamper_id="$(request digest-tamper-key-0004)"
-tamper_digest="$("\${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$tamper_id'")"
+tamper_digest="$("${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$tamper_id'")"
 approve "$tamper_id" "$tamper_digest" >/dev/null
-"\${admin[@]}" -c "UPDATE b17.intents SET action_digest='post-approval-tampering' WHERE intent_id='$tamper_id'" >/dev/null
+"${admin[@]}" -c "UPDATE b17.intents SET action_digest='post-approval-tampering' WHERE intent_id='$tamper_id'" >/dev/null
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$tamper_id','tampered-approval-key')" >/dev/null 2>&1; then
  echo "B17 failure: post-approval digest mutation accepted" >&2; exit 1
 fi
-[[ "$("\${admin[@]}" -At -c "SELECT count(*) FROM b17.queue WHERE intent_id='$tamper_id'")" == "0" ]] || { echo "B17 failure: tampered approval created queue rows" >&2; exit 1; }
+[[ "$("${admin[@]}" -At -c "SELECT count(*) FROM b17.queue WHERE intent_id='$tamper_id'")" == "0" ]] || { echo "B17 failure: tampered approval created queue rows" >&2; exit 1; }
 
 id="$(request runtime-key-0002)"; digest="$("${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$id'")"; approve "$id" "$digest" >/dev/null
 result="$(register "$id" registration-key-0002)"

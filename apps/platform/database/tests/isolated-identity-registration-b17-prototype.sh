@@ -2,6 +2,7 @@
 set -euo pipefail
 : "\${PGHOST:?}" "\${PGUSER:?}" "\${PGDATABASE:?}" "\${PGPASSWORD:?}"
 admin=(psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE")
+public_stats_select="$("${admin[@]}" -At -c "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(c.relacl,pg_catalog.acldefault('r',c.relowner))) a WHERE n.nspname='pg_catalog' AND c.relname='pg_stat_activity' AND a.grantee=0 AND a.privilege_type='SELECT')")"
 s="$(openssl rand -hex 6)"
 req="b17_req_$s"; app="b17_app_$s"; selfapp="b17_selfapp_$s"; cross="b17_cross_$s"; reg="b17_reg_$s"; target="b17_runtime_$s"
 po="b17_principal_owner_$s"; ao="b17_authority_owner_$s"; do="b17_discovery_owner_$s"; ro="b17_registration_owner_$s"; so="b17_signal_owner_$s"
@@ -16,6 +17,7 @@ cleanup(){
 DROP SCHEMA IF EXISTS b17 CASCADE;
 DROP ROLE IF EXISTS "$req","$app","$selfapp","$cross","$reg","$target","$po","$ao","$do","$ro","$so";
 SQL
+  if [[ "$public_stats_select" == "t" ]]; then "${admin[@]}" -c "GRANT SELECT ON pg_catalog.pg_stat_activity TO PUBLIC" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 
@@ -33,6 +35,7 @@ CREATE ROLE "$cross" LOGIN PASSWORD :'cp' NOSUPERUSER NOCREATEDB NOCREATEROLE NO
 CREATE ROLE "$reg" LOGIN PASSWORD :'gp' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$target" LOGIN PASSWORD :'tp' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE SCHEMA b17 AUTHORIZATION postgres; REVOKE ALL ON SCHEMA b17 FROM PUBLIC;
+REVOKE SELECT ON pg_catalog.pg_stat_activity FROM PUBLIC;
 GRANT CREATE ON SCHEMA b17 TO "$po","$ao","$do","$ro";
 GRANT USAGE ON SCHEMA b17 TO "$req","$app","$selfapp","$cross","$reg","$ao","$ro","$do","$so";
 CREATE TABLE b17.principals(login_role name PRIMARY KEY,principal_id uuid NOT NULL,kind text NOT NULL,tenant_id uuid NOT NULL);
@@ -213,8 +216,8 @@ IFS='|' read -r receipt n <<< "$result"
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','altered-key')" >/dev/null 2>&1; then echo "B17 failure: changed idempotency key accepted" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.discover('$target','$instance')" >/dev/null 2>&1; then echo "B17 failure: registrar called discovery directly" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SET ROLE \"$ro\"" >/dev/null 2>&1; then echo "B17 failure: registrar assumed NOLOGIN owner" >&2; exit 1; fi
-visible_target="$("${admin[@]}" -At -c "SET ROLE \"$ro\"; SELECT count(*) FROM pg_stat_activity WHERE usename='$target' AND backend_start IS NOT NULL; RESET ROLE;")"
-[[ "$visible_target" == "0" ]] || { echo "B17 failure: registration owner could inspect target backend identity" >&2; exit 1; }
+activity_privileges="$("${admin[@]}" -At -F '|' -c "SELECT has_table_privilege('$ro','pg_catalog.pg_stat_activity','SELECT'),has_table_privilege('$do','pg_catalog.pg_stat_activity','SELECT')")"
+[[ "$activity_privileges" == "f|t" ]] || { echo "B17 failure: pg_stat_activity is not restricted to the discovery authority: $activity_privileges" >&2; exit 1; }
 signal_memberships="$("${admin[@]}" -At -c "SELECT pg_has_role('$ro','pg_signal_backend','MEMBER') OR pg_has_role('$do','pg_signal_backend','MEMBER')")"
 [[ "$signal_memberships" == "f" ]] || { echo "B17 failure: discovery or registration owner has signal authority" >&2; exit 1; }
 if "${admin[@]}" -c "SET ROLE \"$so\"; INSERT INTO b17.queue VALUES(1,clock_timestamp(),'x',0,'x','x','x',gen_random_uuid())" >/dev/null 2>&1; then echo "B17 failure: signal owner inserted queue row" >&2; exit 1; fi

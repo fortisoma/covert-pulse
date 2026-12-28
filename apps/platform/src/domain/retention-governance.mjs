@@ -162,7 +162,7 @@ export function createRetentionGovernanceService({ repository, clock = () => new
         dueAt: timestamp(evaluation.dueAt, "evaluation.dueAt"),
         candidateAction,
         approvalEvidenceRef: requiredText(evaluation.approval?.approvalEvidenceRef, "evaluation.approval.approvalEvidenceRef", 256),
-        holdEvidenceRef: input.holdEvidenceRef == null ? null : requiredText(input.holdEvidenceRef, "holdEvidenceRef", 256),
+        holdEvidenceRef: requiredText(input.holdEvidenceRef, "holdEvidenceRef", 256),
         restrictionEvidenceRef: requiredText(input.restrictionEvidenceRef, "restrictionEvidenceRef", 256),
         proposedBy: requiredText(principal.userId, "principal.userId", 128),
         status: "pending_review",

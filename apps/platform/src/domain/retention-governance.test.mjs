@@ -69,7 +69,7 @@ function fixture(options = {}) {
     idFactory: () => "generated-" + (++sequence),
     verifyCurrentReview: async () => options.currentReviewValid !== false,
     verifyEvaluation: async ({ principal, evaluation: result, input }) => {
-      if (result?.tenantId !== principal.tenantId || result?.status !== "review_required") return false;
+      if (!result || result.tenantId !== principal.tenantId) return false;
       return {
         verified: true,
         evaluation: structuredClone(result),
@@ -244,6 +244,7 @@ test("rejects unknown record classes unless the trusted taxonomy attests approva
       withTenantTransaction: async () => { throw new Error("must not persist"); }
     },
     idFactory: () => "unapproved-class",
+    verifyCurrentReview: async () => true,
     verifyEvaluation: async ({ principal }) => ({
       verified: true,
       evaluation: structuredClone(evaluation),
@@ -265,7 +266,8 @@ test("rejects unknown record classes unless the trusted taxonomy attests approva
   await assert.rejects(reviewService.createReview(proposer, candidateInput()),
     { code: "RETENTION_CLASS_UNAPPROVED" });
 });
-\ntest("rejects protected immutable record classes", async () => {
+
+test("rejects protected immutable record classes", async () => {
   const { service } = fixture({ recordClass: "payment_ledger" });
   await assert.rejects(service.createReview(proposer, candidateInput()),
     { code: "RETENTION_CLASS_PROTECTED" });
@@ -381,7 +383,8 @@ test("rejects a decision when the authoritative source, policy or hold snapshot 
   }), { code: "RETENTION_REVIEW_STALE" });
   assert.equal(state.reviews.get("tenant-a:" + review.reviewId).status, "pending_review");
 });
-\ntest("stale versions and new decisions after terminal resolution fail closed", async () => {
+
+test("stale versions and new decisions after terminal resolution fail closed", async () => {
   const { service } = fixture();
   const review = await createPending(service);
   const input = {

@@ -129,10 +129,15 @@ export function evaluateRetentionReview({ record: recordInput, policy: policyInp
     }
     // A released status is not itself proof of an authorised release.
     // Require a traceable release decision and reject future-dated evidence.
-    text(legalHold.holdId, "record.legalHold.holdId", 128);
-    text(legalHold.releasedBy, "record.legalHold.releasedBy", 128);
-    const releasedAt = dateTime(legalHold.releasedAt, "record.legalHold.releasedAt");
-    text(legalHold.releaseEvidenceRef, "record.legalHold.releaseEvidenceRef", 256);
+    let releasedAt;
+    try {
+      text(legalHold.holdId, "record.legalHold.holdId", 128);
+      text(legalHold.releasedBy, "record.legalHold.releasedBy", 128);
+      releasedAt = dateTime(legalHold.releasedAt, "record.legalHold.releasedAt");
+      text(legalHold.releaseEvidenceRef, "record.legalHold.releaseEvidenceRef", 256);
+    } catch {
+      return blocked("legal_hold_state_unverified", { tenantId, recordId, policyId, policyVersion: policy.version });
+    }
     if (releasedAt > reviewTime) {
       return blocked("legal_hold_release_not_yet_effective", { tenantId, recordId, policyId, policyVersion: policy.version });
     }

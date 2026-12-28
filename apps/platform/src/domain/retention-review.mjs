@@ -34,8 +34,15 @@ function dateTime(value, field) {
   if (typeof value !== "string" || !ISO_DATE_TIME.test(value)) {
     throw new DomainError("RETENTION_INPUT_INVALID", field + " must be an ISO date-time with an explicit timezone.");
   }
+  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+  const calendarDate = new Date(Date.UTC(year, month - 1, day));
+  if (calendarDate.getUTCFullYear() !== year ||
+      calendarDate.getUTCMonth() !== month - 1 ||
+      calendarDate.getUTCDate() !== day) {
+    throw new DomainError("RETENTION_INPUT_INVALID", field + " must be a valid calendar date-time.");
+  }
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== value.slice(0, 10)) {
+  if (Number.isNaN(parsed.valueOf())) {
     throw new DomainError("RETENTION_INPUT_INVALID", field + " must be a valid calendar date-time.");
   }
   return parsed;

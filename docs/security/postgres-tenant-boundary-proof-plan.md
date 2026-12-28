@@ -426,3 +426,18 @@ The API remains revocation-only: a request with both change flags false is rejec
 - Both push and PR jobs completed successfully on this exact code head.
 
 **Status: B11 disposable PostgreSQL 16 CI-verified with column-minimal authority-owner privileges.** This is not an independent security review or production approval. It does not establish operator authentication/approval separation, human attribution, durable audit, emergency recovery, production credential lifecycle, connection revocation, pooler/fleet compatibility, complete relation coverage, or operational safety. Existing identity-provenance and isolation-level limitations remain open. PR #4 remains draft, open and unmerged. No production roles, credentials, grants, migrations, deployment or customer-data access are authorised by this evidence.
+
+
+### B11 operator-role isolation assertions — 2026-12-28
+
+**Exact code head:** `493c19625125cd3fa702970b2cbe7b0e76c852ec`.
+
+The B11 runner now explicitly verifies the synthetic authority operator's role attributes: LOGIN is enabled, while superuser, RLS bypass, database creation, role creation and replication privileges are disabled. It asserts that the operator inherits no roles and that no other role inherits the operator. It also verifies the operator has no direct SELECT, INSERT, UPDATE, DELETE or TRUNCATE privilege on `tenant_identity`, and no direct SELECT privilege on `enquiries`. The operator's authority is therefore limited to the explicitly granted authority-function EXECUTE path in this fixture.
+
+The runner emits distinct B11 pass lines for the membership and tenant-status concurrency orderings, and a final B11 summary line. This corrects the earlier misleading B10 labels for those assertions.
+
+- Push workflow [52280131970](https://github.com/fortisoma/covert-pulse/actions/runs/52280131970): PostgreSQL job **161678143934** passed; build-and-test job **161678144306** passed.
+- Pull-request workflow [52280139398](https://github.com/fortisoma/covert-pulse/actions/runs/52280139398): PostgreSQL job **161678148410** passed; build-and-test job **161678148136** passed.
+- Both PostgreSQL logs explicitly include the B11 concurrency pass lines for `membership_active` and `tenant_active`, and the final B11 summary line. Expected direct-access permission denials and the no-op SQLSTATE `22023` are negative-control outcomes.
+
+**Status: B11 operator-role isolation assertions CI-verified in disposable PostgreSQL 16.** This remains synthetic test evidence only. It does not establish real operator authentication, human identity attribution, independent approval or dual control, durable tamper-evident audit, emergency recovery, credential lifecycle, connection revocation, pooler/fleet compatibility, full tenant-relation coverage, or production readiness. No production authority roles, credentials, grants, migrations, deployment or customer-data access are authorised by this evidence.

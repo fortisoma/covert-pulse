@@ -554,50 +554,51 @@ This is a source-level lock-contract finding and test requirement, not a combine
 
 
 
-## 23. Confirmed mission-lock / execution-permit lock-order inversion — 2026-12-28
+## 23. Conditional mission-lock / execution-permit lock-order risk — 2026-12-28
 
-The source-level deadlock hypothesis from the prior review is confirmed by the PR #629 resume controller and PostgreSQL migration contracts.
+The prior version of this section incorrectly described the lock-order inversion as confirmed. The reviewed source establishes the two acquisition orders at the controller/writer boundary, but does **not** establish that the injected resume-claim adapter actually takes the mission advisory lock. The deadlock is therefore a credible, high-priority integration risk, not yet a reproduced or fully proven defect.
 
-### Opposing acquisition orders
+### Established source facts
 
 **Approval submission/replay path — `evidence-brief-approval-writer.mjs`:**
 1. Begin transaction and bind the authenticated PREMA session.
 2. Acquire `prema_genshi_lock_approval_pending_v1(mission_id)`.
-3. Read the idempotency record and mission/approval state.
-4. Resolve the RAIL decision and write/transition approval state.
-5. Acquire the canonical exclusive AUTHORITY and RAIL_DECISION advisory transaction locks.
-6. Revalidate authority and RAIL currentness, then commit.
+3. Read idempotency and mission/approval state; resolve and persist the approval decision and pending transition.
+4. Acquire canonical exclusive AUTHORITY and RAIL_DECISION advisory transaction locks.
+5. Revalidate authority and RAIL currentness, then commit.
 
 **Human-approved resume path — `langgraph-mission-resume.mjs` plus `evidence-brief-approval-execution-permit-postgres.mjs`:**
-1. Acquire canonical shared session advisory locks for AUTHORITY and RAIL_DECISION on a dedicated checked-out PostgreSQL client.
-2. Revalidate the approval while those shared locks are held.
-3. Call `claimMissionResume`.
-4. The PostgreSQL approval-pending claim/transition function acquires `prema_genshi_lock_approval_pending_v1(mission_id)` inside its own transaction.
-5. Keep the shared execution permit locks for the entire graph invocation and durable settlement.
+1. Acquire canonical shared session-level advisory locks for AUTHORITY and RAIL_DECISION on a dedicated checked-out PostgreSQL client.
+2. Revalidate approval currentness while those shared locks are held.
+3. Call the injected `claimMissionResume` adapter.
+4. Keep the shared execution permit locks through graph execution and durable settlement.
 
-The migration explicitly defines the approval-pending lock as the first lock for resume claims and other mission lifecycle mutations. The resume controller explicitly acquires the shared execution permit before calling the claim function. The approval writer explicitly acquires the mission lock before its exclusive revocation locks.
+The execution-permit helper uses `pg_try_advisory_lock_shared` (session-level shared locks); the approval writer uses `pg_advisory_xact_lock` (transaction-level exclusive locks). They intentionally conflict on the same canonical keys.
 
-### Concrete wait cycle
+The mission lifecycle migration states that mission writes must acquire `prema_genshi_lock_approval_pending_v1(mission_id)` first. However, PR #629's resume controller accepts `claimMissionResume` as an injected dependency, and the inspected PR files do not include a concrete PostgreSQL claim adapter proving that it calls this lock function. The lifecycle repository's own transaction wrapper does acquire the mission lock for its implemented mutation paths, but that does not prove the separately injected resume-claim adapter uses that repository or wrapper.
 
-For a same-mission approval replay/submission and resume claim, the following interleaving is possible:
+### Conditional wait cycle
 
-- Transaction A (resume) holds shared AUTHORITY/RAIL execution locks and waits for the mission lock.
-- Transaction B (approval writer) holds the mission lock and waits for the exclusive AUTHORITY/RAIL locks.
-- A cannot claim/commit and release the mission lock until B releases it; B cannot acquire the exclusive locks until A releases its shared locks.
+If the production `claimMissionResume` adapter mutates mission lifecycle/approval state under the required mission advisory lock, this interleaving is possible:
 
-This is a lock-order cycle. PostgreSQL may detect and abort one transaction if both waits are represented in the database lock manager; regardless, the design can block until lock timeout or deadlock detection. The existing source-level tests do not establish absence of this interleaving under real concurrent PostgreSQL sessions.
+- Resume path holds shared AUTHORITY/RAIL execution locks, then waits for the mission lock.
+- Approval writer holds the mission lock, then waits for exclusive AUTHORITY/RAIL locks.
+- Each waits for a lock held by the other.
 
-### Required remediation before integration
+If the claim adapter does not acquire the mission lock, this particular cycle is not established; that would instead raise a separate lifecycle-serialization and contract-compliance question. A short claim transaction releasing its mission lock before graph execution does **not** by itself eliminate the cycle: the wait can occur during the claim call while the shared execution permit remains held.
 
-Do not treat this as a mere timeout-tuning issue. Establish one global lock order for mission lifecycle locks and authority/RAIL locks across all paths.
+### Required evidence before classifying or closing the risk
 
-Candidate designs to evaluate:
-1. **Mission lock before execution permit:** claim the resume lease under the mission lock, commit/release that lock, then acquire the shared execution permit before graph execution. Define a safe PAUSED/recovery transition if permit acquisition fails after the claim, and preserve fencing and no-execution-before-permit guarantees.
-2. **Revocation locks before mission lock:** restructure approval submission/replay so the exact authority/RAIL keys are known and acquired before the mission lock, without doing unprotected decision resolution or taking conflicting row locks first. Prove every approval path uses the same order.
-3. **Single lock coordinator:** provide a transaction/session-scoped coordinator that acquires all required keys in a deterministic global order, with explicit rules for locks held across transactions and graph execution.
+1. Identify the concrete production `claimMissionResume` implementation and trace its full transaction, lock, row-lock and commit sequence.
+2. Confirm whether it calls `prema_genshi_lock_approval_pending_v1`, directly or through the lifecycle repository.
+3. Inspect all authority and RAIL revocation paths for any reverse acquisition involving mission locks.
+4. Add a real PostgreSQL 16 two-session test. Force resume to hold the shared execution permit while claim waits on the mission lock; concurrently force approval submission/replay to hold the mission lock and wait for the exclusive revocation lock. Assert bounded completion or capture a deterministic deadlock report and prove the selected remediation removes the cycle.
+5. Cover approval replay, competing resume claims, authority revocation, RAIL decision revocation, rollback, connection loss and lease recovery.
 
-Whichever design is selected must be validated with a real PostgreSQL 16 two-session test that forces the interleaving above, asserts bounded completion without deadlock/lock-timeout, and checks that revoked approvals never execute. Also cover approval replay, competing resume claims, authority revocation and RAIL decision revocation. The test should capture `pg_locks`/wait-event diagnostics on failure.
+### Candidate ordering to evaluate
 
-**Status:** confirmed source-level lock-order inversion; real PostgreSQL reproduction not yet run; no remediation implemented. PR #629 must not be described as deadlock-free until this is resolved and verified.
+A promising design is to make resume claim and approval mutation follow the same outer order: **mission lock, then authority/RAIL lock(s)**. For resume, this may mean acquiring the mission lock in the claim transaction before acquiring the shared execution permit, completing the fenced claim only after permit validation, then committing before graph execution. The implementation must avoid holding a database transaction for the graph runtime, must safely roll back or recover the claim if permit acquisition fails, and must retain the permit through execution and settlement. This is a design candidate, not an approved implementation.
+
+**Status:** conditional lock-order risk identified; concrete claim-adapter lock path not yet verified; no PostgreSQL reproduction; no remediation implemented. Do not describe this as a confirmed deadlock or as deadlock-free.
 
 No PREMA source, migration or PR was modified.

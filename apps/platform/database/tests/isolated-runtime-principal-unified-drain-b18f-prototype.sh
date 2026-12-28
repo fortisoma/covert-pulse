@@ -207,7 +207,7 @@ if reg pool-c "$generation2" >"$tmp/late-reg.out" 2>&1; then
  echo "B18f failure: late registration succeeded after finalisation" >&2; exit 1
 fi
 wait "$fin2_pid"
-if ack "$a" "$ap" >"$tmp/late-ack.out" 2>&1; then
+if ack "$a" "$ap" "$generation2" >"$tmp/late-ack.out" 2>&1; then
  echo "B18f failure: late acknowledgement succeeded after finalisation" >&2; exit 1
 fi
 if PGPASSWORD="$up" psql -X -h "$PGHOST" -U "$unreg" -d "$PGDATABASE" \

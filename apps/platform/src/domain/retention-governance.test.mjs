@@ -81,8 +81,8 @@ function fixture(options = {}) {
         },
         policy: { policyId: result.policyId, version: result.policyVersion, digest: options.policyDigest ?? "a".repeat(64) },
         recordClassApproved: options.recordClassApproved ?? true,
-        legalHoldVerified: true,
-        restrictionVerified: true,
+        legalHoldVerified: options.legalHoldVerified ?? true,
+        restrictionVerified: options.restrictionVerified ?? true,
         evaluationId: "evaluation-1",
         evaluatorVersion: "retention-evaluator/1",
         evaluatedAt: "2026-07-02T12:00:00.000Z",
@@ -219,12 +219,13 @@ test("rejects blocked, not-due, or destructive-authorised evaluator results", as
 });
 
 test("requires verified hold and restriction evidence and a policy digest", async () => {
-  const { service } = fixture();
   const missingHold = fixture({ holdEvidenceRef: null }).service;
   const badDigest = fixture({ policyDigest: "not-a-digest" }).service;
-  await assert.rejects(service.createReview(proposer, candidateInput({ legalHoldVerified: false })),
+  const unverifiedHold = fixture({ legalHoldVerified: false }).service;
+  const unverifiedRestriction = fixture({ restrictionVerified: false }).service;
+  await assert.rejects(unverifiedHold.createReview(proposer, candidateInput()),
     { code: "RETENTION_EVIDENCE_UNVERIFIED" });
-  await assert.rejects(service.createReview(proposer, candidateInput({ restrictionVerified: false })),
+  await assert.rejects(unverifiedRestriction.createReview(proposer, candidateInput()),
     { code: "RETENTION_EVIDENCE_UNVERIFIED" });
   await assert.rejects(missingHold.createReview(proposer, candidateInput()),
     { code: "VALIDATION_ERROR" });

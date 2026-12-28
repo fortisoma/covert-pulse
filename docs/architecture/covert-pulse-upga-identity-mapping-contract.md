@@ -644,3 +644,50 @@ This removes ambiguity about the controller's order: **execution permit precedes
 The runtime composition contract in `lib/genshi/agents/evidence-brief-runtime.ts` declares the three functions as mandatory caller-supplied dependencies and forwards them to the resume controller. The composition test supplies in-memory callbacks. The PR #629 changed-file inventory contains no concrete PostgreSQL resume-claim or settlement adapter and no production composition root wiring those dependencies.
 
 **Updated conclusion:** controller lock ordering is source-confirmed; production adapter identity, transaction and mission-lock behaviour remain unverified. No deadlock reproduction has been run, and no remediation is implemented. The next gate remains identification of the exact production adapters and their shared pool/database identity, followed by a real PostgreSQL 16 concurrency test.
+
+
+## 24. Resume persistence adapter and execution-permit composition — 2026-12-28
+
+### What the exact PR #629 source now establishes
+
+The PR #629 changed-file inventory contains the GENSHI runtime, resume controller, resume-controller tests, composition test, mission lifecycle repository, and the cancellation/resume-fence migration. It does not contain a PostgreSQL `claimMissionResume` or `settleMissionResume` adapter, nor a production deployment composition root wiring those dependencies.
+
+The runtime factory `createGenshiEvidenceBriefRuntime` declares `claimMissionResume`, `settleMissionResume`, and `acquireHumanApprovalExecutionPermit` as mandatory caller-supplied functions. It validates that they are functions and forwards them to the resume controller; it does not construct the claim or settlement adapters from a pool or repository.
+
+The composition test supplies in-memory callbacks for all three dependencies. Its assertions prove that the same callbacks are forwarded to the resume controller. They do not establish PostgreSQL persistence, pool identity, database-role identity, or deployment wiring.
+
+### Existing PostgreSQL permit provider is real source, but still externally composed
+
+PR #629 includes `evidence-brief-approval-execution-permit-postgres.mjs`, which implements shared session-level advisory locks for the exact human authority and RAIL decision. It:
+- accepts a caller-supplied PostgreSQL pool and checks out a dedicated client;
+- derives canonical authority and RAIL lock keys;
+- acquires the shared locks in sorted key order;
+- verifies current approval state while both locks are held;
+- retains the locks until explicit release, destroying an uncertain connection rather than returning it to the pool.
+
+The provider does not acquire the mission approval-pending lock. Its pool is an injected dependency, so the runtime factory alone does not prove it is the same database/pool identity used by the mission claim and approval writer.
+
+### Resume migration boundary
+
+The inspected PR #629 migration `0038_prema_genshi_cancelled_mission_resume_fence.sql` adds cancellation fencing and the transaction-bound `prema_genshi_revoke_mission_resume_v1` function. That function acquires the canonical mission approval-pending lock before locking/updating the resume-state row. The migration does not define the injected JavaScript `claimMissionResume` or `settleMissionResume` adapters.
+
+The lifecycle repository's own `runTransaction` path and mission-lock behaviour cover its implemented lifecycle mutation methods. They do not, by themselves, prove that the separately injected resume claim/settlement functions use that repository.
+
+### Refined integration conclusion
+
+- PostgreSQL execution-permit provider: **implemented as a reusable adapter**, with its pool and production composition still externally supplied.
+- PostgreSQL resume claim adapter: **not present in the reviewed PR #629 changed-file set or composition test**.
+- PostgreSQL durable settlement adapter: **not present in the reviewed PR #629 changed-file set or composition test**.
+- Production composition and common database identity: **not verified**.
+- Lock-order risk: **conditional and not reproduced**. The controller acquires the shared authority/RAIL permit before calling the injected claim. If that claim then takes the mission lock, it can wait while holding the permit, while approval submission holds the mission lock and waits for the exclusive authority/RAIL lock. The concrete claim adapter is still required to determine whether this cycle exists.
+
+### Required next implementation gate
+
+1. Locate the actual production composition root or explicitly establish that it does not yet exist.
+2. Define the claim and settlement adapters against the existing PREMA resume-state schema and lifecycle lock contract; do not create a second COVERT PULSE or GENSHI-specific ledger.
+3. Ensure both adapters validate the expected PostgreSQL login/effective role and authenticated tenant/owner/principal/actor scope on the same transaction client used for state changes.
+4. Resolve a single lock order across mission serialization and authority/RAIL revocation. Do not simply move lock acquisition without analysing permit expiry, rollback, claim recovery, and revocation races.
+5. Add PostgreSQL 16 tests for atomic claim, fencing token monotonicity, exact replay, competing claims, stale settlement rejection, cancellation/revocation, connection loss, pool hygiene, and the contested two-session approval/resume interleaving.
+6. Verify the production runtime supplies the PostgreSQL claim, settlement and permit adapters from the intended database boundary before assigning an operational status.
+
+No PREMA source, migration, production configuration, or deployment was changed by this documentation review.

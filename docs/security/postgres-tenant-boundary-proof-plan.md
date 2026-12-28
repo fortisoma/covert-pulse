@@ -666,6 +666,8 @@ The registration API must not accept a caller-supplied PID or backend identity t
 
 A shared database login used concurrently by multiple human principals cannot, by itself, identify which human owns each PostgreSQL backend. Caller-settable `application_name`, custom GUCs, client-supplied PIDs and unverified connection metadata are not acceptable substitutes. If a principal cannot be mapped to an independently authenticated, sufficiently isolated database identity or a separately verified backend-binding capability, B17 must reject per-principal backend registration. It may only use a separately approved role-wide revocation scope whose blast radius is explicit.
 
+**Current repository constraint:** `apps/platform/src/infrastructure/postgres-runtime.mjs` creates one application pool from a single `DATABASE_URL` and uses the static application name `covert-pulse-platform`; the verified application principal is resolved separately in `tenant-principal.mjs`. There is no demonstrated binding from a human principal/session to an individual PostgreSQL backend. Therefore the current runtime topology cannot support a claim that a discovered backend belongs to a particular human. B17 must not infer that relationship from the pool's `application_name`, custom GUCs or request metadata. Principal-specific backend revocation remains blocked until a separately reviewed backend-binding architecture is designed and proven.
+
 ### 20.3 Transaction and concurrency requirements
 
 - Intent approval, registration claim, queue insertion and audit append must be atomic or use a durable idempotent state machine with explicit uncertain-commit recovery.

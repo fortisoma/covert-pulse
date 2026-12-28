@@ -370,3 +370,15 @@ Before combining or deploying the PRs, PREMA still needs:
 Do not mechanically renumber, reorder, merge or apply either branch's migrations based solely on the shared prefixes. The upstream PREMA workflow failures also remain separately undiagnosed because their job logs were unavailable; this lineage risk is not asserted to be their cause.
 
 **Status:** individual migration coverage confirmed for the four inspected branch-specific migrations; combined cross-branch migration lineage not reconciled; no production migration, merge or deployment authorised.
+
+
+### Exact branch divergence evidence
+
+A direct GitHub comparison of the two inspected PR heads reports:
+
+- PR #597 head: `7c7242a996f5a4146a0dfd88ed8f84130efc2a2c`.
+- PR #629 head: `8c64b2780f67436050fa08fb12c9756eb7556fea`.
+- Merge base: `6484ce065bc2e921b6ada642865e16fff07be836`.
+- Comparing #597 head to #629 head reports `diverged`, with 856 commits ahead and 1,068 behind (the reverse comparison reports the same divergence in the opposite direction).
+
+This is not a small linear migration follow-up. The branch-specific green path cannot be inferred by stacking one PR head directly on the other. The integration owner must select the intended canonical base and reconcile the intervening branch history before preparing a combined migration test. These comparison counts are repository-history metadata, not a measure of migration risk by themselves.

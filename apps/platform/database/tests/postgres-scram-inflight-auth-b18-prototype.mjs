@@ -135,7 +135,7 @@ async function main() {
 
   const saslRequest = await readMessage();
   if (saslRequest[0] === "E") throw new Error(parseError(saslRequest));
-  if (authCode(saslRequest) !== 10) throw new Error("Server did not request SCRAM-SHA-256 authentication");
+  if (authCode(saslRequest) !== 10) throw new Error(`Server did not request SCRAM-SHA-256 authentication (messageType=${saslRequest[0]}, authCode=${authCode(saslRequest)}, response=${saslRequest.toString("hex")})`);
   const mechanisms = saslRequest.subarray(9).toString("utf8");
   if (!mechanisms.includes("SCRAM-SHA-256\0")) throw new Error("SCRAM-SHA-256 mechanism unavailable");
 

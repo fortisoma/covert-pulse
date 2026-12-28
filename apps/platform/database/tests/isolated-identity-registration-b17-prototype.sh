@@ -15,6 +15,9 @@ cleanup(){
  rm -f "$o1" "$o2"
  "${admin[@]}" >/dev/null 2>&1 <<SQL || true
 DROP SCHEMA IF EXISTS b17 CASCADE;
+REVOKE pg_read_all_stats FROM "$do";
+REVOKE pg_signal_backend FROM "$so";
+REVOKE SELECT ON pg_catalog.pg_stat_activity FROM "$do";
 DROP ROLE IF EXISTS "$req","$app","$selfapp","$cross","$reg","$target","$po","$ao","$do","$ro","$so";
 SQL
   if [[ "$public_stats_select" == "t" ]]; then "${admin[@]}" -c "GRANT SELECT ON pg_catalog.pg_stat_activity TO PUBLIC" >/dev/null 2>&1 || true; fi

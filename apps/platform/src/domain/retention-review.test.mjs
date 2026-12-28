@@ -175,3 +175,13 @@ test("accepts a valid explicit offset that crosses the UTC calendar boundary", (
   assert.equal(result.status, "review_required");
   assert.equal(result.dueAt, "2026-05-31T23:30:00.000Z");
 });
+test("rejects out-of-range clock and UTC-offset components", () => {
+  assert.throws(() => evaluateRetentionReview({
+    record: record({ createdAt: "2026-01-01T24:00:00Z" }), policy: policy(),
+    evaluatedAt: "2026-08-01T00:00:00Z"
+  }), { code: "RETENTION_INPUT_INVALID" });
+  assert.throws(() => evaluateRetentionReview({
+    record: record({ createdAt: "2026-01-01T12:00:00+14:01" }), policy: policy(),
+    evaluatedAt: "2026-08-01T00:00:00Z"
+  }), { code: "RETENTION_INPUT_INVALID" });
+});

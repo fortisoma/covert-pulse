@@ -78,6 +78,12 @@ The adapter must guarantee:
 
 The exact SQL schema, indexes, RLS policies, database roles and authenticated database identity dependency require a separate reviewed migration design. No migration is authorised by this document.
 
+### 3.1 Tenant-scoped decision lookup and uniqueness
+
+`findRetentionDecisionById(decisionId)` is invoked only on a transaction opened for the authenticated principal. Its implementation must query by **both** the principal-derived tenant ID and the decision ID; it must never perform an unscoped global lookup and then return or compare another tenant's row. The same composite scope applies to the decision uniqueness constraint: `UNIQUE (tenant_id, decision_id)`. Reuse of the same opaque decision ID in a different tenant is independent and must not reveal whether another tenant has used it. Within one tenant, an exact retry returns the original decision and altered content returns a generic idempotency conflict without returning stored decision content.
+
+The decision index must be written atomically with the review resolution and append-only event. The transaction adapter must use the authenticated transaction context for lookup, insertion and conflict handling; application-side tenant predicates alone are not a substitute for database-enforced tenant isolation.
+
 ## 4. Decision and idempotency rules
 
 - Only a pending review can receive its first decision.

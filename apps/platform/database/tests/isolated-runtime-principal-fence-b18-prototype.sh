@@ -36,9 +36,10 @@ SQL
 trap cleanup EXIT
 
 "${admin[@]}" -v operator_pw="$operator_pw" -v target_pw="$target_pw" <<SQL
-CREATE ROLE "$fence_owner" NOLOGIN CREATEROLE NOSUPERUSER NOCREATEDB NOREPLICATION NOBYPASSRLS;
+CREATE ROLE "$fence_owner" NOLOGIN NOINHERIT CREATEROLE NOSUPERUSER NOCREATEDB NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$operator" LOGIN PASSWORD :'operator_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$target" LOGIN PASSWORD :'target_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+GRANT "$target" TO "$fence_owner" WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
 
 CREATE SCHEMA b18 AUTHORIZATION postgres;
 REVOKE ALL ON SCHEMA b18 FROM PUBLIC;
@@ -104,6 +105,9 @@ BEGIN
  IF NOT (SELECT rolcreaterole AND NOT rolsuper AND NOT rolcanlogin FROM pg_catalog.pg_roles WHERE rolname='$fence_owner') THEN
   RAISE EXCEPTION 'B18 fence owner attributes incorrect';
  END IF;
+ IF NOT pg_has_role('$fence_owner','$target','MEMBER') OR pg_has_role('$fence_owner','$target','USAGE') THEN
+  RAISE EXCEPTION 'B18 target-role membership must be admin-only, not inheritable';
+ END IF;
  IF pg_has_role('$fence_owner','pg_signal_backend','MEMBER') OR pg_has_role('$fence_owner','pg_read_all_stats','MEMBER') THEN
   RAISE EXCEPTION 'B18 fence owner has unrelated signal/statistics capability';
  END IF;
@@ -133,6 +137,9 @@ if PGPASSWORD="$operator_pw" psql -X -h "$PGHOST" -U "$operator" -d "$PGDATABASE
 fi
 if PGPASSWORD="$operator_pw" psql -X -h "$PGHOST" -U "$operator" -d "$PGDATABASE" -c "SET ROLE \"$fence_owner\"" >/dev/null 2>&1; then
  echo "B18 failure: operator assumed fence owner" >&2; exit 1
+if "${admin[@]}" -c "SET ROLE \"$fence_owner\"; SET ROLE \"$target\";" >/dev/null 2>&1; then
+ echo "B18 failure: fence owner assumed target role despite SET FALSE" >&2; exit 1
+fi
 fi
 
 # Invalid intents fail closed without changing LOGIN.

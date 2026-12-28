@@ -67,8 +67,29 @@ function fixture(options = {}) {
     repository,
     clock: () => new Date("2026-07-02T12:00:00.000Z"),
     idFactory: () => "generated-" + (++sequence),
-    verifyEvaluation: async ({ principal, evaluation: result }) =>
-      result?.tenantId === principal.tenantId && result?.status === "review_required"
+    verifyEvaluation: async ({ principal, evaluation: result }) => {
+      if (result?.tenantId !== principal.tenantId || result?.status !== "review_required") return false;
+      return {
+        verified: true,
+        evaluation: structuredClone(result),
+        record: {
+          tenantId: principal.tenantId,
+          recordId: result.recordId,
+          recordClass: "enquiry_contact",
+          purpose: "contractor_enquiry_follow_up",
+          version: 4
+        },
+        policy: { policyId: result.policyId, version: result.policyVersion, digest: "a".repeat(64) },
+        recordClassApproved: true,
+        legalHoldVerified: true,
+        restrictionVerified: true,
+        evaluationId: "evaluation-1",
+        evaluatorVersion: "retention-evaluator/1",
+        evaluatedAt: "2026-07-02T12:00:00.000Z",
+        holdEvidenceRef: "governance://holds/check/1",
+        restrictionEvidenceRef: "governance://restrictions/check/1"
+      };
+    }
   });
   return { service, state };
 }
@@ -209,7 +230,36 @@ test("requires verified hold and restriction evidence and a policy digest", asyn
     { code: "VALIDATION_ERROR" });
 });
 
-test("rejects protected immutable record classes", async () => {
+
+test("rejects unknown record classes unless the trusted taxonomy attests approval", async () => {
+  const { service } = fixture();
+  const reviewService = createRetentionGovernanceService({
+    repository: {
+      withTenantTransaction: async () => { throw new Error("must not persist"); }
+    },
+    idFactory: () => "unapproved-class",
+    verifyEvaluation: async ({ principal }) => ({
+      verified: true,
+      evaluation: structuredClone(evaluation),
+      record: {
+        tenantId: principal.tenantId, recordId: evaluation.recordId,
+        recordClass: "unknown_record_class", purpose: "contractor_enquiry_follow_up", version: 4
+      },
+      policy: { policyId: evaluation.policyId, version: evaluation.policyVersion, digest: "a".repeat(64) },
+      recordClassApproved: false,
+      legalHoldVerified: true,
+      restrictionVerified: true,
+      evaluationId: "evaluation-1",
+      evaluatorVersion: "retention-evaluator/1",
+      evaluatedAt: "2026-07-02T12:00:00.000Z",
+      holdEvidenceRef: "governance://holds/check/1",
+      restrictionEvidenceRef: "governance://restrictions/check/1"
+    })
+  });
+  await assert.rejects(reviewService.createReview(proposer, candidateInput()),
+    { code: "RETENTION_CLASS_UNAPPROVED" });
+});
+\ntest("rejects protected immutable record classes", async () => {
   const { service } = fixture();
   await assert.rejects(service.createReview(proposer, candidateInput({
     recordClass: "payment_ledger"

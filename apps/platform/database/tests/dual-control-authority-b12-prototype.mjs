@@ -159,11 +159,14 @@ try{
   assert.equal((await admin.query("SELECT has_table_privilege('b12_authority_owner','b9.authority_principal',$1) ok",[privilege])).rows[0].ok,false);
  const publicRegistryAccess=(await admin.query("SELECT count(*)::int n FROM pg_class c,LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a WHERE c.oid='b9.authority_principal'::regclass AND a.grantee=0")).rows[0].n;
  assert.equal(publicRegistryAccess,0);
- await admin.query("BEGIN"); await admin.query("SET LOCAL ROLE b12_authority_owner");
- await assert.rejects(admin.query("INSERT INTO b9.authority_principal VALUES('b12_forged_login','b12b0000-0000-4000-8000-000000000099','approver',$1)",[tenantAId]),e=>e.code==="42501");
- await assert.rejects(admin.query("UPDATE b9.authority_principal SET principal_kind='approver' WHERE login_role='b12_requester'"),e=>e.code==="42501");
- await assert.rejects(admin.query("DELETE FROM b9.authority_principal WHERE login_role='b12_requester'"),e=>e.code==="42501");
- await admin.query("ROLLBACK");
+ async function expectRegistryWriteDenied(sql,values=[]){
+  const c=await admin.connect();
+  try{await c.query("BEGIN");await c.query("SET LOCAL ROLE b12_authority_owner");await assert.rejects(c.query(sql,values),e=>e.code==="42501");}
+  finally{try{await c.query("ROLLBACK");}catch{}c.release();}
+ }
+ await expectRegistryWriteDenied("INSERT INTO b9.authority_principal VALUES('b12_forged_login','b12b0000-0000-4000-8000-000000000099','approver',$1)",[tenantAId]);
+ await expectRegistryWriteDenied("UPDATE b9.authority_principal SET principal_kind='approver' WHERE login_role='b12_requester'");
+ await expectRegistryWriteDenied("DELETE FROM b9.authority_principal WHERE login_role='b12_requester'");
  const operatorRoles=["b12_requester","b12_approver","b12_approver_two","b12_approver_b","b12_self_approver"];
  for(const role of operatorRoles){
   const attrs=(await admin.query("SELECT rolcanlogin,rolsuper,rolbypassrls,rolcreatedb,rolcreaterole,rolreplication FROM pg_roles WHERE rolname=$1",[role])).rows[0];

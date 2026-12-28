@@ -48,7 +48,7 @@ CREATE TABLE b17.intents(intent_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),ta
  action_digest text NOT NULL,idempotency_key text NOT NULL,requester uuid NOT NULL,approver uuid,
  status text NOT NULL DEFAULT 'pending' CHECK(status IN('pending','approved','registered')),
  expires_at timestamptz NOT NULL DEFAULT(clock_timestamp()+interval '15 minutes'),
- registered_at timestamptz,registration_key text,UNIQUE(tenant_id,requester,idempotency_key));
+ registered_at timestamptz,registration_key text,backend_count integer NOT NULL DEFAULT 0,UNIQUE(tenant_id,requester,idempotency_key));
 ALTER TABLE b17.intents OWNER TO "$ao";
 CREATE TABLE b17.queue(backend_pid integer PRIMARY KEY,backend_start timestamptz NOT NULL,target_role name NOT NULL,
  target_datid oid NOT NULL,target_database name NOT NULL,instance_id text NOT NULL,target_key text NOT NULL,intent_id uuid NOT NULL);
@@ -61,7 +61,7 @@ ALTER TABLE b17.audit OWNER TO postgres;
 GRANT SELECT ON b17.principals,b17.targets TO "$ao","$ro";
 GRANT SELECT,INSERT,UPDATE ON b17.intents TO "$ao";
 GRANT SELECT ON b17.intents TO "$ro";
-GRANT UPDATE(status,registered_at,registration_key) ON b17.intents TO "$ro";
+GRANT UPDATE(status,registered_at,registration_key,backend_count) ON b17.intents TO "$ro";
 GRANT INSERT ON b17.queue,b17.audit TO "$ro";
 GRANT USAGE,SELECT ON SEQUENCE b17.audit_event_id_seq TO "$ro";
 GRANT SELECT(backend_pid,backend_start,target_role,target_datid,target_database,instance_id,target_key,intent_id),DELETE ON b17.queue TO "$so";
@@ -120,7 +120,7 @@ BEGIN
  SELECT * INTO STRICT i FROM b17.intents WHERE intent_id=p_id FOR UPDATE;
  IF i.status='registered' THEN
   IF i.registration_key<>p_key THEN RAISE EXCEPTION 'B17_IDEMPOTENCY_CONFLICT' USING ERRCODE='22023'; END IF;
-  SELECT count(*)::integer INTO n FROM b17.queue WHERE intent_id=p_id; receipt:=p_key;backends:=n;RETURN NEXT;RETURN;
+  n:=i.backend_count; receipt:=p_key;backends:=n;RETURN NEXT;RETURN;
  END IF;
  IF i.status<>'approved' OR i.expires_at<=clock_timestamp() OR i.environment<>'test'
  OR i.target_class<>'database_runtime_principal' OR i.tenant_id<>p.tenant_id THEN
@@ -136,7 +136,7 @@ BEGIN
  FROM b17.discover(t.target_role,t.instance_id) d;
  GET DIAGNOSTICS n=ROW_COUNT;
  IF n=0 THEN RAISE EXCEPTION 'B17_NO_BACKENDS' USING ERRCODE='55000'; END IF;
- UPDATE b17.intents SET status='registered',registered_at=clock_timestamp(),registration_key=p_key WHERE intent_id=p_id AND status='approved';
+ UPDATE b17.intents SET status='registered',registered_at=clock_timestamp(),registration_key=p_key,backend_count=n WHERE intent_id=p_id AND status='approved';
  IF NOT FOUND THEN RAISE EXCEPTION 'B17_CLAIM_RACE' USING ERRCODE='40001'; END IF;
  INSERT INTO b17.audit(intent_id,target_key,target_role,instance_id,environment,tenant_id,requester,approver,registrar,action_digest,backend_count,registration_key)
  VALUES(i.intent_id,t.target_key,t.target_role,t.instance_id,i.environment,i.tenant_id,i.requester,i.approver,p.principal_id,i.action_digest,n,p_key);

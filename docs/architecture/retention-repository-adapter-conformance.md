@@ -126,3 +126,10 @@ The existing COVERT PULSE `createPostgresRepository` starts a transaction and se
 - Then build the disposable PostgreSQL retention fixture and execute RA-01–RA-12, including independent-connection races, atomic event rollback, tenant-scoped retries and uncertain-COMMIT recovery.
 
 Until these prerequisites are satisfied, the retention PostgreSQL adapter remains **not implemented**, the current principal/GUC repository is not an authenticated retention boundary, and no production schema or migration is authorised.
+
+
+### Canonical UPGA identity mapping dependency
+
+The dedicated [COVERT PULSE ↔ UPGA Identity Mapping Contract](covert-pulse-upga-identity-mapping-contract.md) now records the source-level identity gap and required mapping acceptance evidence. It distinguishes PREMA's four database-bound dimensions from UPGA's six-field trusted identity (`tenantId`, `ownerRef`, `principalRef`, `actorRef`, `authorityRef`, `scopeRef`). The current COVERT PULSE principal supplies only tenant, user and membership role; it does not establish the canonical UPGA owner, principal, actor, authority or scope references.
+
+This is a proposed contract only. It selects no identity authority, creates no mapping table, adds no PREMA references to the browser/request contract and grants no implementation authority. The retention adapter remains blocked until the mapping authority and actor semantics are approved and verified.

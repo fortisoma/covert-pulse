@@ -12,7 +12,6 @@ schema="b18e_$suffix"
 instance="instance-$suffix"
 generation="$("${admin[@]}" -At -c "SELECT gen_random_uuid()")"
 late_generation="$("${admin[@]}" -At -c "SELECT gen_random_uuid()")"
-barrier="$("${admin[@]}" -At -c "SELECT 1")"
 
 cleanup() {
   rm -f "${tmpdir:-}/register.out" "${tmpdir:-}/finalize.out"

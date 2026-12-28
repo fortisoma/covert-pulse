@@ -1,0 +1,117 @@
+# COVERT PULSE — contact-data protection architecture
+
+**Status:** Proposed engineering assessment; not approved for implementation or production processing.
+**Date:** 28 December 2026
+**Scope:** Enquiry/contact data and its secondary copies across the COVERT PULSE platform.
+**Related boundary:** MERIDIAN receives approved commercial event data and opaque references, not direct contact details.
+
+## 1. Executive finding
+
+The current platform stores identifiable prospect/customer information directly in the `enquiries` row. The enquiry creation service also copies the contact name into an append-only activity summary. Therefore, protecting or encrypting only the enquiry table would leave a secondary copy exposed.
+
+The current repository evidence does not establish an implemented end-to-end control set for encryption/key custody, field-level access, retention, erasure, export, consent/legal-basis recording, or personal-data access auditing. The platform architecture describes several of these as production gates; that is not evidence that they are implemented.
+
+No real customer or prospect data should be processed until the relevant controls and deployment boundary are independently verified.
+
+## 2. Evidence-based data inventory
+
+| Location | Current data / behaviour | Protection concern |
+|---|---|---|
+| `enquiries` | `contact_name`, `business_name`, `email`, `phone`, `summary`; source and workflow fields | Direct identifiers and unrestricted free text are stored in the operational record. |
+| Enquiry creation service | Validates and writes contact fields; activity summary is `Enquiry created for <contactName>` | Direct contact name is duplicated into the activity timeline. |
+| `enquiry_activities` | Free-text `summary` and JSONB `metadata`; append-only | Secondary copy can retain personal data indefinitely; JSON metadata is an additional leakage surface. |
+| `audit_events` | JSONB `metadata` | Future callers could put personal data into an immutable audit record unless schema/service contracts prohibit it. |
+| Follow-up tasks | Free-text title and description; activity summaries include task title | Operators may enter contact details or sensitive narrative into task text. |
+| Quote / invoice domains | Enquiry-linked commercial records and descriptions | Must be included in a full data-flow review before production; this document does not assert that their fields are contact data. |
+| Application / integration boundary | No verified production customer route, live integration, or configured production database is established by the reviewed evidence | Logs, traces, exports, backups, caches, analytics, email/calendar connectors and support workflows remain unverified destinations. |
+
+### Exact source observations
+
+- Migration `001_initial_tenant_schema.sql` defines direct contact fields on `enquiries`.
+- Migration `002_follow_up_tasks_and_activity.sql` defines free-text activity summaries and JSONB metadata.
+- `src/domain/enquiries.mjs` builds an activity summary containing `contactName` during enquiry creation.
+- `src/infrastructure/postgres-repository.mjs` maps enquiry contact fields back into application records.
+- `docs/architecture/platform-architecture.md` says retention and erasure must be designed before production data is accepted and lists encryption, redacted logs, export/deletion and UK GDPR review as production gates.
+
+## 3. Required data-flow boundary
+
+The intended flow must be:
+
+1. A contractor-authorised user or approved intake connector submits contact details to a protected COVERT PULSE endpoint.
+2. The endpoint authenticates the actor, resolves active tenant membership and validates the stated purpose and applicable notice/consent state.
+3. COVERT PULSE stores contact details only in its approved tenant-scoped contact-data boundary.
+4. Operational workflow records refer to the contact through a stable opaque `contactRef`; timeline and audit records contain event facts, not copied contact values.
+5. A narrowly scoped server-side operation resolves contact data only for a purpose-authorised user/action.
+6. MERIDIAN receives only its approved commercial event envelope and opaque references such as `leadRef`, `accountRef`, `contactRef` and `sourceRef`. It must not receive names, email addresses, phone numbers, raw enquiry summaries, credentials or unrestricted notes.
+7. Export, deletion, retention expiry, support access and downstream propagation are governed and auditable.
+
+This is a target boundary, not a description of current operational behaviour.
+
+## 4. Proposed ownership boundary — decision required
+
+The following is a candidate architecture for review, not an approved ownership decision:
+
+- **COVERT PULSE:** owns the contractor-facing contact and enquiry experience, business purpose, domain lifecycle, user-facing access rules and product-specific retention requirements.
+- **PREMA LATTICE:** should provide shared, approved primitives/contracts for tenant identity, authenticated database context, key-management integration, privacy/retention enforcement and security audit where those capabilities are formally approved and operational.
+- **MERIDIAN:** owns commercial workflow/event semantics and receives only minimised opaque references and approved event fields. It is not the contact-data system of record.
+- **ACQUIRA:** may consume approved acquisition outcomes/attribution, not an unrestricted prospect-contact export.
+- **GENSHI / agents:** may propose or execute only explicitly authorised, purpose-bound operations through the same tenant and access controls; model context is not an alternate data store or authority path.
+
+Do not create a second COVERT PULSE-specific identity, tenant-session, key-management or audit platform where an approved PREMA contract already exists. Conversely, do not assume an unmerged PREMA proposal is an available production service. At the time of this review, the referenced PREMA authenticated database-session work remains a draft dependency, not an operational guarantee.
+
+## 5. Proposed controls before implementation
+
+### 5.1 Data classification and minimisation
+- Define field-level classification, purpose, lawful basis, notice/consent evidence where applicable, source, owner and retention class.
+- Separate direct identifiers/contact channels from workflow state and commercial metrics.
+- Remove free-text fields from the contact-data path where a controlled value or structured field is sufficient.
+- Establish explicit rules for what may appear in activity summaries, audit metadata, error messages, analytics and model/tool context.
+
+### 5.2 Storage and access
+- Decide whether direct contact fields live in a dedicated contact-data table/schema or an approved shared privacy service; document why.
+- Enforce tenant isolation at both application and database layers using an independently authenticated database identity/context contract. Transaction-local custom GUCs alone must not be represented as authenticated database identity.
+- Use least-privilege runtime roles and narrowly scoped contact-read capabilities. Separate migrations, runtime access and key administration.
+- Specify encryption in transit and at rest, field-level protection where justified, key custody, rotation, recovery and emergency revocation. Do not place keys in source control, logs, browser code or model prompts.
+- Prevent broad list/reporting endpoints from returning direct identifiers by default.
+
+### 5.3 Secondary copies and observability
+- Activity and audit records should contain event type, opaque record reference, actor reference, timestamp and controlled metadata only.
+- Replace the current contact-name activity summary with a non-identifying summary before any customer-data use.
+- Prohibit contact details and raw message bodies in routine application logs, traces, metrics, exception payloads and model/tool traces.
+- Inventory and govern exports, generated files, backups, replicas, caches, search indexes, notifications and connected providers.
+
+### 5.4 Lifecycle and individual rights
+- Define retention periods by data category and purpose, including inactive leads, unsuccessful enquiries, attachments, activity history, audit evidence, exports and backups.
+- Define access, correction, export, restriction, objection and erasure workflows as applicable; identify lawful exceptions and the treatment of append-only audit records.
+- Deletion must propagate to derived copies and connected processors where required; backup expiry and restore behaviour must be specified.
+- Consent withdrawal or other purpose changes must prevent future processing that is no longer authorised and trigger the defined downstream workflow.
+
+### 5.5 Operational governance
+- Record and review access to direct contact data, privileged support access and bulk exports.
+- Define incident response, breach assessment/escalation, key compromise response, restore testing and supplier/processor responsibilities.
+- Complete a documented UK GDPR / Data Protection Act assessment with qualified review before live processing; this engineering note is not legal advice or a compliance certification.
+
+## 6. Acceptance evidence required
+
+The architecture is not ready for production until evidence demonstrates all of the following:
+
+1. Field/data-flow inventory covers primary records and every secondary copy.
+2. Tenant A cannot read, search, export, infer or mutate Tenant B contact data through any route, job, report, integration or support path.
+3. Unauthenticated, wrong-tenant, wrong-role, revoked-membership and revoked-session requests fail closed.
+4. Direct contact values do not appear in activity summaries, audit metadata, routine logs, traces, metrics, analytics or model/tool context.
+5. Only explicitly authorised operations can resolve contact details; reporting and MERIDIAN projections use opaque references.
+6. Encryption, key separation, rotation, revocation and recovery are verified against the approved design.
+7. Retention, export, correction and deletion tests cover primary and derived copies, including backup/restore implications.
+8. Consent/notice/purpose evidence and withdrawal handling are tested for each intake channel.
+9. Support access and bulk export are scoped, time-limited where appropriate, approved and audited.
+10. Independent security and privacy review signs off the deployment configuration and operational procedures.
+
+## 7. Immediate engineering disposition
+
+- Keep the platform unauthenticated and do not enable customer-data routes or production database access.
+- Do not activate the speculative MERIDIAN dispatch seam.
+- Treat the current activity-summary duplication as a confirmed design defect to remove before customer-data use.
+- Do not implement a contact vault, encryption migration, key system or retention job until the ownership and PREMA dependency decisions are approved.
+- Next bounded step: complete a repository-wide source-to-sink inventory (routes, repository methods, reports, exports, logs and integration adapters), then propose the smallest safe migration and acceptance-test plan for review.
+
+**Decision status:** Proposed. No production authority granted.

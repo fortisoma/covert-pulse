@@ -186,3 +186,47 @@ Both pull requests remain open, draft and unmerged. The available workflow-job l
 The COVERT PULSE PR #4 head `a44e6e7ab856db1c56e5bcdde02003242491daa4` has a completed green workflow run `52402708253`, including both `build-and-test` and `postgres-tenant-isolation`. That verifies COVERT PULSE's current branch checks only. It does not promote PREMA's gated migrations to production-ready status and does not establish a COVERT PULSE ↔ UPGA identity mapping.
 
 **Integration decision:** continue to block production identity/session integration and the retention PostgreSQL adapter. Do not infer the upstream failure cause, merge either PREMA pull request, apply migrations, provision issuer/broker roles, or create a production mapping from this evidence. Resume integration only after the PREMA failures are diagnosed and the required PostgreSQL 16 live acceptance evidence is available, with the canonical UPGA resolver and COVERT PULSE mapping separately approved.
+
+
+## 13. PREMA migration-lineage collision — 2026-12-28
+
+A further source-level comparison was performed against the live heads and base refs of PREMA PR #597 and PR #629.
+
+### Observed branch lineage
+
+- PR #597 base: `engineering/genshi-approval-writer-principal-isolation`, at `b629941ae87447eb9e1bce3e4b7f7e5c5aa3d076`.
+- PR #597 head: `7c7242a996f5a4146a0dfd88ed8f84130efc2a2c`, 2,219 commits ahead of its base in the GitHub compare result.
+- PR #629 base: `engineering/rail-currentness-function-owner-2026-12-24`, at `86e1d4d0e9d2a024f418a317576ce00e4ce8df86`.
+- PR #629 head: `8c64b2780f67436050fa08fb12c9756eb7556fea`; its compare against its declared base reports 365 commits ahead and 55 behind, with merge base `86e1d4d0e9d2a024f418a317576ce00e4ce8df86`.
+- The PR #629 base descends from the PR #597 base, but PR #629's head is not a simple linear continuation of its declared base. The two PR heads therefore cannot be treated as a safe parent/child sequence.
+
+### Confirmed migration-number collisions
+
+The changed-file lists and exact migration source at each PR head show:
+
+| Sequence | PR #597 | PR #629 |
+|---|---|---|
+| 0051 | `prema_genshi_immutable_approval_material.sql` | `prema_rail_decision_current_function_owner.sql` |
+| 0052 | `prema_genshi_human_authority_currentness.sql` | `prema_genshi_immutable_mission_specifications.sql` |
+| 0053 | `prema_rail_historical_decision_revocation_lookup.sql` | `prema_genshi_approval_writer_rail_currentness_privileges.sql` |
+| 0054 | `prema_rail_mandate_key_execution_currentness_lock.sql` | `prema_genshi_approval_authority_registry_read_privileges.sql` |
+
+These are distinct SQL changes sharing the same four migration sequence numbers. The collision is confirmed by fetching the exact files from each PR head; it is not inferred from filenames alone.
+
+### Integration consequence
+
+Do not merge the PR branches directly, apply both migration directories as-is, or mechanically renumber either branch. A safe reconciliation requires:
+
+1. Establish the authoritative applied-migration ledger and deployed schema baseline for every target environment.
+2. Identify which migrations from each branch are already present in the canonical target lineage, using exact migration checksums and source definitions.
+3. Reconcile dependencies and object ownership across both branches, including the RAIL currentness function, human-authority verifier, GENSHI writer privilege triggers and immutable mission-specification/material tables.
+4. Produce one reviewed canonical migration sequence with immutable historical entries preserved and new forward-only migrations for any required corrections.
+5. Run the full migration sequence from a clean PostgreSQL 16 database and from each supported prior schema baseline, then execute the relevant RAIL and GENSHI live acceptance suites.
+
+The repository evidence available in this inspection does not include a verified production migration ledger or environment schema baseline. No claim is made about which of these migrations have been applied anywhere.
+
+### Workflow evidence limitation
+
+The six PREMA workflow runs associated with the inspected heads are completed with failure. GitHub returned `BlobNotFound` when the corresponding job logs were requested, so exact failing steps remain unknown. This source-level migration collision is independently established; it must not be presented as the cause of those workflow failures.
+
+**Status:** confirmed migration sequence collision; canonical migration reconciliation not implemented; no migrations applied; no merge or production change authorised.

@@ -86,6 +86,8 @@ function canonicalDecision(value) {
     reviewerUserId: value.reviewerUserId,
     rationale: value.rationale,
     evidenceRefs: value.evidenceRefs,
+    expectedVersion: value.expectedVersion,
+    status: value.status,
     decidedAt: value.decidedAt
   });
 }
@@ -229,7 +231,9 @@ export function createRetentionGovernanceService({ repository, clock = () => new
         if (prior) {
           const retry = {
             decisionId, reviewId, tenantId: principal.tenantId, decision,
-            reviewerUserId: principal.userId, rationale, evidenceRefs, decidedAt: prior.decidedAt
+            reviewerUserId: principal.userId, rationale, evidenceRefs, expectedVersion,
+            status: decision === "approve" ? "approved_for_next_stage" : "rejected",
+            decidedAt: prior.decidedAt
           };
           if (canonicalDecision(prior) !== canonicalDecision(retry)) {
             throw new DomainError("IDEMPOTENCY_KEY_REUSE", "This decision ID was already used for different decision content.", 409);
@@ -264,6 +268,7 @@ export function createRetentionGovernanceService({ repository, clock = () => new
           reviewerUserId: principal.userId,
           rationale,
           evidenceRefs,
+          expectedVersion,
           decidedAt,
           status: decision === "approve" ? "approved_for_next_stage" : "rejected"
         };

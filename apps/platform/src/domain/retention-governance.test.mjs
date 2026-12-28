@@ -110,6 +110,8 @@ test("requires verified hold and restriction evidence and a policy digest", asyn
     { code: "RETENTION_EVIDENCE_UNVERIFIED" });
   await assert.rejects(service.createReview(proposer, candidateInput({ restrictionVerified: false })),
     { code: "RETENTION_EVIDENCE_UNVERIFIED" });
+  await assert.rejects(service.createReview(proposer, candidateInput({ holdEvidenceRef: null })),
+    { code: "VALIDATION_ERROR" });
   await assert.rejects(service.createReview(proposer, candidateInput({ policyDigest: "not-a-digest" })),
     { code: "VALIDATION_ERROR" });
 });

@@ -58,7 +58,7 @@ CREATE TABLE b15.termination_queue (
 ALTER TABLE b15.termination_queue OWNER TO postgres;
 REVOKE ALL ON b15.termination_queue FROM PUBLIC;
 GRANT USAGE ON SCHEMA b15 TO "$owner";
-GRANT SELECT, DELETE ON b15.termination_queue TO "$owner";
+GRANT SELECT (target_role), DELETE ON b15.termination_queue TO "$owner";
 
 CREATE FUNCTION b15.terminate_registered_backend(p_backend_pid integer)
 RETURNS boolean
@@ -73,10 +73,12 @@ DECLARE
   observed_role name;
   terminated boolean;
 BEGIN
-  SELECT q.target_role INTO registered_role
-  FROM b15.termination_queue q
+  -- Atomically consume the one-shot authorization. DELETE ... RETURNING
+  -- needs DELETE plus SELECT on target_role, but no UPDATE privilege.
+  -- Any later exception rolls this deletion back with the function statement.
+  DELETE FROM b15.termination_queue q
   WHERE q.backend_pid = p_backend_pid
-  FOR UPDATE;
+  RETURNING q.target_role INTO registered_role;
 
   IF registered_role IS NULL THEN
     RAISE EXCEPTION 'B15_UNREGISTERED_BACKEND' USING ERRCODE = '42501';
@@ -96,7 +98,6 @@ BEGIN
     RAISE EXCEPTION 'B15_BACKEND_TERMINATION_FAILED' USING ERRCODE = '57014';
   END IF;
 
-  DELETE FROM b15.termination_queue WHERE backend_pid = p_backend_pid;
   RETURN true;
 END
 \$function\$;
@@ -128,9 +129,10 @@ BEGIN
      OR has_table_privilege('$owner', 'b15.termination_queue', 'TRUNCATE') THEN
     RAISE EXCEPTION 'B15 failure: signal owner has unnecessary queue write privileges';
   END IF;
-  IF has_table_privilege('$owner', 'b15.termination_queue', 'SELECT') IS NOT TRUE
+  IF has_table_privilege('$owner', 'b15.termination_queue', 'SELECT')
+     OR NOT has_column_privilege('$owner', 'b15.termination_queue', 'target_role', 'SELECT')
      OR has_table_privilege('$owner', 'b15.termination_queue', 'DELETE') IS NOT TRUE THEN
-    RAISE EXCEPTION 'B15 failure: signal owner lacks required queue privileges';
+    RAISE EXCEPTION 'B15 failure: signal owner queue privileges are not column-minimal';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_auth_members m
              JOIN pg_roles child ON child.oid=m.member

@@ -16,3 +16,14 @@ test('fails closed for denied, indeterminate or unavailable authorization', asyn
   await assert.rejects(buildAuthorizedMeridianCommand({ principal: null, payload, authorize: async () => true }));
   await assert.rejects(buildAuthorizedMeridianCommand({ principal, payload }));
 });
+
+test('does not enumerate or read caller-controlled identity or unrelated fields', async () => {
+  const hostile = { enquiryId: 'e1', expectedVersion: 2, idempotencyKey: 'k1', action: 'contact' };
+  for (const key of ['tenantId', 'actorId', 'unrelated']) {
+    Object.defineProperty(hostile, key, { enumerable: true, get() { throw new Error('unexpected read: ' + key); } });
+  }
+  const result = await buildAuthorizedMeridianCommand({ principal, payload: hostile, authorize: async () => true });
+  assert.equal(result.tenantId, principal.tenantId);
+  assert.equal(result.actorId, principal.userId);
+  assert.equal('unrelated' in result, false);
+});

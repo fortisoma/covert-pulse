@@ -63,3 +63,30 @@ This is a local payload projection helper only. It does not create a canonical e
 - Its provisional MERIDIAN command adapter is not a canonical integration and is not connected to customer-facing routes.
 - PREMA PRs #637, #643, #642, #597 and #629 are draft/unmerged evidence; they are not operational production services.
 - No production migration, database activation, external integration, customer-data processing, merge or deployment is authorised by this discovery.
+
+## Authenticated database-session reconciliation (28 December 2026)
+
+The COVERT PULSE repository's current tenant principal resolver verifies a provider-issued session through an injected `sessionVerifier`, then resolves an active membership through an injected `membershipDirectory`. It issues an immutable in-process principal marked by a module-private `WeakSet`. The PostgreSQL repository accepts only that marked principal, starts a transaction, sets `app.tenant_id` and `app.user_id` with transaction-local `set_config`, then rechecks membership, role and tenant status.
+
+This is useful application-layer defence in depth, but it is not equivalent to PREMA's candidate authenticated database-session boundary. COVERT PULSE's initial RLS policies read the custom `app.tenant_id` and `app.user_id` settings. The repository's `WeakSet` prevents ordinary callers from fabricating an accepted in-process principal, but it does not cryptographically bind PostgreSQL's RLS context to an independently authenticated database session. A database caller able to issue arbitrary SQL under the runtime connection can set custom GUC values; the current schema must therefore not describe those settings alone as database authentication.
+
+PREMA LATTICE PR #597 at source head `db5e8822bf3a6103379c4a04a5383ccccc3d56af` contains the candidate alternative: a short-lived high-entropy bearer token, persisted only as a SHA-256 digest in a private mapping; a transaction-local binder; and SECURITY DEFINER context resolution used by RLS. Its engineering contract requires READ COMMITTED for revocation visibility, separates issuer and context-reader capabilities, and explicitly leaves the broker LOGIN/membership, UPGA trust-source integration, deployment logging controls and production governance as gates. The PREMA design document labels the boundary implemented as a gated migration contract, **not approved for production application**. PR #597 is still open and draft.
+
+### Required COVERT PULSE decision
+
+Do not copy PREMA's session tables, functions, token format or migrations into COVERT PULSE. Do not add a second tenant-authentication system. COVERT PULSE should consume the canonical PREMA-issued authenticated database-session contract once its dependencies are approved and available through a supported shared adapter/package.
+
+Until then:
+- Keep the current principal resolver as an application-layer boundary only; do not claim its custom GUC values independently authenticate PostgreSQL callers.
+- Keep production database access disabled unless a separately reviewed deployment boundary provides equivalent protection.
+- Require a dedicated non-superuser, NOBYPASSRLS runtime LOGIN, separate migration identity, verified grants, pool transaction binding, token redaction, expiry/revocation handling and exact tenant/actor context comparison before operational use.
+- Add negative integration tests that attempt forged custom-GUC context through the actual runtime database role, plus cross-tenant reads/writes, pooled-connection reuse, rollback, expiry and revocation.
+- Treat PREMA PR #597/#629 and the MERIDIAN PR #637/#643 dependency chain as draft contracts until merged, versioned and explicitly approved for consumption.
+
+## Exact-head verification checkpoint
+
+COVERT PULSE PR #4 head `0d184881aca7366b9e099d4d6ed67e39c93972ae` completed both GitHub workflow events successfully on 28 December 2026:
+- `build-and-test`: success, including production website build, platform typecheck/lint/domain-repository tests, platform build and browser checks.
+- `postgres-tenant-isolation`: success, including disposable PostgreSQL tenant-isolation and diagnostic/prototype steps.
+
+This is exact-head CI evidence for the draft branch, not production security approval. The PR remains open and draft; no merge, production migration, database activation or deployment is authorised.

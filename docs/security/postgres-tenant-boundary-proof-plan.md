@@ -633,11 +633,11 @@ The disposable superuser still discovers and registers the identity tuple. The l
 
 
 
-## 20. B17 — trusted discovery and constrained registration (design gate; not implemented)
+## 20. B17 — trusted discovery and constrained registration (disposable prototype; verification pending)
 
 **Objective:** remove the disposable-superuser registration dependency without giving an application-facing identity or revocation operator unrestricted authority to enqueue arbitrary PostgreSQL PIDs.
 
-**Status:** architecture exploration only. No role, table, function, grant, migration or production authority is approved by this section.
+**Status:** disposable PostgreSQL 16 prototype implementation added in `apps/platform/database/tests/isolated-identity-registration-b17-prototype.sh` and wired into the PostgreSQL tenant-isolation CI job. Exact-head CI verification is pending. All objects and credentials are synthetic and created only in the disposable CI database; no production role, grant, migration, credential, deployment or customer-data authority is approved.
 
 ### 20.1 Required authority separation
 
@@ -726,3 +726,23 @@ Run the proof only against a disposable PostgreSQL 16 service with synthetic rol
 B17 does not authorise production provisioning, production role changes, credential rotation, secrets handling, a live identity provider, production migrations, deployment, customer-data processing or a production revocation SLA. Human approval remains required for any production or permission change.
 
 B17 should not begin implementation until the B16 result is recorded and the registration intent schema, target-identity model, all-session semantics, shared-role limitations and atomicity strategy are reviewed. If the selected identity architecture cannot bind a human/session to a database backend without trusting caller-controlled metadata, the correct result is to block principal-specific registration rather than weaken the trust boundary.
+
+
+### 20.6 B17 prototype implementation boundary (verification pending)
+
+The initial B17 runner creates separate synthetic requester, approver, cross-tenant approver, registrar, protected-principal owner, authority owner, discovery owner, registration owner and signal owner roles. The protected target registry maps an opaque target key to one synthetic database runtime login and a synthetic PostgreSQL instance identifier. The request API derives target identity and environment from that registry; it does not accept a PID, database name, role name, tenant identifier or backend tuple from the caller. Approval is authenticated through the requester's and approver's distinct PostgreSQL login mappings, with self-approval and cross-tenant approval negative controls.
+
+The discovery helper is owned by a NOLOGIN role with `pg_read_all_stats` and no signal capability. It returns backend-incarnation tuples and is executable only by the NOLOGIN registration-function owner; the registrar login receives no direct EXECUTE grant. The registration owner has no statistics-reader or signal membership and receives INSERT-only queue access plus column-limited intent state updates. The separate signal owner has no discovery, approval or queue-registration capability. The test fences the synthetic runtime login with `NOLOGIN` using the disposable administrator before registration, verifies that new login attempts fail while the two existing sessions remain, and checks that both extant sessions are discovered and registered. Exact registration retries return the stored bounded receipt; altered idempotency-key reuse is rejected.
+
+**Known limitations — do not promote the current prototype to a complete B17 proof:**
+
+- The disposable administrator performs the `NOLOGIN` fence. B17 does not yet implement a separately approved production fence controller.
+- The instance identifier is synthetic and supplied by the protected test registry; cluster identity attestation and multi-instance fleet enumeration are not implemented.
+- The prototype observes a single snapshot after fencing. It does not prove that authentication attempts already in flight at fence commit cannot complete, does not repeat discovery to a stable-drain condition, and does not invalidate or prevent application-pool reconnection.
+- The proof covers two sessions for one runtime role in one disposable database. It does not yet demonstrate cross-database session discovery, concurrent connection races, partial discovery reporting, or complete fleet coverage.
+- The action digest in this synthetic harness is a deterministic binding value, not a cryptographic signature or externally anchored approval receipt. The prototype does not prove tamper resistance against database owners or superusers.
+- Queue registration and audit append execute in one SECURITY DEFINER transaction, but an explicit forced-error rollback regression after queue insertion remains to be added.
+- B16 still validates the backend tuple and invokes `pg_terminate_backend(pid)` in separate operations. B17 does not eliminate the documented PID-reuse race or establish atomic compare-and-signal semantics.
+- Credential rotation, secret distribution, production role administration, a production revocation SLA and production operational readiness remain out of scope.
+
+The B17 status must remain **implemented / verification pending**, not verified or operational, until the exact-head PostgreSQL 16 push and pull-request jobs both pass and the resulting logs are inspected. A passing CI run will establish only disposable prototype evidence. Independent review of the role graph, SECURITY DEFINER bodies, function grants, transaction rollback, audit boundary, multi-session semantics and residual PID race remains required.

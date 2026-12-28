@@ -332,3 +332,49 @@ The confirmed issue is narrower and more actionable than saying that repeated nu
 No migration has been applied to a production database. The exact target-environment migration ledger and schema baseline remain unavailable. The upstream workflow failures remain separately undiagnosed; this CI coverage gap is not asserted to be their cause.
 
 **Status:** explicit CI migration-coverage gap identified; combined ordering not reconciled; no production change authorised.
+
+
+
+## 16. PREMA migration test-discovery correction — 2026-12-28
+
+A follow-up inspection of the exact PR-head `package.json` files and CI commands corrects the test-discovery statement in Section 15. The distinction is between (a) a test file existing, (b) a package script including it, (c) CI invoking that package script, and (d) a real PostgreSQL migration application.
+
+### PR #597 — immutable approval material (0051)
+
+- The exact PR #597 head contains `lib/genshi/agents/approval-material-migration.test.mjs`, a dedicated source-contract test for `db/migrations/0051_prema_genshi_immutable_approval_material.sql`.
+- The PR #597 `package.json` includes that test in `test:genshi`, but not in the default `npm test` script.
+- The inspected `.github/workflows/ci.yml` invokes `npm test`; it does not invoke `npm run test:genshi`. Therefore the existence of this source test does not establish that the test runs in the inspected PR CI workflow.
+- The PostgreSQL 16 CI migration sequence also omits 0051. Thus neither that source-contract test nor execution of 0051 against the workflow's PostgreSQL 16 service is established by the inspected CI commands.
+
+### PR #597 — human-authority currentness (0052)
+
+- A dedicated source test exists at `db/migrations/0052_prema_genshi_human_authority_currentness.test.mjs` and is included in `test:genshi`.
+- It is not included in the default `npm test` script, and the workflow does not invoke `test:genshi`.
+- Unlike 0051, the 0052 SQL migration itself is explicitly applied in the PostgreSQL 16 CI sequence. Its live SQL application is therefore covered by that step, while the dedicated source-contract test is not shown to run in CI.
+
+### PR #629 — RAIL current-function owner (0051)
+
+- A dedicated source-contract test exists at `scripts/test-rail-decision-current-function-owner-migration.test.mjs`.
+- It is included in the default `npm test` script, which the inspected workflow invokes.
+- The SQL migration is also explicitly applied in the PostgreSQL 16 CI sequence. This migration therefore has both source-contract test inclusion in the CI test command and explicit PostgreSQL 16 application in the inspected workflow.
+
+### PR #629 — immutable mission specifications (0052)
+
+- The exact changed-file list contains `db/migrations/0052_prema_genshi_immutable_mission_specifications.sql`, but no dedicated migration source-contract test was found in that PR's changed-file list or package test-script references.
+- The migration is omitted from the inspected PostgreSQL 16 CI apply sequence.
+- The available evidence therefore establishes neither a dedicated migration source test wired into CI nor PostgreSQL 16 execution for this migration. This remains a bounded search result, not proof that no indirect test exists anywhere in the repository.
+
+### Corrected conclusion
+
+The exact CI coverage matrix is:
+
+| PR / migration | Dedicated source test exists | Included in invoked `npm test` | Explicit PG16 apply in CI |
+|---|---:|---:|---:|
+| #597 / 0051 immutable approval material | Yes | No | No |
+| #597 / 0052 human-authority currentness | Yes | No | Yes |
+| #629 / 0051 RAIL current-function owner | Yes | Yes | Yes |
+| #629 / 0052 immutable mission specifications | Not found | No | No |
+
+The next safe PREMA improvement is to wire the PR #597 migration source tests into a CI-invoked test command, add a dedicated source-contract test for PR #629 0052, and then exercise the omitted SQL migrations in a reviewed clean PostgreSQL 16 sequence after prerequisite and ownership analysis. This does not authorise modifying either PREMA PR or applying any migration to a production environment.
+
+This coverage analysis remains separate from the upstream workflow failures: unavailable PREMA job logs still prevent attribution of those failures to any migration or test gap.

@@ -145,3 +145,27 @@ This bounded review did not establish deployed logging configuration, production
 
 The contact-name duplication into the activity timeline has been removed. The activity now records only `Enquiry created`; the domain test asserts that the contact name is absent. The source and regression test are committed on the PR branch. GitHub Actions is still pending for the latest source/test commit, so this correction is **implemented but not yet CI-verified**.
 
+## 9. Follow-up source-to-sink corrections and CI evidence (28 December 2026)
+
+This section supersedes the follow-up, quotation and invoice activity-copy findings in section 8 where they describe the pre-correction behaviour.
+
+| Source | Primary record | Activity / audit sink after correction | Evidence |
+|---|---|---|---|
+| `src/domain/follow-ups.mjs` | Task title and description remain on the task record. | Create, complete and cancel summaries are fixed labels. Activity/audit metadata uses task/enquiry/actor references, due time and version; it does not copy the free-text title or description. | Regression test uses a synthetic phone-number-bearing title and asserts the title/description remain on the task but are absent from activity and audit records. |
+| `src/domain/quotes.mjs` | Quote reference and description remain on the quote record. | Create, issue, decision, withdrawal and expiry summaries are fixed labels. The quote reference is no longer copied into activity or audit metadata. | Regression test uses a synthetic reference resembling private customer data and checks it is absent from activity/audit after create, issue and decision. |
+| `src/domain/invoices.mjs` | Invoice reference and payment reference remain on their respective invoice/payment records. | Create, issue, receipt and refund summaries are fixed labels. Invoice/payment references are not copied into activity summaries or metadata. | Regression test uses synthetic invoice and bank-reference values and checks they are absent from activity/audit after create, issue and receipt. |
+
+### Verification
+
+The exact branch head `457259dc2b6c817dd9270ed54ee185955c7a3b4d` passed both GitHub Actions workflows:
+
+- Push run [#1904](https://github.com/fortisoma/covert-pulse/actions/runs/52387455255): `build-and-test` and `postgres-tenant-isolation` completed successfully.
+- Pull-request run [#1905](https://github.com/fortisoma/covert-pulse/actions/runs/52387465220): the same two jobs completed successfully.
+- The build/test job passed dependency audits, website and platform builds, typecheck, lint, platform domain/repository tests and browser checks.
+- The PostgreSQL job passed its tenant-isolation and append-only audit checks. Several additional steps are explicitly diagnostic or disposable-role prototypes; they are not production security verification.
+
+### Remaining boundary
+
+These corrections reduce secondary-copy exposure; they do not establish a complete contact-data protection system. Direct identifiers and free text remain in primary enquiry/task/quote/invoice records. The repository still has no production contact-data routes, verified production authentication/session service, approved authenticated database identity boundary, deployed logging/trace inventory, retention/erasure workflow, export controls, backup/restore evidence or provider-retention evidence. Those remain unverified and production processing remains blocked.
+
+The current state is therefore: **activity-copy minimisation implemented and CI-verified; end-to-end contact-data protection not yet implemented, approved or operational.**

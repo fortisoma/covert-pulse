@@ -551,3 +551,31 @@ The B14 runner is added to the PostgreSQL tenant-isolation job in `.github/workf
 - A production lifecycle still needs an independently reviewed authority model, dual-control provisioning/recovery, audit and alerting, operational runbooks, bounded revocation objectives, and explicit human approval.
 
 **No production identity, secret, role, database migration or deployment is changed or authorised by this prototype.**
+
+## 18. B15 — scoped backend termination API (prototype; CI verification pending)
+
+**Objective:** test whether an application-facing revocation operator can terminate an explicitly registered PostgreSQL backend without receiving direct, general-purpose backend-signal or role-administration authority.
+
+### Prototype boundary
+
+The new disposable runner `apps/platform/database/tests/isolated-identity-signal-api-b15-prototype.sh` creates:
+
+- A dedicated `NOLOGIN`, non-superuser function owner with no `CREATEROLE`, no database-creation, replication or RLS-bypass privilege, and only the predefined `pg_signal_backend` membership.
+- A separate LOGIN operator with no role memberships and only EXECUTE on one SECURITY DEFINER function.
+- Two independently authenticated synthetic target sessions.
+- A protected termination queue populated by the disposable administrator with one PID and its expected authenticated role.
+
+The function pins `search_path`, enables row security, checks that the requested PID is present in the protected queue, confirms that the live `pg_stat_activity.usename` matches the registered role, invokes `pg_terminate_backend` with a bounded wait, and consumes the queue entry. The test expects the operator's direct call to `pg_terminate_backend` to fail, an unregistered PID to be rejected, the registered target to be terminated, and the unrelated session to remain alive. It also attempts role creation and unrelated role alteration after `SET ROLE` to the function owner; both must fail because `CREATEROLE` and target-role administration are absent.
+
+### Why this is a separate proof
+
+PostgreSQL 16 separates role-attribute administration from backend signalling. `pg_signal_backend` permits signalling non-superuser backends, while `CREATEROLE` plus `ADMIN OPTION` is required to alter most attributes of an existing non-superuser role. The prototype deliberately does not grant `CREATEROLE` to the signal owner. Therefore this function is a bounded session-termination primitive, not a complete identity lifecycle controller. (See the PostgreSQL 16 documentation for [predefined roles](https://www.postgresql.org/docs/16/predefined-roles.html), [administration functions](https://www.postgresql.org/docs/16/functions-admin.html), and [ALTER ROLE](https://www.postgresql.org/docs/16/sql-alterrole.html).)
+
+### Residual proof obligations
+
+- The disposable superuser still discovers and registers PIDs; the trusted discovery/registration controller is not implemented.
+- A separate authority is still required to set `NOLOGIN`, rotate credentials and perform independently approved reactivation.
+- `pg_signal_backend` is a powerful capability. The NOLOGIN owner, SECURITY DEFINER function, protected queue, grants, audit and deployment model require independent security review.
+- This test does not establish fleet-wide session discovery, pooler invalidation, cross-database coordination, dual-control approvals, tamper-evident audit or a production revocation SLA.
+
+**Status: prototype and CI integration committed; verification pending.** No production role, grant, credential, migration, deployment or customer-data access is authorised.

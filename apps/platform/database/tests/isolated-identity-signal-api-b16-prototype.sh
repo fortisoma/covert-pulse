@@ -89,7 +89,7 @@ AS \$function\$
       AND a.datid IS NOT DISTINCT FROM p_target_datid
       AND a.datname IS NOT DISTINCT FROM p_target_database
   );
-\\$function\\$;
+  \$function\$;
 ALTER FUNCTION b16.backend_identity_matches(integer,timestamptz,name,oid,name)
   OWNER TO "$verifier";
 REVOKE CREATE ON SCHEMA b16 FROM "$verifier";

@@ -230,3 +230,43 @@ The repository evidence available in this inspection does not include a verified
 The six PREMA workflow runs associated with the inspected heads are completed with failure. GitHub returned `BlobNotFound` when the corresponding job logs were requested, so exact failing steps remain unknown. This source-level migration collision is independently established; it must not be presented as the cause of those workflow failures.
 
 **Status:** confirmed migration sequence collision; canonical migration reconciliation not implemented; no migrations applied; no merge or production change authorised.
+
+
+
+## 13. Exact-head CI refresh — 2026-12-28 22:58 UTC
+
+The previous snapshot above is superseded for COVERT PULSE by the exact-head verification below.
+
+### COVERT PULSE PR #4
+
+- Current head: `7748838c1f49cdc169649b5e3ad267ffc93e2292`.
+- Pull request remains open, draft and unmerged.
+- Pull-request workflow [52403396777](https://github.com/fortisoma/covert-pulse/actions/runs/52403396777) completed successfully.
+- `build-and-test` job `162097288341`: success. The website production build, platform typecheck/lint/domain-repository tests/build and website browser checks all completed successfully.
+- `postgres-tenant-isolation` job `162097288645`: success. The schema/tenant-isolation and append-only audit checks, plus the explicitly labelled disposable PostgreSQL identity/revocation prototypes and diagnostic negative controls, completed successfully.
+
+This is green branch CI at the exact current head. The PostgreSQL job explicitly labels several exercises as prototypes/diagnostics, not a production design or security pass. It does not prove a canonical UPGA mapping, PREMA production session issuer, production broker grants, or a COVERT PULSE retention adapter.
+
+### PREMA PR #597
+
+- Inspected head: `7c7242a996f5a4146a0dfd88ed8f84130efc2a2c`.
+- PR remains open, draft and unmerged.
+- Pull-request runs `52394051053` (PREMA quality gates), `52394051071` (BRUTALIS Foundation Checks), and `52394051073` (GENSHI control-plane/mission-runtime validation) completed with failure.
+- Their latest job records contain empty step arrays. Log retrieval returned GitHub/Azure `BlobNotFound`; no runner output is available to identify the cause.
+
+The latest source-audit discussion on this PR (2026-12-27) separately records unresolved Evidence Brief/RAIL integration contracts: the production policy service and durable original decision-plus-mandate recovery are not established; archive decisions G-01–G-10 remain proposed; and graph deployment still has an injected execution-permit composition dependency. These are source/governance findings, not proven causes of the empty-step CI failures.
+
+### PREMA PR #629
+
+- Inspected head: `8c64b2780f67436050fa08fb12c9756eb7556fea`.
+- PR remains open, draft and unmerged.
+- Pull-request runs `51676968567` (PREMA quality gates), `51676968593` (RAIL issuer lifecycle writer), and `51676968595` (GENSHI control-plane/mission-runtime validation) completed with failure.
+- Their job records expose no steps (`steps: null`). A later push-triggered quality-gates run `52402516393` also failed with no usable step/log evidence.
+
+Earlier source comments on #629 document that the migration-0054 ordering issue was corrected and the four dedicated PostgreSQL login identity variables were added, with fail-closed checks against partial identity configuration. Those changes are source-level corrections only; the current failed CI records do not establish whether the live PostgreSQL identity paths passed.
+
+### Integration consequence
+
+COVERT PULSE's own exact-head CI is now green. PREMA's upstream PRs remain unverified because their workflow failures expose no executable step evidence. Do not attribute those failures to source code, migrations or PostgreSQL until logs or a reproducible local/CI run identify the cause.
+
+The production integration block remains unchanged: canonical UPGA identity authority/mapping is not approved or configured; PREMA's authenticated database boundary has not been accepted through the required live PostgreSQL evidence; and the COVERT PULSE retention PostgreSQL adapter is not implemented. No migration, role, grant, production credential, production data path or destructive action is authorised by this update.

@@ -153,6 +153,12 @@ reg() { PGPASSWORD="$rp" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$regist
 ack() { PGPASSWORD="$2" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$1" -d "$PGDATABASE" -c "SELECT $schema.acknowledge_drain('$instance','$generation')"; }
 finalize() { PGPASSWORD="$op" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$operator" -d "$PGDATABASE" -c "SELECT $schema.finalize_drain('$instance','$generation')"; }
 
+# Make the race discriminating: original inventory is already fully acknowledged.
+# If finalisation wins, it will succeed; if registration wins, it must wait and
+# then observe pool-c without its acknowledgement and refuse completion.
+ack "$a" "$ap" "$generation" >/dev/null
+ack "$b" "$bp" "$generation" >/dev/null
+
 # A concurrent authorised registration takes the shared lock first. Finalisation
 # waits, observes the new inventory member, and refuses until its own identity acknowledges.
 (

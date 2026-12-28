@@ -250,7 +250,7 @@ export function createRetentionGovernanceService({ repository, clock = () => new
         }
         // Re-read source record, policy, taxonomy, hold and restriction state
         // inside the tenant transaction immediately before accepting a decision.
-        if (await verifyCurrentReview({ principal, review: current }) !== true) {
+        if (await verifyCurrentReview({ principal, review: current, tx }) !== true) {
           throw new DomainError("RETENTION_REVIEW_STALE", "The source record, policy, taxonomy, legal-hold or restriction state changed; reevaluation is required.", 409);
         }
         if (current.version !== expectedVersion) {

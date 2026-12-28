@@ -209,6 +209,7 @@ IFS='|' read -r receipt n <<< "$result"
 [[ "$("${admin[@]}" -At -c "SELECT count(*) FROM b17.queue WHERE intent_id='$id'")" == "2" ]] || { echo "B17 failure: queue count mismatch" >&2; exit 1; }
 [[ "$("${admin[@]}" -At -c "SELECT count(*) FROM b17.audit WHERE intent_id='$id'")" == "1" ]] || { echo "B17 failure: audit count mismatch" >&2; exit 1; }
 [[ "$(register "$id" registration-key-0002)" == "$result" ]] || { echo "B17 failure: exact retry mismatch" >&2; exit 1; }
+"${admin[@]}" -c "DELETE FROM b17.queue WHERE intent_id='$id'" >/dev/null
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','altered-key')" >/dev/null 2>&1; then echo "B17 failure: changed idempotency key accepted" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.discover('$target','$instance')" >/dev/null 2>&1; then echo "B17 failure: registrar called discovery directly" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SET ROLE \"$ro\"" >/dev/null 2>&1; then echo "B17 failure: registrar assumed NOLOGIN owner" >&2; exit 1; fi
@@ -222,12 +223,17 @@ if "${admin[@]}" -c "SET ROLE \"$so\"; INSERT INTO b17.queue VALUES(1,clock_time
 # The failed SECURITY DEFINER statement must roll back queue, intent claim and audit.
 rollback_id="$(request rollback-key-0003)"; rollback_digest="$("${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$rollback_id'")"; approve "$rollback_id" "$rollback_digest" >/dev/null
 "${admin[@]}" -c "CREATE TRIGGER b17_force_audit_failure BEFORE INSERT ON b17.audit FOR EACH ROW EXECUTE FUNCTION b17.force_audit_failure()" >/dev/null
-if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$rollback_id','rollback-registration-0003')" >/dev/null 2>&1; then
- echo "B17 failure: forced audit error did not abort registration" >&2; exit 1
+rollback_output="$(mktemp)"
+if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$rollback_id','rollback-registration-0003')" >"$rollback_output" 2>&1; then
+ echo "B17 failure: forced audit error did not abort registration" >&2; rm -f "$rollback_output"; exit 1
 fi
+if ! grep -q 'B17_FORCED_AUDIT_FAILURE' "$rollback_output"; then
+ cat "$rollback_output" >&2; echo "B17 failure: registration failed before the forced audit trigger" >&2; rm -f "$rollback_output"; exit 1
+fi
+rm -f "$rollback_output"
 "${admin[@]}" -c "DROP TRIGGER b17_force_audit_failure ON b17.audit" >/dev/null
-rollback_state="$("${admin[@]}" -At -F '|' -c "SELECT status,(SELECT count(*) FROM b17.queue WHERE intent_id='$rollback_id'),(SELECT count(*) FROM b17.audit WHERE intent_id='$rollback_id') FROM b17.intents WHERE intent_id='$rollback_id'")"
-[[ "$rollback_state" == "approved|0|0" ]] || { echo "B17 failure: registration rollback left partial state: $rollback_state" >&2; exit 1; }
+rollback_state="$("${admin[@]}" -At -F '|' -c "SELECT status,backend_count,(SELECT count(*) FROM b17.queue WHERE intent_id='$rollback_id'),(SELECT count(*) FROM b17.audit WHERE intent_id='$rollback_id') FROM b17.intents WHERE intent_id='$rollback_id'")"
+[[ "$rollback_state" == "approved|0|0|0" ]] || { echo "B17 failure: registration rollback left partial state: $rollback_state" >&2; exit 1; }
 
 echo "B17 PASS: dual-control runtime-principal intent; same-principal self/cross-tenant/unapproved/altered/post-approval-tampered/expired/wrong-environment rejection; disposable-admin NOLOGIN fence; constrained all-session discovery (2 sessions); caller supplies no PID or role; discovery/registration/signal privilege separation; idempotent registration, atomic queue/claim/audit rollback."
 echo "LIMITATION: disposable PostgreSQL 16 prototype only. NOLOGIN fencing is performed by the disposable administrator; instance identity is synthetic; no in-flight authentication drain, repeated stable-drain loop, multi-instance fleet enumeration, pooler invalidation, credential rotation, atomic compare-and-signal or production authority is established. B16's separate identity-check/signal operations retain the documented PID-reuse race."

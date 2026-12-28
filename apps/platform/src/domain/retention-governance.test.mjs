@@ -16,11 +16,16 @@ const evaluation = {
   approval: { approvalEvidenceRef: "governance://policy-approval/1" }
 };
 
-function fixture() {
+function fixture(options = {}) {
   const state = { reviews: new Map(), decisions: new Map(), events: [] };
   let sequence = 0;
   const repository = {
     async withTenantTransaction(principal, work) {
+      const before = {
+        reviews: structuredClone([...state.reviews.entries()]),
+        decisions: structuredClone([...state.decisions.entries()]),
+        events: structuredClone(state.events)
+      };
       const tx = {
         async insertRetentionReview(candidate) {
           const key = principal.tenantId + ":" + candidate.reviewId;
@@ -44,10 +49,18 @@ function fixture() {
           return value ? structuredClone(value) : null;
         },
         async appendRetentionEvent(event) {
+          if (options.failAppendEvent) throw new Error("simulated event-store failure");
           state.events.push(structuredClone(event));
         }
       };
-      return work(tx);
+      try {
+        return await work(tx);
+      } catch (error) {
+        state.reviews = new Map(before.reviews);
+        state.decisions = new Map(before.decisions);
+        state.events = before.events;
+        throw error;
+      }
     }
   };
   const service = createRetentionGovernanceService({
@@ -94,6 +107,67 @@ test("creates only an opaque pending review from an eligible non-destructive eva
   assert.equal(state.events.length, 1);
 });
 
+
+
+test("transaction failure rolls back candidate and event together", async () => {
+  const { service, state } = fixture({ failAppendEvent: true });
+  await assert.rejects(createPending(service), /simulated event-store failure/);
+  assert.equal(state.reviews.size, 0);
+  assert.equal(state.events.length, 0);
+});
+
+test("decision event failure rolls back the terminal decision and decision index", async () => {
+  const { service, state } = fixture();
+  const review = await createPending(service);
+  const failing = createRetentionGovernanceService({
+    repository: {
+      withTenantTransaction: async (principal, work) => {
+        const before = {
+          reviews: structuredClone([...state.reviews.entries()]),
+          decisions: structuredClone([...state.decisions.entries()]),
+          events: structuredClone(state.events)
+        };
+        const tx = {
+          async insertRetentionReview() {},
+          async getRetentionReviewForUpdate(id) {
+            const value = state.reviews.get(principal.tenantId + ":" + id);
+            return value ? structuredClone(value) : null;
+          },
+          async resolveRetentionReview(id, version, changes) {
+            const key = principal.tenantId + ":" + id;
+            const current = state.reviews.get(key);
+            if (!current || current.version !== version) return false;
+            state.reviews.set(key, { ...current, ...structuredClone(changes) });
+            state.decisions.set(changes.decision.decisionId, structuredClone(changes.decision));
+            return true;
+          },
+          async findRetentionDecisionById(id) {
+            const value = state.decisions.get(id);
+            return value ? structuredClone(value) : null;
+          },
+          async appendRetentionEvent() { throw new Error("simulated event-store failure"); }
+        };
+        try { return await work(tx); }
+        catch (error) {
+          state.reviews = new Map(before.reviews);
+          state.decisions = new Map(before.decisions);
+          state.events = before.events;
+          throw error;
+        }
+      }
+    },
+    clock: () => new Date("2026-07-02T12:00:00.000Z"),
+    idFactory: () => "failure-id",
+    verifyEvaluation: async () => true
+  });
+  await assert.rejects(failing.decide(reviewer, {
+    reviewId: review.reviewId, decisionId: "decision-rollback", decision: "approve",
+    expectedVersion: 1, rationale: "Reviewed.", evidenceRefs: ["governance://evidence/rollback"]
+  }), /simulated event-store failure/);
+  assert.equal(state.reviews.get("tenant-a:" + review.reviewId).status, "pending_review");
+  assert.equal(state.decisions.has("decision-rollback"), false);
+  assert.equal(state.events.length, 1);
+});
 
 test("requires an adapter-supplied verifier and rejects unverified evaluator output", async () => {
   const repository = { withTenantTransaction: async () => { throw new Error("must not persist"); } };

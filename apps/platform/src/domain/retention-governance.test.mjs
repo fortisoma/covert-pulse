@@ -161,11 +161,11 @@ test("decision event failure rolls back the terminal decision and decision index
             const current = state.reviews.get(key);
             if (!current || current.version !== version) return false;
             state.reviews.set(key, { ...current, ...structuredClone(changes) });
-            state.decisions.set(changes.decision.decisionId, structuredClone(changes.decision));
+            state.decisions.set(principal.tenantId + ":" + changes.decision.decisionId, structuredClone(changes.decision));
             return true;
           },
           async findRetentionDecisionById(id) {
-            const value = state.decisions.get(id);
+            const value = state.decisions.get(principal.tenantId + ":" + id);
             return value ? structuredClone(value) : null;
           },
           async appendRetentionEvent() { throw new Error("simulated event-store failure"); }
@@ -189,7 +189,7 @@ test("decision event failure rolls back the terminal decision and decision index
     expectedVersion: 1, rationale: "Reviewed.", evidenceRefs: ["governance://evidence/rollback"]
   }), /simulated event-store failure/);
   assert.equal(state.reviews.get("tenant-a:" + review.reviewId).status, "pending_review");
-  assert.equal(state.decisions.has("decision-rollback"), false);
+  assert.equal(state.decisions.has("tenant-a:decision-rollback"), false);
   assert.equal(state.events.length, 1);
 });
 
@@ -407,7 +407,7 @@ test("rejects a decision when the authoritative source, policy or hold snapshot 
             return value ? structuredClone(value) : null;
           },
           resolveRetentionReview: async () => { throw new Error("must not resolve stale review"); },
-          findRetentionDecisionById: async id => state.decisions.get(id) ?? null,
+          findRetentionDecisionById: async id => state.decisions.get(principal.tenantId + ":" + id) ?? null,
           appendRetentionEvent: async () => { throw new Error("must not append stale event"); }
         };
         return work(tx);

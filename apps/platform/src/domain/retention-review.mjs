@@ -34,11 +34,22 @@ function dateTime(value, field) {
   if (typeof value !== "string" || !ISO_DATE_TIME.test(value)) {
     throw new DomainError("RETENTION_INPUT_INVALID", field + " must be an ISO date-time with an explicit timezone.");
   }
-  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+  const match = ISO_DATE_TIME.exec(value);
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  const hour = Number(value.slice(11, 13));
+  const minute = Number(value.slice(14, 16));
+  const second = Number(value.slice(17, 19));
+  const offsetHour = value.endsWith("Z") ? 0 : Number(value.slice(-5, -3));
+  const offsetMinute = value.endsWith("Z") ? 0 : Number(value.slice(-2));
   const calendarDate = new Date(Date.UTC(year, month - 1, day));
-  if (calendarDate.getUTCFullYear() !== year ||
+  if (!match || calendarDate.getUTCFullYear() !== year ||
       calendarDate.getUTCMonth() !== month - 1 ||
-      calendarDate.getUTCDate() !== day) {
+      calendarDate.getUTCDate() !== day ||
+      hour > 23 || minute > 59 || second > 59 ||
+      offsetHour > 14 || offsetMinute > 59 ||
+      (offsetHour === 14 && offsetMinute !== 0)) {
     throw new DomainError("RETENTION_INPUT_INVALID", field + " must be a valid calendar date-time.");
   }
   const parsed = new Date(value);

@@ -115,3 +115,33 @@ The architecture is not ready for production until evidence demonstrates all of 
 - Next bounded step: complete a repository-wide source-to-sink inventory (routes, repository methods, reports, exports, logs and integration adapters), then propose the smallest safe migration and acceptance-test plan for review.
 
 **Decision status:** Proposed. No production authority granted.
+
+## 8. Repository source-to-sink findings (28 December 2026)
+
+This section records the bounded repository review completed after the initial inventory. Paths refer to the platform branch at the time of review.
+
+| Source | Sink / copy | Finding |
+|---|---|---|
+| `src/domain/enquiries.mjs` | `enquiries` through repository transaction | Contact name, business name, email, phone and free-text summary are accepted and persisted. |
+| `src/infrastructure/postgres-repository.mjs` | Enquiry reads and returned domain objects | `mapEnquiry`, `getEnquiry` and `listEnquiries` return the direct contact fields to their caller. Caller/route access therefore needs a separate explicit field-authorisation contract. |
+| `src/domain/enquiries.mjs` | `enquiry_activities.summary` | Previously copied `contactName` into the activity summary. Corrected in commit `bb117f5` to the fixed string `Enquiry created`; regression assertion added in commit `2ac02c5`. |
+| `src/domain/enquiries.mjs` | `audit_events.metadata` | Current enquiry-created audit payload contains only the status; no direct contact values are passed by this service. The JSONB schema remains permissive, so this is not a global guarantee. |
+| `src/domain/follow-ups.mjs` | `follow_up_tasks.title/description`, activity summary | Free text is accepted; task titles are copied into activity summaries. No PII filtering or field-purpose enforcement is established. |
+| `src/domain/quotes.mjs` | `quotes.description`, activity/audit metadata | Free-text quote description is persisted. Current activity summaries use the quote reference, not enquiry contact fields. |
+| `src/domain/invoices.mjs` | `invoices.description`, activity/audit metadata | Free-text invoice description is persisted. Current activity summaries use the invoice reference. |
+| `src/domain/invoices.mjs` | `invoice_payments.reference/payment_method` and payment activity | Optional reference and method values are persisted; current code places the reference into receipt/refund activity summaries. These fields need explicit rules against entering personal or payment-account data. |
+| `src/domain/commercial-reporting.mjs` | Reporting response | Returns aggregate counts and monetary totals; no direct contact fields are selected by the reporting domain contract. |
+| `src/domain/meridian-lead-created-projection.mjs` | Candidate MERIDIAN event projection | Explicit allowlist excludes names, email, phone and free-text enquiry summary; projection remains local and is not a verified live dispatch path. |
+
+### Route and infrastructure scope
+
+The current `apps/platform/app/api` tree contains only the non-sensitive health route. The reviewed repository does not yet expose production enquiry, contact, quote, invoice, export or integration API routes. This reduces current externally reachable exposure but does not make the underlying data model production-ready.
+
+The platform has a PostgreSQL repository adapter and tenant-scoped transaction boundary. Its current database context uses transaction-local `app.tenant_id` and `app.user_id` settings. As recorded above, these settings alone are not an authenticated database identity boundary. The PREMA authenticated database-session work remains an unmerged dependency and must not be assumed operational.
+
+This bounded review did not establish deployed logging configuration, production database grants, backup/restore paths, external provider retention, or runtime observability sinks. Those remain unverified, not implicitly safe.
+
+### Immediate code correction
+
+The contact-name duplication into the activity timeline has been removed. The activity now records only `Enquiry created`; the domain test asserts that the contact name is absent. The source and regression test are committed on the PR branch. GitHub Actions is still pending for the latest source/test commit, so this correction is **implemented but not yet CI-verified**.
+

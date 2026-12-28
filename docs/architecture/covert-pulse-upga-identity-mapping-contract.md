@@ -595,6 +595,14 @@ If the claim adapter does not acquire the mission lock, this particular cycle is
 4. Add a real PostgreSQL 16 two-session test. Force resume to hold the shared execution permit while claim waits on the mission lock; concurrently force approval submission/replay to hold the mission lock and wait for the exclusive revocation lock. Assert bounded completion or capture a deterministic deadlock report and prove the selected remediation removes the cycle.
 5. Cover approval replay, competing resume claims, authority revocation, RAIL decision revocation, rollback, connection loss and lease recovery.
 
+### Resume-claim implementation and test evidence
+
+- `langgraph-mission-resume.mjs` receives `claimMissionResume` as a required injected function; it does not implement its SQL or transaction.
+- The PR #629 resume-controller unit tests use in-memory/fake `claimMissionResume` callbacks. They verify claim ordering relative to graph invocation and fail-closed behavior, but cannot establish PostgreSQL advisory-lock use or lock ordering.
+- The inspected `mission-lifecycle-postgres.mjs` implements its own transaction wrapper and mission-lock path for repository mutations, but exposes no `claimMissionResume` implementation in the inspected file.
+- GitHub code search on the repository default branch did not locate a concrete `claimMissionResume` implementation. This is not proof that no external composition adapter exists; the production composition root and deployment wiring still need inspection.
+- Therefore the immediate integration gate is to identify and review the exact adapter passed to `createGenshiLangGraphResumeController`, including the same PostgreSQL database/pool used by the permit and revocation writers.
+
 ### Candidate ordering to evaluate
 
 A promising design is to make resume claim and approval mutation follow the same outer order: **mission lock, then authority/RAIL lock(s)**. For resume, this may mean acquiring the mission lock in the claim transaction before acquiring the shared execution permit, completing the fenced claim only after permit validation, then committing before graph execution. The implementation must avoid holding a database transaction for the graph runtime, must safely roll back or recover the claim if permit acquisition fails, and must retain the permit through execution and settlement. This is a design candidate, not an approved implementation.

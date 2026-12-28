@@ -151,7 +151,11 @@ export function createRetentionGovernanceService({ repository, clock = () => new
       if (tenantId !== principal.tenantId || evaluation.tenantId !== tenantId ||
           evaluation.recordId !== attestation.record.recordId ||
           evaluation.policyId !== attestation.policy.policyId ||
-          evaluation.policyVersion !== attestation.policy.version) {
+          evaluation.policyVersion !== attestation.policy.version ||
+          attestation.policy.status !== "approved" ||
+          attestation.policy.recordClass !== attestation.record.recordClass ||
+          attestation.policy.purpose !== attestation.record.purpose ||
+          attestation.policy.approvalEvidenceRef !== evaluation.approval?.approvalEvidenceRef) {
         throw new DomainError("TENANT_SCOPE_MISMATCH", "The verified evaluation, record and policy do not share the authenticated tenant and version.", 403);
       }
       const recordClass = requiredText(attestation.record.recordClass, "attestation.record.recordClass", 100);

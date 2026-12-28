@@ -80,6 +80,16 @@ for _ in {1..100}; do
 done
 [[ -f "$ack" ]] || { echo "B18b failure: registered connector did not acknowledge quiescence" >&2; exit 1; }
 
+# The protected connector inventory deliberately contains one additional,
+# unresponsive connector. One acknowledgement cannot satisfy the inventory.
+expected_connectors=2
+acknowledged_connectors=1
+connector_coverage="incomplete"
+if [[ "$acknowledged_connectors" -eq "$expected_connectors" ]]; then connector_coverage="complete"; fi
+[[ "$connector_coverage" == "incomplete" ]] || {
+  echo "B18b failure: missing connector acknowledgement was treated as complete" >&2; exit 1;
+}
+
 before="$(cat "$attempts")"
 sleep 0.25
 after="$(cat "$attempts")"
@@ -105,5 +115,5 @@ second="$(snapshot)"
 fleet_state="$("${admin[@]}" -At -c "SELECT CASE WHEN bool_and(state='stable_drained') THEN 'fleet_complete' ELSE 'partial' END FROM (VALUES ('instance-a','stable_drained'),('instance-b','unreachable')) AS expected(instance_id,state)")"
 [[ "$fleet_state" == "partial" ]] || { echo "B18b failure: one drained instance was incorrectly promoted to fleet completion" >&2; exit 1; }
 
-echo "B18b PASS: ingress barrier closed before NOLOGIN; registered connector acknowledged quiescence; reconnect attempts were blocked while closed; two full-instance pg_stat_activity snapshots were empty; one-instance drain remained PARTIAL at fleet scope."
+echo "B18b PASS: ingress barrier closed before NOLOGIN; registered connector acknowledged quiescence; a second expected but unresponsive connector kept connector coverage INCOMPLETE; reconnect attempts were blocked while closed; two full-instance pg_stat_activity snapshots were empty; one-instance drain remained PARTIAL at fleet scope."
 echo "LIMITATION: one disposable PostgreSQL 16 instance, one cooperative synthetic connector and a local file-backed ingress controller. This does not prove coverage of real application pools, external poolers/proxies, unregistered clients, auth methods other than the existing SCRAM subproof, failover/replicas, multi-instance discovery or production stable drain."

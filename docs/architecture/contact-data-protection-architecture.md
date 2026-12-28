@@ -169,3 +169,67 @@ The exact branch head `457259dc2b6c817dd9270ed54ee185955c7a3b4d` passed both Git
 These corrections reduce secondary-copy exposure; they do not establish a complete contact-data protection system. Direct identifiers and free text remain in primary enquiry/task/quote/invoice records. The repository still has no production contact-data routes, verified production authentication/session service, approved authenticated database identity boundary, deployed logging/trace inventory, retention/erasure workflow, export controls, backup/restore evidence or provider-retention evidence. Those remain unverified and production processing remains blocked.
 
 The current state is therefore: **activity-copy minimisation implemented and CI-verified; end-to-end contact-data protection not yet implemented, approved or operational.**
+
+## 10. Logging, export and retention review (28 December 2026)
+
+A targeted source review covered the platform route tree, request-handler composition, commercial reporting, domain services, PostgreSQL repository and database migrations at the reviewed branch head.
+
+### 10.1 Logging and tracing
+
+**Observed**
+- No application logger, structured logging adapter, telemetry SDK, tracing integration or production log-sink configuration is present in the reviewed platform source/package configuration.
+- `createAuthenticatedRouteHandler` deliberately returns generic errors for unexpected authentication and route-handler failures. Its regression tests verify that a synthetic database connection detail is not returned to the client.
+- The commercial reporting route maps unexpected failures to a generic `REPORTING_UNAVAILABLE` response; its regression test verifies that synthetic database error text is not returned.
+- The health route exposes only application status and is marked `Cache-Control: no-store`.
+
+**Interpretation**
+- Generic client error responses are a useful implemented control, not proof that logs/traces are safe. The current application has no verified central logging or tracing path to assess.
+- Runtime hosting, platform-provider logs, reverse-proxy/access logs, database logs, crash reports and CI workflow logs are separate sinks and were not verified by this repository review.
+- No production log-redaction policy or retention configuration has been demonstrated.
+
+**Gate**
+Before enabling customer data, choose and inventory the actual runtime observability sinks. Define an allowlisted event schema; prohibit request bodies, contact fields, free-text summaries, session tokens, credentials and raw provider payloads by default. Add automated tests for redaction at every configured sink and define access/retention/deletion ownership.
+
+### 10.2 Exports and downloads
+
+**Observed**
+- The current Next.js `app/api` tree contains only `GET /api/health`.
+- The commercial reporting route is a dependency-injected handler factory and is not mounted as a Next.js route in the current tree. Its domain service returns aggregate counts and monetary totals, not contact rows.
+- No customer contact export, CSV generation, download endpoint, bulk export job, or `Content-Disposition` response implementation was found in the reviewed platform route/domain/infrastructure source.
+- The PostgreSQL repository does return direct contact fields from enquiry read/list operations to its caller. Those are internal repository capabilities, not evidence of a customer-facing export route.
+
+**Interpretation**
+- There is no implemented export workflow to approve or test yet. The absence of a route is not an export-control guarantee for future routes, administrative database access or provider-side exports.
+
+**Gate**
+Do not add export functionality until its purpose, permitted fields, role/capability, tenant scope, requester confirmation, audit event, delivery channel, expiry, download access, revocation and downstream retention are specified. Default to aggregate/minimised data; require a separate, explicitly authorised operation for direct identifiers.
+
+### 10.3 Retention, erasure and backups
+
+**Observed**
+- The reviewed domain services and migrations do not implement a retention scheduler, data-expiry policy, subject-erasure workflow, export-expiry process, backup lifecycle or restore-time deletion reconciliation.
+- Audit events and invoice payment entries are intentionally append-only in the current database design. This is a useful integrity property, but it creates a deliberate policy decision for erasure requests, legal holds, correction records and retention expiry.
+- Primary enquiry, task, quote, invoice and payment records have no demonstrated end-to-end retention classification or deletion propagation contract.
+- No production backup configuration, backup encryption/key custody, restore procedure or backup expiry evidence is present in this repository review.
+
+**Interpretation**
+- Retention and erasure are **not implemented or verified**. Append-only audit/payment design must not be interpreted as permission to retain personal data indefinitely.
+- A deletion from a primary table, if later introduced, would not by itself address audit records, derived exports, logs, replicas, backups or external processors.
+
+**Gate**
+Define retention classes and deadlines per data category and purpose, with a documented lawful-exception model for immutable financial/audit evidence. Specify pseudonymisation or reference severance where full record deletion is not appropriate. Define backup expiry and restore reconciliation so erased or restricted records are not silently reintroduced. Test the complete lifecycle against synthetic subject records before production.
+
+### 10.4 Review outcome and next implementation boundary
+
+| Area | Current status | Production conclusion |
+|---|---|---|
+| Generic client error responses | Implemented and covered by unit tests | Useful control; not a logging-redaction guarantee |
+| Production logging/tracing | No application sink/configuration verified | Unverified; must be inventoried before launch |
+| Customer-data export | No route/workflow found | Not implemented; keep unavailable |
+| Aggregate reporting | Domain contract implemented; route factory not mounted | Aggregate-only contract; not an operational endpoint |
+| Retention/erasure | No lifecycle implementation found | Not implemented; production gate |
+| Backups/restore | No deployment evidence in repository | Unverified; production gate |
+
+The next implementation should not invent a logger, export provider, deletion policy or backup system before their owners and operational dependencies are selected. The bounded next step is an explicit retention/data-lifecycle decision record, including the treatment of append-only audit and payment evidence, followed by an approved testable policy. Until then, the platform must remain without production contact-data routes or real customer-data processing.
+
+**Review status:** Repository source review completed for the above paths. Deployment/provider sinks remain outside the available repository evidence. No production readiness or legal compliance claim is made.

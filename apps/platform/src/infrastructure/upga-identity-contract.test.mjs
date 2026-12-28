@@ -188,7 +188,16 @@ test("requires a human actor for retention review and preserves non-human actor 
       }),
       error => error.code === "UPGA_HUMAN_ACTOR_REQUIRED"
     );
-    const context = await gateFor(mapping({ actorKind })).resolve({
+    const context = await gateFor(mapping({
+      actorKind,
+      authorityDecision: {
+        allowed: true,
+        operation: "platform.read",
+        authorityRef: "upga-authority:synthetic-reviewer",
+        scopeRef: "upga-scope:synthetic-retention",
+        version: "authority-v1"
+      }
+    })).resolve({
       principal,
       operation: "platform.read"
     });

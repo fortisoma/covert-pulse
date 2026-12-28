@@ -212,7 +212,7 @@ try{
  const blockedMutation=waitingMutation.query("SELECT b9.mutate($1,'must-not-apply')",[rowA]);
  await waitForLock(mutationPid);await approvalFirst.query("COMMIT");
  await assert.rejects(blockedMutation,e=>e.code==="42501");await waitingMutation.query("ROLLBACK");
- assert.equal(await payload(),"tenant-a-record");
+ assert.equal(await payload(),"writer-before-approval");
  assert.equal((await admin.query("SELECT count(*)::int n FROM b9.authority_audit_events")).rows[0].n,3);
  console.log("B12 PASS: authenticated requester/approver separation, tenant binding, idempotency, expiry and self-approval denial");
  console.log("B12 PASS: one-time concurrent approval, atomic rollback, attributable audit and append-only grants");

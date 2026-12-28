@@ -73,13 +73,13 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
         await tx.insertInvoice(invoice);
         await tx.appendActivity({
           id: idFactory(), enquiryId, eventType: "invoice.created",
-          summary: "Draft invoice created: " + reference, occurredAt: now,
-          metadata: { invoiceId: invoice.id, reference, amountMinor, currency: "GBP", quoteId }
+          summary: "Draft invoice created", occurredAt: now,
+          metadata: { invoiceId: invoice.id, amountMinor, currency: "GBP", quoteId }
         });
         await tx.appendAudit({
           id: idFactory(), entityType: "invoice", entityId: invoice.id,
           action: "invoice.created", occurredAt: now,
-          metadata: { enquiryId, quoteId, reference, amountMinor, currency: "GBP" }
+          metadata: { enquiryId, quoteId, amountMinor, currency: "GBP" }
         });
         return snapshot(invoice);
       });
@@ -122,7 +122,7 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
         if (!updated) throw new DomainError("VERSION_CONFLICT", "Invoice changed; refresh before retrying.", 409);
         await tx.appendActivity({
           id: idFactory(), enquiryId: current.enquiryId, eventType: "invoice.issued",
-          summary: "Invoice issued: " + current.reference, occurredAt: now,
+          summary: "Invoice issued", occurredAt: now,
           metadata: { invoiceId: id, amountMinor: current.amountMinor, currency: "GBP", version: updated.version }
         });
         await tx.appendAudit({
@@ -177,7 +177,7 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
         if (!updated) throw new DomainError("VERSION_CONFLICT", "Invoice changed; refresh before retrying.", 409);
         await tx.appendActivity({
           id: idFactory(), enquiryId: current.enquiryId, eventType: "invoice.payment_received",
-          summary: "Payment received for invoice " + current.reference, occurredAt: now,
+          summary: "Invoice payment received", occurredAt: now,
           metadata: { invoiceId: id, paymentId: payment.id, amountMinor: receivedMinor, netReceivedMinor: newNet, outstandingMinor: current.amountMinor - newNet }
         });
         await tx.appendAudit({
@@ -236,7 +236,7 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
         if (!updated) throw new DomainError("VERSION_CONFLICT", "Invoice changed; refresh before retrying.", 409);
         await tx.appendActivity({
           id: idFactory(), enquiryId: current.enquiryId, eventType: "invoice.payment_refunded",
-          summary: "Payment refunded for invoice " + current.reference, occurredAt: now,
+          summary: "Invoice payment refunded", occurredAt: now,
           metadata: { invoiceId: id, refundId: payment.id, receiptId: originalId, amountMinor: refundMinor, netReceivedMinor: newNet }
         });
         await tx.appendAudit({

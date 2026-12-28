@@ -9,6 +9,7 @@ set -euo pipefail
 admin=(psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE")
 suffix="$(openssl rand -hex 6)"
 target="b18b_runtime_$suffix"
+proof_schema="b18b_proof_$suffix"
 target_pw="$(openssl rand -hex 24)"
 app_name="b18b_connector_$suffix"
 barrier_dir="$(mktemp -d)"
@@ -82,23 +83,30 @@ for _ in {1..100}; do
 done
 [[ -f "$ack" ]] || { echo "B18b failure: registered connector did not acknowledge quiescence" >&2; exit 1; }
 
-# The protected connector inventory deliberately contains one additional,
-# unresponsive connector. One acknowledgement cannot satisfy the inventory.
-expected_connectors=1
-acknowledged_connectors=1
-connector_coverage="incomplete"
-if [[ "$acknowledged_connectors" -eq "$expected_connectors" ]]; then connector_coverage="complete"; fi
-[[ "$connector_coverage" == "complete" ]] || {
-  echo "B18b failure: fully acknowledged connector inventory was not complete" >&2; exit 1;
-}
-# Negative control: a second expected but unresponsive connector prevents drain.
-negative_expected_connectors=2
-negative_acknowledged_connectors=1
-negative_coverage="complete"
-if [[ "$negative_acknowledged_connectors" -ne "$negative_expected_connectors" ]]; then negative_coverage="incomplete"; fi
-[[ "$negative_coverage" == "incomplete" ]] || {
-  echo "B18b failure: missing connector acknowledgement was treated as complete" >&2; exit 1;
-}
+# Persist connector inventory and acknowledgements in PostgreSQL fixture tables.
+"${admin[@]}" <<SQL
+CREATE SCHEMA $proof_schema;
+CREATE TABLE $proof_schema.connector_registry (
+  connector_id text PRIMARY KEY,
+  expected boolean NOT NULL
+);
+CREATE TABLE $proof_schema.connector_ack (
+  connector_id text PRIMARY KEY REFERENCES $proof_schema.connector_registry(connector_id),
+  acknowledged_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE $proof_schema.instance_drain (
+  instance_id text PRIMARY KEY,
+  state text NOT NULL CHECK (state IN ('stable_drained','unreachable','draining'))
+);
+INSERT INTO $proof_schema.connector_registry VALUES ('$app_name', true);
+INSERT INTO $proof_schema.connector_ack (connector_id) VALUES ('$app_name');
+SQL
+connector_coverage="$("${admin[@]}" -At -c "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM $proof_schema.connector_registry r LEFT JOIN $proof_schema.connector_ack a USING (connector_id) WHERE r.expected AND a.connector_id IS NULL) THEN 'complete' ELSE 'incomplete' END")"
+[[ "$connector_coverage" == "complete" ]] || { echo "B18b failure: acknowledged connector inventory was not complete" >&2; exit 1; }
+# Negative control: an expected connector without an acknowledgement blocks coverage.
+"${admin[@]}" -c "INSERT INTO $proof_schema.connector_registry VALUES ('unresponsive-fixture', true)"
+negative_coverage="$("${admin[@]}" -At -c "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM $proof_schema.connector_registry r LEFT JOIN $proof_schema.connector_ack a USING (connector_id) WHERE r.expected AND a.connector_id IS NULL) THEN 'complete' ELSE 'incomplete' END")"
+[[ "$negative_coverage" == "incomplete" ]] || { echo "B18b failure: missing connector acknowledgement was treated as complete" >&2; exit 1; }
 
 before="$(cat "$attempts")"
 sleep 0.25
@@ -122,8 +130,11 @@ second="$(snapshot)"
 [[ -z "$second" ]] || { echo "B18b failure: target backend reappeared during closed-barrier observation" >&2; exit 1; }
 
 # Instance drain is not fleet completion: a second expected instance deliberately remains unreachable.
-fleet_state="$("${admin[@]}" -At -c "SELECT CASE WHEN bool_and(state='stable_drained') THEN 'fleet_complete' ELSE 'partial' END FROM (VALUES ('instance-a','stable_drained'),('instance-b','unreachable')) AS expected(instance_id,state)")"
+"${admin[@]}" <<SQL
+INSERT INTO $proof_schema.instance_drain VALUES ('instance-a','stable_drained'), ('instance-b','unreachable');
+SQL
+fleet_state="$("${admin[@]}" -At -c "SELECT CASE WHEN count(*) > 0 AND bool_and(state='stable_drained') THEN 'fleet_complete' ELSE 'partial' END FROM $proof_schema.instance_drain")"
 [[ "$fleet_state" == "partial" ]] || { echo "B18b failure: one drained instance was incorrectly promoted to fleet completion" >&2; exit 1; }
 
-echo "B18b PASS: ingress barrier closed before NOLOGIN; registered connector acknowledged quiescence; a fixture negative control with a missing connector acknowledgement remained INCOMPLETE; subsequent connection-creation requests were rejected by the local barrier; two full-instance pg_stat_activity snapshots were empty; one-instance drain remained PARTIAL at fleet scope."
-echo "LIMITATION: one disposable PostgreSQL 16 instance, one cooperative synthetic connector and a local file-backed ingress controller. The local barrier rejects simulated connection-creation requests before any external TCP attempt; the connector inventory and second-instance aggregation are fixture controls. This does not prove coverage of real application pools, external poolers/proxies, unregistered clients, auth methods other than the existing SCRAM subproof, failover/replicas, multi-instance discovery or production stable drain."
+echo "B18b PASS: ingress barrier closed before NOLOGIN; registered connector acknowledged quiescence; PostgreSQL-backed connector inventory rejected a missing acknowledgement; subsequent connection-creation requests were rejected by the local barrier; two full-instance pg_stat_activity snapshots were empty; one-instance drain remained PARTIAL at fleet scope."
+echo "LIMITATION: one disposable PostgreSQL 16 instance, one cooperative synthetic connector and a local file-backed ingress controller. The local barrier rejects simulated connection-creation requests before any external TCP attempt; the PostgreSQL-backed connector inventory and second-instance aggregation are fixture tables, not a protected live registry or distributed coordinator. This does not prove coverage of real application pools, external poolers/proxies, unregistered clients, auth methods other than the existing SCRAM subproof, failover/replicas, multi-instance discovery or production stable drain."

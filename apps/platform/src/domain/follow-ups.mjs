@@ -105,7 +105,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
     async completeTask(principal, { taskId, expectedVersion } = {}) {
       principalFor(principal, WRITE_ROLES);
       const id = text(taskId, "taskId", 128);
-      if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+      if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || expectedVersion === Number.MAX_SAFE_INTEGER) {
         throw new DomainError("VERSION_REQUIRED", "expectedVersion is required for safe updates.");
       }
       return repository.withTenantTransaction(principal, async tx => {
@@ -140,7 +140,7 @@ export function createFollowUpService({ repository, clock = () => new Date(), id
     async cancelTask(principal, { taskId, expectedVersion } = {}) {
       principalFor(principal, WRITE_ROLES);
       const id = text(taskId, "taskId", 128);
-      if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+      if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || expectedVersion === Number.MAX_SAFE_INTEGER) {
         throw new DomainError("VERSION_REQUIRED", "expectedVersion is required for safe updates.");
       }
       return repository.withTenantTransaction(principal, async tx => {

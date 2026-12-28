@@ -656,15 +656,15 @@ The registration API must not accept a caller-supplied PID or backend identity t
 
 - resolve the authenticated registration principal from `session_user`;
 - load and validate an approved, unexpired, not-yet-registered intent;
-- verify environment, tenant, target principal/role, action, reason, approval digest, approver separation and revocation scope;
-- derive the target database login role from a protected principal-to-database-role mapping, not from caller input;
+- verify environment, tenant, explicit target class, action, reason, approval digest, approver separation and revocation scope; reject any target class other than `database_runtime_principal` before creating a PostgreSQL queue row;
+- derive the target database login role and database/environment scope from a protected runtime-principal registry, not from a human subject, request metadata or caller input;
 - invoke the restricted discovery function to obtain the current live backend tuple(s) for that exact mapped role/database scope;
-- reject ambiguity, unsupported shared-role scope, missing target sessions or stale lifecycle generation rather than guessing;
+- reject ambiguity, human/session or membership target classes, unsupported shared-role scope, missing target sessions or stale lifecycle generation rather than guessing;
 - insert exact B16 tuples together with intent ID, target identity, discovery timestamp and a one-time registration ID;
 - atomically claim the intent and append an audit event, with unique constraints that make exact retries idempotent and altered-payload key reuse fail;
 - return only a bounded registration receipt, not arbitrary statistics or queue contents.
 
-A shared database login used concurrently by multiple human principals cannot, by itself, identify which human owns each PostgreSQL backend. Caller-settable `application_name`, custom GUCs, client-supplied PIDs and unverified connection metadata are not acceptable substitutes. If a principal cannot be mapped to an independently authenticated, sufficiently isolated database identity or a separately verified backend-binding capability, B17 must reject per-principal backend registration. It may only use a separately approved role-wide revocation scope whose blast radius is explicit.
+A shared database login used concurrently by multiple human principals cannot, by itself, identify which human owns each PostgreSQL backend. Caller-settable `application_name`, custom GUCs, client-supplied PIDs and unverified connection metadata are not acceptable substitutes. Under the recommended B17 scope, the database queue is exclusively for an approved database runtime-principal revocation; it must never be used as a substitute for revoking an individual human's application session or tenant membership. A future per-human database identity model would require a separate architecture decision and proof.
 
 **Current repository constraint:** `apps/platform/src/infrastructure/postgres-runtime.mjs` creates one application pool from a single `DATABASE_URL` and uses the static application name `covert-pulse-platform`; the verified application principal is resolved separately in `tenant-principal.mjs`. There is no demonstrated binding from a human principal/session to an individual PostgreSQL backend. Therefore the current runtime topology cannot support a claim that a discovered backend belongs to a particular human. B17 must not infer that relationship from the pool's `application_name`, custom GUCs or request metadata. Principal-specific backend revocation remains blocked until a separately reviewed backend-binding architecture is designed and proven.
 

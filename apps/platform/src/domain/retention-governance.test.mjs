@@ -67,8 +67,9 @@ function fixture(options = {}) {
     repository,
     clock: () => new Date("2026-07-02T12:00:00.000Z"),
     idFactory: () => "generated-" + (++sequence),
-    verifyCurrentReview: async () => options.currentReviewValid !== false,
-    verifyEvaluation: async ({ principal, evaluation: result, input }) => {
+    verifyCurrentReview: async ({ tx }) => Boolean(tx) && options.currentReviewValid !== false,
+    verifyEvaluation: async ({ principal, evaluation: result, input, tx }) => {
+      if (!tx) throw new Error("evaluation verification must use the active tenant transaction");
       if (!result || result.tenantId !== principal.tenantId) return false;
       return {
         verified: true,

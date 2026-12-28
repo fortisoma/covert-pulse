@@ -43,7 +43,9 @@ function dateTime(value, field) {
   const second = Number(value.slice(17, 19));
   const offsetHour = value.endsWith("Z") ? 0 : Number(value.slice(-5, -3));
   const offsetMinute = value.endsWith("Z") ? 0 : Number(value.slice(-2));
-  const calendarDate = new Date(Date.UTC(year, month - 1, day));
+  const calendarDate = new Date(0);
+  calendarDate.setUTCFullYear(year, month - 1, day);
+  calendarDate.setUTCHours(0, 0, 0, 0);
   if (!match || calendarDate.getUTCFullYear() !== year ||
       calendarDate.getUTCMonth() !== month - 1 ||
       calendarDate.getUTCDate() !== day ||

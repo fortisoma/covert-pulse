@@ -497,3 +497,27 @@ The disposable PostgreSQL 16 runner `apps/platform/database/tests/dual-control-a
 - Both PostgreSQL logs contain all three explicit B12 PASS lines: identity/scope/idempotency/self-approval; one-time approval/atomic rollback/audit grants; and both authority-lock orderings.
 
 **Status: B12 disposable prototype implemented and CI-verified.** This is not production approval. Synthetic principal mappings do not establish real human identity proofing, MFA, account lifecycle or external approval assurance. The audit table is not tamper-proof against its owner or a database superuser. No production roles, credentials, grants, migrations, deployment or customer-data access are authorised. PR #4 remains open, draft and unmerged.
+
+
+## 16. B13 — principal registry runtime-integrity evidence — 2026-12-28
+
+**Exact prototype source head:** `e3ae54f025ecb3969bc1455ce4af2306df0aead7`.
+
+B13 adds explicit checks to `apps/platform/database/tests/dual-control-authority-b12-prototype.mjs` for the trust boundary beneath B12's requester and approver identities.
+
+### Verified controls
+
+- `b9.authority_principal` is owned by the dedicated `b12_principal_owner` role, which is `NOLOGIN`, non-superuser, non-bypass-RLS and has no role memberships.
+- No role is a member of the registry-owner role; runtime identities therefore cannot assume it through role membership.
+- The B12 authority-function owner has registry SELECT only. It has no INSERT, UPDATE, DELETE or TRUNCATE privilege.
+- PUBLIC has no registry-table ACL grants.
+- The disposable test assumes the authority-function owner and proves that attempted registry INSERT, UPDATE and DELETE statements are rejected with SQLSTATE `42501`.
+- Requester and approver logins continue to have no direct privileges on the principal registry or the other protected authority tables.
+
+### CI evidence
+
+- Push workflow [52283785416](https://github.com/fortisoma/covert-pulse/actions/runs/52283785416): PostgreSQL job **161690292599** passed; build-and-test job **161690293090** passed.
+- Pull-request workflow [52283794721](https://github.com/fortisoma/covert-pulse/actions/runs/52283794721): PostgreSQL job **161690331813** passed; build-and-test job **161690332112** passed.
+- Both PostgreSQL logs emitted `B13 PASS: principal registry has NOLOGIN isolated ownership and no runtime provisioning or mutation path`.
+
+**Status: B13 runtime registry-integrity proof implemented and CI-verified.** This does not establish a complete identity lifecycle. The synthetic bootstrap operation remains an administrative trust root; real-world identity proofing, operator authentication, MFA, credential provisioning/rotation, personnel offboarding, emergency recovery, and independently approved registry changes remain open proof obligations. The prototype is not a production migration or deployment approval.

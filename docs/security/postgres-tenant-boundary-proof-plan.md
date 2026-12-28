@@ -618,13 +618,14 @@ This is a prototype privilege boundary, not a claim that `pg_read_all_stats` is 
 5. Attempt replay after successful termination; the consumed authorisation must be rejected.
 6. Verify the operator cannot call the identity verifier directly.
 7. Assert the signal owner has no statistics-reader membership and the verifier has no signal privilege.
-8. Verify no test backend or queue row remains after cleanup.
+8. Attempt termination under SET ROLE to the verifier; it must be denied.
+9. Verify no test backend or queue row remains after cleanup.
 
 ### CI integration and acceptance
 
 The B16 runner is integrated into the PostgreSQL 16 tenant-isolation workflow. Acceptance requires both push and pull-request PostgreSQL jobs to execute the B16 PASS assertion on the same exact source head, while all pre-existing checks remain green. Browser/build workflow completion is tracked separately.
 
-**Status: B16 implementation and privilege-separation correction committed; exact-head CI verification pending.** The initial push run `52300458773` and pull-request run `52300466379` both failed the positive control because the original signal owner could not see the target's `backend_start`. The correction is committed in `a63adaf568fceccfa638c537d9ac7b2765fe00fa` and `d7e085ee589a76ad15ec819940fd3ac853b6daf8`; neither correction is considered verified until fresh exact-head CI completes. No production role, grant, credential, migration, deployment or customer-data access is authorised.
+**Status: B16 implementation and privilege-separation correction committed; exact-head CI verification pending.** The initial push run `52300458773` and pull-request run `52300466379` both failed the positive control because the original signal owner could not see the target's `backend_start`. The correction is committed in `a63adaf568fceccfa638c537d9ac7b2765fe00fa` and `d7e085ee589a76ad15ec819940fd3ac853b6daf8`. A further negative control explicitly attempts termination under `SET ROLE` to the verifier and requires permission denial (`360c1a083d52f3e71bf79b0e184401c439317c43`). None of these corrections is considered verified until fresh exact-head CI completes. No production role, grant, credential, migration, deployment or customer-data access is authorised.
 
 ### Residual boundary
 

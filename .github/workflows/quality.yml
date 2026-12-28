@@ -154,6 +154,14 @@ jobs:
           PGDATABASE: covert_pulse_test
         run: |
           node apps/platform/database/tests/isolated-identity-node-multi-pool-revocation-prototype.mjs
+      - name: Prototype identity provisioning and credential lifecycle (B14; disposable superuser authority only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-lifecycle-b14-prototype.sh
       - name: Prototype transaction-scoped authority ordering (disposable semantics only; not a production design)
         env:
           PGPASSWORD: postgres

@@ -292,120 +292,79 @@ This is an additional integration-review gate, not an explanation for the curren
 
 
 
-## 15. PREMA migration CI coverage and explicit execution order — 2026-12-28
+## 15. Reconciled PREMA migration CI coverage — 2026-12-28
 
-A direct comparison of the exact PREMA PR #597 and PR #629 heads' `.github/workflows/ci.yml`, migration directories, and test-script filenames refines the earlier migration-lineage concern.
+A complete workflow audit supersedes the narrower conclusions in the earlier versions of Sections 15–17. The first pass inspected `.github/workflows/ci.yml` but did not include the separate `.github/workflows/genshi-validation.yml` workflow or the migrations applied inside its PostgreSQL live-test harnesses.
 
-### What the PostgreSQL 16 CI workflow actually does
+### The two workflow layers
 
-The workflow does not discover and apply every migration by sorting numeric prefixes. It invokes `psql --file` against individually named migration files in an explicit, hand-authored order. That means a shared numeric prefix is not, by itself, evidence that PostgreSQL or this workflow will confuse two different filenames.
+- `.github/workflows/ci.yml` contains an explicit PostgreSQL 16 migration sequence and general quality/integration checks.
+- `.github/workflows/genshi-validation.yml` is a separate GENSHI-specific workflow. It runs a dedicated `scripts/test-genshi-mission-lifecycle-postgres-live.test.mjs` suite. That suite creates an isolated PostgreSQL database, applies its own explicit migration list, and exercises the resulting database behaviour.
 
-The repository already contains two distinct `0001_*.sql` files in both inspected branch migration directories. This confirms that the numeric prefix is not a globally unique migration identity in the current repository convention.
+Therefore, absence from the general `ci.yml` migration list alone does not establish absence from PostgreSQL CI coverage.
 
-### Exact-head coverage gap
+### Exact-head migration coverage
 
-The PR #597 workflow explicitly applies:
-- `0052_prema_genshi_human_authority_currentness.sql`
-- `0053_prema_rail_historical_decision_revocation_lookup.sql`
-- `0054_prema_rail_mandate_key_execution_currentness_lock.sql`
+| PR / migration | Dedicated source-contract test | Source test invoked by CI | PostgreSQL 16 execution |
+|---|---|---|---|
+| #597 / 0051 immutable approval material | Yes | Yes, GENSHI validation command | Yes, isolated mission-lifecycle live test |
+| #597 / 0052 human-authority currentness | Yes | Yes, GENSHI validation command | Yes, explicit general CI sequence |
+| #629 / 0051 RAIL current-function owner | Yes | Yes, GENSHI validation command | Yes, explicit general CI sequence |
+| #629 / 0052 immutable mission specifications | No dedicated migration source test found | No dedicated source test found | Yes, isolated mission-lifecycle live test |
 
-It does **not** invoke the PR #597 file `0051_prema_genshi_immutable_approval_material.sql` in the inspected PostgreSQL 16 CI workflow.
+Supporting exact-head evidence:
 
-The PR #629 workflow explicitly applies:
-- `0051_prema_rail_decision_current_function_owner.sql`
-- `0053_prema_genshi_approval_writer_rail_currentness_privileges.sql`
-- `0054_prema_genshi_approval_authority_registry_read_privileges.sql`
-
-It does **not** invoke the PR #629 file `0052_prema_genshi_immutable_mission_specifications.sql` in the inspected PostgreSQL 16 CI workflow.
-
-The PR #629 scripts directory contains a dedicated source-contract test for the 0051 RAIL ownership migration. The inspected scripts directories do not contain a correspondingly named migration test for either omitted migration (PR #597 0051 immutable approval material or PR #629 0052 immutable mission specifications). This is a test-discovery observation, not proof that no indirect test exists elsewhere.
-
-### Consequence and correction
-
-The confirmed issue is narrower and more actionable than saying that repeated numeric prefixes necessarily break migration execution:
-
-1. The PostgreSQL CI workflow uses explicit filenames and explicit ordering, not a generic numeric-prefix migration runner.
-2. The two branches have different explicit migration sequences and dependency context; they still require a reviewed combined sequence before integration.
-3. Two branch-specific migrations are absent from their respective inspected PostgreSQL 16 CI apply steps: PR #597's 0051 and PR #629's 0052. Their SQL has therefore not been exercised by those workflow steps.
-4. Add exact migration-specific source tests and include both migrations in a clean PostgreSQL 16 integration sequence, after verifying prerequisites and expected role/function ownership. Do not merely append them at the end or renumber them without dependency analysis.
-
-No migration has been applied to a production database. The exact target-environment migration ledger and schema baseline remain unavailable. The upstream workflow failures remain separately undiagnosed; this CI coverage gap is not asserted to be their cause.
-
-**Status:** explicit CI migration-coverage gap identified; combined ordering not reconciled; no production change authorised.
-
-
-
-## 16. PREMA migration test-discovery correction — 2026-12-28
-
-A follow-up inspection of the exact PR-head `package.json` files and CI commands corrects the test-discovery statement in Section 15. The distinction is between (a) a test file existing, (b) a package script including it, (c) CI invoking that package script, and (d) a real PostgreSQL migration application.
-
-### PR #597 — immutable approval material (0051)
-
-- The exact PR #597 head contains `lib/genshi/agents/approval-material-migration.test.mjs`, a dedicated source-contract test for `db/migrations/0051_prema_genshi_immutable_approval_material.sql`.
-- The PR #597 `package.json` includes that test in `test:genshi`, but not in the default `npm test` script.
-- The inspected `.github/workflows/ci.yml` invokes `npm test`; it does not invoke `npm run test:genshi`. Therefore the existence of this source test does not establish that the test runs in the inspected PR CI workflow.
-- The PostgreSQL 16 CI migration sequence also omits 0051. Thus neither that source-contract test nor execution of 0051 against the workflow's PostgreSQL 16 service is established by the inspected CI commands.
-
-### PR #597 — human-authority currentness (0052)
-
-- A dedicated source test exists at `db/migrations/0052_prema_genshi_human_authority_currentness.test.mjs` and is included in `test:genshi`.
-- It is not included in the default `npm test` script, and the workflow does not invoke `test:genshi`.
-- Unlike 0051, the 0052 SQL migration itself is explicitly applied in the PostgreSQL 16 CI sequence. Its live SQL application is therefore covered by that step, while the dedicated source-contract test is not shown to run in CI.
-
-### PR #629 — RAIL current-function owner (0051)
-
-- A dedicated source-contract test exists at `scripts/test-rail-decision-current-function-owner-migration.test.mjs`.
-- It is included in the default `npm test` script, which the inspected workflow invokes.
-- The SQL migration is also explicitly applied in the PostgreSQL 16 CI sequence. This migration therefore has both source-contract test inclusion in the CI test command and explicit PostgreSQL 16 application in the inspected workflow.
-
-### PR #629 — immutable mission specifications (0052)
-
-- The exact changed-file list contains `db/migrations/0052_prema_genshi_immutable_mission_specifications.sql`, but no dedicated migration source-contract test was found in that PR's changed-file list or package test-script references.
-- The migration is omitted from the inspected PostgreSQL 16 CI apply sequence.
-- The available evidence therefore establishes neither a dedicated migration source test wired into CI nor PostgreSQL 16 execution for this migration. This remains a bounded search result, not proof that no indirect test exists anywhere in the repository.
+- PR #597's `genshi-validation.yml` invokes the GENSHI test command containing `approval-material-migration.test.mjs` and `approval-material-postgres.test.mjs`, and separately runs `scripts/test-genshi-mission-lifecycle-postgres-live.test.mjs`.
+- At PR #597's exact head, that live test applies `0051_prema_genshi_immutable_approval_material.sql` and then exercises approval-material registration, retrieval, idempotency conflict, scope binding, and immutability against PostgreSQL 16.
+- PR #629's `genshi-validation.yml` runs the same isolated mission-lifecycle live test. At its exact head, that test applies `0052_prema_genshi_immutable_mission_specifications.sql` and exercises mission-specification creation and retrieval, including rejection of UPDATE and DELETE attempts.
+- PR #629's general `ci.yml` explicitly applies the 0034–0038 GENSHI projection/lifecycle sequence in its PostgreSQL 16 job. The dedicated live test also applies the subset it needs in its own isolated database.
+- PR #597's general `ci.yml` explicitly applies its 0052 human-authority currentness migration. The GENSHI workflow also invokes the dedicated human-authority currentness PostgreSQL integration.
 
 ### Corrected conclusion
 
-The exact CI coverage matrix is:
+The previously reported absence of PostgreSQL 16 execution for PR #597's 0051 and PR #629's 0052 was incorrect. Those migrations are exercised by the separate GENSHI-specific PostgreSQL live-test harness. PR #629's 0052 does not have a separately named source-contract test in the inspected tree, but the live PostgreSQL integration is stronger than source-text inspection alone for its exercised behaviours.
 
-| PR / migration | Dedicated source test exists | Included in invoked `npm test` | Explicit PG16 apply in CI |
-|---|---:|---:|---:|
-| #597 / 0051 immutable approval material | Yes | No | No |
-| #597 / 0052 human-authority currentness | Yes | No | Yes |
-| #629 / 0051 RAIL current-function owner | Yes | Yes | Yes |
-| #629 / 0052 immutable mission specifications | Not found | No | No |
+The genuine remaining distinction is between **each branch passing its own targeted tests** and **both PR branches being reconciled and tested together as one canonical migration lineage**. The latter is not established by the separate branch workflows.
 
-The next safe PREMA improvement is to wire the PR #597 migration source tests into a CI-invoked test command, add a dedicated source-contract test for PR #629 0052, and then exercise the omitted SQL migrations in a reviewed clean PostgreSQL 16 sequence after prerequisite and ownership analysis. This does not authorise modifying either PREMA PR or applying any migration to a production environment.
+## 16. PR #629 immutable mission-specification live-test evidence — 2026-12-28
 
-This coverage analysis remains separate from the upstream workflow failures: unavailable PREMA job logs still prevent attribution of those failures to any migration or test gap.
+The exact PR #629 head's `scripts/test-genshi-mission-lifecycle-postgres-live.test.mjs` creates a disposable PostgreSQL database and applies, among other prerequisites:
 
+- `0020_prema_genshi_mission_resume_state.sql`;
+- `0021_prema_genshi_checkpoint_write_fence.sql`;
+- `0034_prema_genshi_approval_pending_projection.sql`;
+- `0036_prema_genshi_mission_lifecycle.sql`;
+- `0037_prema_genshi_mission_lifecycle_privileges.sql`;
+- `0038_prema_genshi_cancelled_mission_resume_fence.sql`;
+- `0052_prema_genshi_immutable_mission_specifications.sql`.
 
+The live test then creates and retrieves an immutable mission specification through the migration-installed database functions and verifies that direct UPDATE and DELETE attempts fail with the expected immutable-contract error.
 
-## 17. PR #629 GENSHI migration prerequisite gap — 2026-12-28
+This confirms that 0052 is not merely listed in a workflow path filter: it is actually read from the checked-out branch and executed against a fresh PostgreSQL 16 database by a test invoked from GENSHI validation.
 
-A further dependency inspection of the exact PR #629 head shows why its omitted 0052 migration must not simply be appended to the existing PostgreSQL 16 sequence.
+The test fixture deliberately provisions prerequisite registry tables/roles and a narrow authenticated-session lock contract for its isolated test. It is a controlled integration test, not proof that a production deployment has the same role grants, authenticated session broker, applied migration ledger or runtime composition.
 
-### Migration prerequisites
+## 17. Remaining PREMA cross-branch migration-lineage risk — 2026-12-28
 
-The SQL for `0052_prema_genshi_immutable_mission_specifications.sql` references:
-- `public.prema_genshi_mission_lifecycle`;
-- `public.prema_genshi_lock_approval_pending_v1(text)`;
-- `public.prema_genshi_get_mission_lifecycle_v1(text)`;
-- the governed `prema_genshi_approval_provisioner` capability and approval-writer principal registry.
+The two PRs still contain different migration files sharing the same numeric prefixes:
 
-The inspected predecessor migrations establish these dependencies:
-- `0034_prema_genshi_approval_pending_projection.sql` and `0035_prema_genshi_approval_pending_privileges.sql` establish the approval-pending projection/privilege boundary.
-- `0036_prema_genshi_mission_lifecycle.sql` defines the lifecycle tables and lifecycle/approval-lock functions.
-- `0037_prema_genshi_mission_lifecycle_privileges.sql` grants the narrowly scoped lifecycle function capabilities to the approval provisioner.
+| Prefix | PR #597 | PR #629 |
+|---|---|---|
+| `0051` | `prema_genshi_immutable_approval_material` | `prema_rail_decision_current_function_owner` |
+| `0052` | `prema_genshi_human_authority_currentness` | `prema_genshi_immutable_mission_specifications` |
+| `0053` | `prema_rail_historical_decision_revocation_lookup` | `prema_genshi_approval_writer_rail_currentness_privileges` |
+| `0054` | `prema_rail_mandate_key_execution_currentness_lock` | `prema_genshi_approval_authority_registry_read_privileges` |
 
-The PR #629 PostgreSQL 16 workflow applies 0031, 0032 and 0033, but the inspected explicit sequence does not invoke 0034, 0035, 0036 or 0037. It therefore lacks the visible prerequisite chain needed by 0052. Adding 0052 alone would be an unsafe test edit and may fail on missing relations/functions or leave an incomplete privilege boundary.
+The repository workflows use explicit filenames and explicit execution order; repeated prefixes alone do not establish a PostgreSQL or CI collision. Each PR's branch-specific GENSHI/RAIL tests provide meaningful PostgreSQL coverage for the relevant individual migrations.
 
-### Contrast with PR #597
+What remains unverified is the **combined** migration history after the two branches are reconciled. Their bases differ, their branch-specific workflows test different sequences, and no evidence in this audit establishes a single clean PostgreSQL 16 run containing the complete intended combined history in canonical order.
 
-The PR #597 PostgreSQL 16 workflow explicitly applies 0034, 0035, 0036, 0037 and 0038 before its 0052–0054 sequence. Its omitted 0051 immutable-approval-material migration references the lifecycle table and approval-pending lock introduced in that earlier chain. This makes a reviewed insertion of 0051 after its actual prerequisites a plausible CI improvement, but it still requires execution-order and ownership verification; no change to PREMA CI is made here.
+Before combining or deploying the PRs, PREMA still needs:
+1. An authoritative migration ancestry and identity convention for the combined branch.
+2. A reviewed order for all RAIL and GENSHI dependencies, including ownership and grant transitions.
+3. A clean PostgreSQL 16 run of the complete combined sequence and relevant live acceptance suites.
+4. A target-environment migration ledger and schema baseline before any production migration plan is approved.
 
-### Safe next engineering action
+Do not mechanically renumber, reorder, merge or apply either branch's migrations based solely on the shared prefixes. The upstream PREMA workflow failures also remain separately undiagnosed because their job logs were unavailable; this lineage risk is not asserted to be their cause.
 
-For PR #629, first reconcile why the workflow's GENSHI sequence stops at 0033 while the branch contains the later lifecycle migrations. Review the complete dependency graph and role/trigger ownership for 0034–0037, then decide whether those migrations belong in this workflow's canonical PG16 sequence. Only after that should 0052 be placed and tested. The sequence must be run from a clean PostgreSQL 16 database, with the relevant migration-specific source tests and live GENSHI acceptance suites.
-
-This is a confirmed CI prerequisite-coverage gap in the inspected workflow, not a confirmed SQL defect and not an explanation for the upstream failed runs. The missing PREMA job logs still prevent diagnosis of those failures. No PREMA workflow, migration, role or production environment was changed by this investigation.
+**Status:** individual migration coverage confirmed for the four inspected branch-specific migrations; combined cross-branch migration lineage not reconciled; no production migration, merge or deployment authorised.

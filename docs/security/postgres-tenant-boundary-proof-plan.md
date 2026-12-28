@@ -668,6 +668,29 @@ A shared database login used concurrently by multiple human principals cannot, b
 
 **Current repository constraint:** `apps/platform/src/infrastructure/postgres-runtime.mjs` creates one application pool from a single `DATABASE_URL` and uses the static application name `covert-pulse-platform`; the verified application principal is resolved separately in `tenant-principal.mjs`. There is no demonstrated binding from a human principal/session to an individual PostgreSQL backend. Therefore the current runtime topology cannot support a claim that a discovered backend belongs to a particular human. B17 must not infer that relationship from the pool's `application_name`, custom GUCs or request metadata. Principal-specific backend revocation remains blocked until a separately reviewed backend-binding architecture is designed and proven.
 
+**Engineering conclusion — split the revocation target, not just the roles:** the current system has two different security objects that must not be conflated:
+
+- **Human/application session and membership:** revoke the authenticated session in the session authority and revoke or downgrade the tenant membership through the B11/B12-style authority path. Every protected request must re-resolve current session and membership authority. This is the correct control for one human leaving an organisation or losing access.
+- **PostgreSQL runtime login and its backends:** fence the database login with `NOLOGIN`, then terminate every backend authenticated as that database login across the relevant database instances, and prevent pool reconnection until the credential/role is deliberately restored or replaced. This is a service/runtime-principal revocation, not a human-session revocation. B7's bounded multi-session and multi-pool experiments provide mechanics evidence, but not a fleet-wide or race-free protocol.
+
+With one shared application database login and a shared connection pool, a backend termination affects whichever request happens to be using that connection; it cannot selectively terminate one human's request. Conversely, invalidating a human's web session does not itself terminate an already-open PostgreSQL backend. The two controls therefore need separate APIs, audit events, completion semantics and blast-radius labels.
+
+### 20.2.1 Backend identity model options and current disposition
+
+| Model | What PostgreSQL can authenticate | Human-level attribution | Operational impact | Current disposition |
+|---|---|---|---|---|
+| One shared runtime login / pool (current) | The application service login | Not from backend identity | Lowest connection and credential cardinality; runtime credential compromise has broad reach | Retain only as a service identity; no human-specific backend termination |
+| One login per tenant, with tenant-partitioned pools | Tenant/service security domain | Still does not identify an individual human | More credentials and pools; tenant-wide fencing is possible | Candidate for tenant-level isolation/revocation research |
+| One login per human/session | A database login dedicated to that human/session | Potentially, if the application can prove the connection-to-session binding and prevent credential sharing | High role/credential cardinality, connection churn, pool fragmentation, provisioning and rotation burden | Not selected; prototype only if a measured threat model justifies cost |
+| Per-request signed context / database API | Signed actor context validated by an unavoidable database boundary | Request actor, not persistent backend ownership | Requires cryptographic verifier, nonce/replay design and freshness-safe authority checks | Separate identity-provenance workstream; does not make PID a human-owned resource |
+| Trusted database gateway | Gateway-authenticated workload and policy context | Depends on gateway's independently verified actor binding | New high-value service and operational dependency | Research option; no gateway implementation authorised |
+
+**Recommended scope correction for B17:** implement and prove constrained registration of *database runtime-principal revocation intents* only, not human-specific backend revocation. A registration intent must explicitly state its target class (`application_session`, `tenant_membership`, `database_runtime_principal`, or another separately approved class), but only the database-runtime-principal class may enter the B16 PostgreSQL termination queue. Human session and membership intents must route to their own authority mechanisms and must never be converted into a PID termination request.
+
+For the database-runtime-principal class, discovery is keyed from a protected mapping of an approved database login and database/environment scope—not a human subject or caller-supplied PID. The controller must define whether the action covers every matching backend on one database instance or an explicitly enumerated fleet. It must fence new logins before enumerating existing backends, account for concurrent connection creation and pool reconnection, and report partial coverage as incomplete. A successful per-instance queue execution must not be described as complete fleet revocation.
+
+For the human/application-session class, the authoritative target is a server-side session identifier or session-family record, not a PostgreSQL PID. For tenant membership, the target is the protected membership authority record. Both paths require freshness and concurrency guarantees independent of B16.
+
 ### 20.3 Transaction and concurrency requirements
 
 - Intent approval, registration claim, queue insertion and audit append must be atomic or use a durable idempotent state machine with explicit uncertain-commit recovery.

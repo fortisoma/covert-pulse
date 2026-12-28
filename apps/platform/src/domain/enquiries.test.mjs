@@ -146,3 +146,33 @@ test("terminal outcomes clear next action and cannot be silently reopened", asyn
     error => error.code === "INVALID_TRANSITION"
   );
 });
+
+
+test("explicit null clears obsolete follow-up while omitted fields preserve it", async () => {
+  const { service, audit, activity } = fixture();
+  const created = await service.create(ownerA, { contactName: "Alex", email: "a@example.test" });
+  const contacted = await service.transition(ownerA, {
+    enquiryId: created.id, toStatus: "contacted", expectedVersion: 1,
+    nextAction: "Chase quote", nextActionAt: "2026-12-29T10:00:00Z"
+  });
+  const quoted = await service.transition(ownerA, {
+    enquiryId: created.id, toStatus: "quoted", expectedVersion: contacted.version
+  });
+  assert.equal(quoted.nextAction, "Chase quote");
+  assert.equal(quoted.nextActionAt, "2026-12-29T10:00:00.000Z");
+  const updated = await service.transition(ownerA, {
+    enquiryId: created.id, toStatus: "follow_up", expectedVersion: quoted.version,
+    nextAction: "Await customer reply", nextActionAt: null
+  });
+  assert.equal(updated.nextAction, "Await customer reply");
+  assert.equal(updated.nextActionAt, null);
+  assert.equal(updated.version, 4);
+  assert.equal(audit.at(-1).metadata.version, 4);
+  assert.equal(activity.at(-1).metadata.version, 4);
+  const cleared = await service.transition(ownerA, {
+    enquiryId: created.id, toStatus: "quoted", expectedVersion: updated.version,
+    nextAction: null
+  });
+  assert.equal(cleared.nextAction, null);
+  assert.equal(cleared.nextActionAt, null);
+});

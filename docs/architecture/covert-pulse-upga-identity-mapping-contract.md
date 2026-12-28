@@ -382,3 +382,10 @@ A direct GitHub comparison of the two inspected PR heads reports:
 - Comparing #597 head to #629 head reports `diverged`, with 856 commits ahead and 1,068 behind (the reverse comparison reports the same divergence in the opposite direction).
 
 This is not a small linear migration follow-up. The branch-specific green path cannot be inferred by stacking one PR head directly on the other. The integration owner must select the intended canonical base and reconcile the intervening branch history before preparing a combined migration test. These comparison counts are repository-history metadata, not a measure of migration risk by themselves.
+
+
+### Shared-file integration surface
+
+The PR changed-file inventories contain 215 paths for #597 and 83 for #629, with 53 paths changed by both PRs. The overlap includes both CI workflow files and shared implementation/test surfaces: Evidence Brief approval runtime, writer and RAIL policy; human-authority lifecycle and registry repositories; authenticated database-session and issuer modules; RAIL revocation-ledger adapters; mission-lifecycle repositories; the UPGA PREMA session runtime; and the mission-lifecycle PostgreSQL live test.
+
+This means the cross-branch integration review must reconcile shared application code and test harnesses as well as SQL migration filenames. A clean migration sequence alone would not establish a safe merge. Use a three-way review from the common ancestor, preserve the intended authority/transaction boundaries, and run the combined suites on the selected canonical branch before considering readiness.

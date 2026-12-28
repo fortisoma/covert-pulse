@@ -3,9 +3,9 @@ set -euo pipefail
 : "\${PGHOST:?}" "\${PGUSER:?}" "\${PGDATABASE:?}" "\${PGPASSWORD:?}"
 admin=(psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE")
 s="$(openssl rand -hex 6)"
-req="b17_req_$s"; app="b17_app_$s"; cross="b17_cross_$s"; reg="b17_reg_$s"; target="b17_runtime_$s"
+req="b17_req_$s"; app="b17_app_$s"; selfapp="b17_selfapp_$s"; cross="b17_cross_$s"; reg="b17_reg_$s"; target="b17_runtime_$s"
 po="b17_principal_owner_$s"; ao="b17_authority_owner_$s"; do="b17_discovery_owner_$s"; ro="b17_registration_owner_$s"; so="b17_signal_owner_$s"
-rp="$(openssl rand -hex 24)"; ap="$(openssl rand -hex 24)"; cp="$(openssl rand -hex 24)"; gp="$(openssl rand -hex 24)"; tp="$(openssl rand -hex 24)"
+rp="$(openssl rand -hex 24)"; sp="$(openssl rand -hex 24)"; ap="$(openssl rand -hex 24)"; cp="$(openssl rand -hex 24)"; gp="$(openssl rand -hex 24)"; tp="$(openssl rand -hex 24)"
 o1="$(mktemp)"; o2="$(mktemp)"; c1=""; c2=""
 ta="b17b0000-0000-4000-8000-000000000001"; tb="b17b0000-0000-4000-8000-000000000002"
 key="synthetic-runtime"; instance="synthetic-pg16-instance"
@@ -14,12 +14,12 @@ cleanup(){
  rm -f "$o1" "$o2"
  "\${admin[@]}" >/dev/null 2>&1 <<SQL || true
 DROP SCHEMA IF EXISTS b17 CASCADE;
-DROP ROLE IF EXISTS "$req","$app","$cross","$reg","$target","$po","$ao","$do","$ro","$so";
+DROP ROLE IF EXISTS "$req","$app","$selfapp","$cross","$reg","$target","$po","$ao","$do","$ro","$so";
 SQL
 }
 trap cleanup EXIT
 
-"\${admin[@]}" -v rp="$rp" -v ap="$ap" -v cp="$cp" -v gp="$gp" -v tp="$tp" <<SQL
+"\${admin[@]}" -v rp="$rp" -v sp="$sp" -v ap="$ap" -v cp="$cp" -v gp="$gp" -v tp="$tp" <<SQL
 CREATE ROLE "$po" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$ao" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$do" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
@@ -27,18 +27,20 @@ CREATE ROLE "$ro" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBY
 CREATE ROLE "$so" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 GRANT pg_read_all_stats TO "$do"; GRANT pg_signal_backend TO "$so";
 CREATE ROLE "$req" LOGIN PASSWORD :'rp' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+CREATE ROLE "$selfapp" LOGIN PASSWORD :'sp' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$app" LOGIN PASSWORD :'ap' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$cross" LOGIN PASSWORD :'cp' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$reg" LOGIN PASSWORD :'gp' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$target" LOGIN PASSWORD :'tp' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE SCHEMA b17 AUTHORIZATION postgres; REVOKE ALL ON SCHEMA b17 FROM PUBLIC;
 GRANT CREATE ON SCHEMA b17 TO "$po","$ao","$do","$ro";
-GRANT USAGE ON SCHEMA b17 TO "$req","$app","$cross","$reg","$ao","$ro","$do","$so";
-CREATE TABLE b17.principals(login_role name PRIMARY KEY,principal_id uuid UNIQUE NOT NULL,kind text NOT NULL,tenant_id uuid NOT NULL);
+GRANT USAGE ON SCHEMA b17 TO "$req","$app","$selfapp","$cross","$reg","$ao","$ro","$do","$so";
+CREATE TABLE b17.principals(login_role name PRIMARY KEY,principal_id uuid NOT NULL,kind text NOT NULL,tenant_id uuid NOT NULL);
 ALTER TABLE b17.principals OWNER TO "$po";
 INSERT INTO b17.principals VALUES
  ('$req','b17b1000-0000-4000-8000-000000000001','requester','$ta'),
  ('$app','b17b1000-0000-4000-8000-000000000002','approver','$ta'),
+ ('$selfapp','b17b1000-0000-4000-8000-000000000001','approver','$ta'),
  ('$cross','b17b1000-0000-4000-8000-000000000003','approver','$tb'),
  ('$reg','b17b1000-0000-4000-8000-000000000004','registrar','$ta');
 CREATE TABLE b17.targets(target_key text PRIMARY KEY,target_role name UNIQUE NOT NULL,instance_id text NOT NULL,environment text NOT NULL,tenant_id uuid NOT NULL,target_class text NOT NULL CHECK(target_class='database_runtime_principal'));
@@ -59,6 +61,7 @@ CREATE TABLE b17.audit(event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  requester uuid NOT NULL,approver uuid NOT NULL,registrar uuid NOT NULL,action_digest text NOT NULL,
  backend_count integer NOT NULL,registration_key text NOT NULL,occurred_at timestamptz NOT NULL DEFAULT clock_timestamp());
 ALTER TABLE b17.audit OWNER TO postgres;
+CREATE FUNCTION b17.force_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'B17_FORCED_AUDIT_FAILURE'; END $f$;
 GRANT SELECT ON b17.principals,b17.targets TO "$ao","$ro";
 GRANT SELECT,INSERT,UPDATE ON b17.intents TO "$ao";
 GRANT SELECT ON b17.intents TO "$ro";
@@ -97,7 +100,7 @@ BEGIN
  UPDATE b17.intents SET status='approved',approver=p.principal_id WHERE intent_id=p_id; RETURN p_id;
 END \$f\$;
 ALTER FUNCTION b17.approve(uuid) OWNER TO "$ao";
-REVOKE ALL ON FUNCTION b17.approve(uuid) FROM PUBLIC; GRANT EXECUTE ON FUNCTION b17.approve(uuid) TO "$app","$cross";
+REVOKE ALL ON FUNCTION b17.approve(uuid) FROM PUBLIC; GRANT EXECUTE ON FUNCTION b17.approve(uuid) TO "$app","$cross","$selfapp";
 
 -- pg_read_all_stats is isolated in a NOLOGIN verifier. It returns only the
 -- live backend tuple and is callable by the registration function owner only.
@@ -177,7 +180,7 @@ approve(){ PGPASSWORD="$ap" psql -X -At -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$app
 register(){ PGPASSWORD="$gp" psql -X -At -F '|' -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$1','$2')"; }
 
 id="$(request self-key-0001)"
-if PGPASSWORD="$rp" psql -X -h "$PGHOST" -U "$req" -d "$PGDATABASE" -c "SELECT b17.approve('$id')" >/dev/null 2>&1; then echo "B17 failure: self-approval" >&2; exit 1; fi
+if PGPASSWORD="$sp" psql -X -h "$PGHOST" -U "$selfapp" -d "$PGDATABASE" -c "SELECT b17.approve('$id')" >/dev/null 2>&1; then echo "B17 failure: same-principal self-approval" >&2; exit 1; fi
 if PGPASSWORD="$cp" psql -X -h "$PGHOST" -U "$cross" -d "$PGDATABASE" -c "SELECT b17.approve('$id')" >/dev/null 2>&1; then echo "B17 failure: cross-tenant approval" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','unapproved-key')" >/dev/null 2>&1; then echo "B17 failure: unapproved registration" >&2; exit 1; fi
 approve "$id" >/dev/null
@@ -201,5 +204,16 @@ if "\${admin[@]}" -c "SET ROLE \"$ro\"; SELECT pg_terminate_backend(1)" >/dev/nu
 if "\${admin[@]}" -c "SET ROLE \"$do\"; SELECT pg_terminate_backend(1)" >/dev/null 2>&1; then echo "B17 failure: discovery owner signalled backend" >&2; exit 1; fi
 if "\${admin[@]}" -c "SET ROLE \"$so\"; INSERT INTO b17.queue VALUES(1,clock_timestamp(),'x',0,'x','x','x',gen_random_uuid())" >/dev/null 2>&1; then echo "B17 failure: signal owner inserted queue row" >&2; exit 1; fi
 
-echo "B17 PASS: dual-control runtime-principal intent; self/cross-tenant/unapproved/expired/wrong-environment rejection; disposable-admin NOLOGIN fence; constrained all-session discovery (2 sessions); caller supplies no PID or role; discovery/registration/signal privilege separation; idempotent registration and audit."
+# Force an error after queue insertion and intent claim, at the audit append.
+# The failed SECURITY DEFINER statement must roll back queue, intent claim and audit.
+rollback_id="$(request rollback-key-0003)"; approve "$rollback_id" >/dev/null
+"\${admin[@]}" -c "CREATE TRIGGER b17_force_audit_failure BEFORE INSERT ON b17.audit FOR EACH ROW EXECUTE FUNCTION b17.force_audit_failure()" >/dev/null
+if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$rollback_id','rollback-registration-0003')" >/dev/null 2>&1; then
+ echo "B17 failure: forced audit error did not abort registration" >&2; exit 1
+fi
+"\${admin[@]}" -c "DROP TRIGGER b17_force_audit_failure ON b17.audit" >/dev/null
+rollback_state="$("\${admin[@]}" -At -F '|' -c "SELECT status,(SELECT count(*) FROM b17.queue WHERE intent_id='$rollback_id'),(SELECT count(*) FROM b17.audit WHERE intent_id='$rollback_id') FROM b17.intents WHERE intent_id='$rollback_id'")"
+[[ "$rollback_state" == "approved|0|0" ]] || { echo "B17 failure: registration rollback left partial state: $rollback_state" >&2; exit 1; }
+
+echo "B17 PASS: dual-control runtime-principal intent; same-principal self/cross-tenant/unapproved/expired/wrong-environment rejection; disposable-admin NOLOGIN fence; constrained all-session discovery (2 sessions); caller supplies no PID or role; discovery/registration/signal privilege separation; idempotent registration, atomic queue/claim/audit rollback."
 echo "LIMITATION: disposable PostgreSQL 16 prototype only. NOLOGIN fencing is performed by the disposable administrator; instance identity is synthetic; no in-flight authentication drain, repeated stable-drain loop, multi-instance fleet enumeration, pooler invalidation, credential rotation, atomic compare-and-signal or production authority is established. B16's separate identity-check/signal operations retain the documented PID-reuse race."

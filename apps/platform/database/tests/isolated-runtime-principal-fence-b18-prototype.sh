@@ -11,8 +11,10 @@ suffix="$(openssl rand -hex 6)"
 operator="b18_operator_$suffix"
 fence_owner="b18_fence_owner_$suffix"
 target="b18_runtime_$suffix"
+inflight_target="b18_inflight_$suffix"
 operator_pw="$(openssl rand -hex 24)"
 target_pw="$(openssl rand -hex 24)"
+inflight_pw="$(openssl rand -hex 24)"
 target_key="synthetic-runtime-$suffix"
 instance_id="synthetic-pg16-instance-$suffix"
 tenant_id="b18b0000-0000-4000-8000-000000000001"
@@ -29,17 +31,20 @@ cleanup(){
  fi
  rm -f "$client_log"
  "${admin[@]}" -c "REVOKE \"$target\" FROM \"$fence_owner\"" >/dev/null 2>&1 || true
+ "${admin[@]}" -c "REVOKE \"$inflight_target\" FROM \"$fence_owner\"" >/dev/null 2>&1 || true
  "${admin[@]}" >/dev/null 2>&1 <<SQL || true
 DROP SCHEMA IF EXISTS b18 CASCADE;
-DROP ROLE IF EXISTS "$operator","$fence_owner","$target";
+DROP ROLE IF EXISTS "$operator","$fence_owner","$target","$inflight_target";
 SQL
 }
 trap cleanup EXIT
 
-"${admin[@]}" -v operator_pw="$operator_pw" -v target_pw="$target_pw" <<SQL
+${admin[@]} -v operator_pw="$operator_pw" -v target_pw="$target_pw" -v inflight_pw="$inflight_pw" <<SQL
 CREATE ROLE "$fence_owner" NOLOGIN NOINHERIT CREATEROLE NOSUPERUSER NOCREATEDB NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$operator" LOGIN PASSWORD :'operator_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE ROLE "$target" LOGIN PASSWORD :'target_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+CREATE ROLE "$inflight_target" LOGIN PASSWORD :'inflight_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+GRANT "$inflight_target" TO "$fence_owner" WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
 GRANT "$target" TO "$fence_owner" WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
 
 CREATE SCHEMA b18 AUTHORIZATION postgres;
@@ -53,12 +58,14 @@ CREATE TABLE b18.fence_audit(event_id bigint GENERATED ALWAYS AS IDENTITY PRIMAR
 
 INSERT INTO b18.principals VALUES('$operator','$operator_id','fence_operator','$tenant_id');
 INSERT INTO b18.targets VALUES('$target_key','$target','$instance_id','test','$tenant_id','database_runtime_principal');
+INSERT INTO b18.targets VALUES('synthetic-inflight-$suffix','$inflight_target','$instance_id','test','$tenant_id','database_runtime_principal');
 INSERT INTO b18.intents VALUES
  ('b18b2000-0000-4000-8000-000000000001','$target_key','database_runtime_principal','test','$tenant_id','revoke_database_runtime_principal','approved synthetic runtime revocation','$suffix-approved-digest','$suffix-approved-digest','$requester_id','$approver_id','approved',clock_timestamp()+interval '15 minutes',NULL),
  ('b18b2000-0000-4000-8000-000000000002','$target_key','database_runtime_principal','test','$tenant_id','revoke_database_runtime_principal','pending synthetic runtime revocation','$suffix-pending-digest','$suffix-pending-digest','$requester_id','$approver_id','pending',clock_timestamp()+interval '15 minutes',NULL),
  ('b18b2000-0000-4000-8000-000000000003','$target_key','database_runtime_principal','production','$tenant_id','revoke_database_runtime_principal','wrong environment synthetic revocation','$suffix-production-digest','$suffix-production-digest','$requester_id','$approver_id','approved',clock_timestamp()+interval '15 minutes',NULL),
  ('b18b2000-0000-4000-8000-000000000004','$target_key','database_runtime_principal','test','$tenant_id','revoke_database_runtime_principal','expired synthetic runtime revocation','$suffix-expired-digest','$suffix-expired-digest','$requester_id','$approver_id','approved',clock_timestamp()-interval '1 second',NULL),
- ('b18b2000-0000-4000-8000-000000000005','$target_key','database_runtime_principal','test','$tenant_id','revoke_database_runtime_principal','digest mismatch synthetic revocation','$suffix-action-digest','$suffix-other-digest','$requester_id','$approver_id','approved',clock_timestamp()+interval '15 minutes',NULL);
+ ('b18b2000-0000-4000-8000-000000000005','$target_key','database_runtime_principal','test','$tenant_id','revoke_database_runtime_principal','digest mismatch synthetic revocation','$suffix-action-digest','$suffix-other-digest','$requester_id','$approver_id','approved',clock_timestamp()+interval '15 minutes',NULL),
+ ('b18b2000-0000-4000-8000-000000000006','synthetic-inflight-$suffix','database_runtime_principal','test','$tenant_id','revoke_database_runtime_principal','paused SCRAM authentication race probe','$suffix-inflight-digest','$suffix-inflight-digest','$requester_id','$approver_id','approved',clock_timestamp()+interval '15 minutes',NULL);
 
 GRANT SELECT ON b18.principals,b18.targets,b18.intents TO "$fence_owner";
 GRANT UPDATE(status,fenced_at) ON b18.intents TO "$fence_owner";
@@ -172,6 +179,13 @@ if PGPASSWORD="$target_pw" psql -X -h "$PGHOST" -U "$target" -d "$PGDATABASE" -c
 fi
 existing="$("${admin[@]}" -At -c "SELECT count(*) FROM pg_stat_activity WHERE usename='$target' AND application_name='b18_target_session' AND state='active'")"
 [[ "$existing" == "1" ]] || { echo "B18 failure: fence unexpectedly removed the existing session" >&2; exit 1; }
+
+# Pause a second SCRAM authentication exchange after its server challenge,
+# fence that role through the approved API, then resume the password proof.
+B18_OPERATOR_USER="$operator" B18_OPERATOR_PASSWORD="$operator_pw" B18_TARGET_ROLE="$inflight_target" B18_TARGET_PASSWORD="$inflight_pw" B18_INTENT_ID="b18b2000-0000-4000-8000-000000000006" node apps/platform/database/tests/postgres-scram-inflight-auth-b18-prototype.mjs
+[[ "$("${admin[@]}" -At -c "SELECT rolcanlogin FROM pg_catalog.pg_roles WHERE rolname='$inflight_target'")" == "f" ]] || { echo "B18 failure: in-flight target was not fenced" >&2; exit 1; }
+[[ "$("${admin[@]}" -At -c "SELECT status FROM b18.intents WHERE intent_id='b18b2000-0000-4000-8000-000000000006'")" == "fenced" ]] || { echo "B18 failure: in-flight intent did not reach fenced state" >&2; exit 1; }
+[[ "$("${admin[@]}" -At -c "SELECT count(*) FROM b18.fence_audit WHERE intent_id='b18b2000-0000-4000-8000-000000000006'")" == "1" ]] || { echo "B18 failure: in-flight fence audit missing" >&2; exit 1; }
 
 echo "B18 FENCE PASS: SECURITY DEFINER CREATEROLE owner applied NOLOGIN only to the approved registry-mapped target; operator could not ALTER ROLE or SET ROLE; invalid intents failed closed; read-back and audit succeeded; new login rejected while existing backend remained."
 echo "LIMITATION: disposable PostgreSQL 16 fence-controller subproof only. Fence owner has broad underlying CREATEROLE authority; the function wrapper is a high-trust boundary, not a narrow PostgreSQL grant. No mid-handshake authentication race, ingress/pooler barrier, repeated stable-drain protocol, multi-instance fleet coverage, credential rotation or production authority is established."

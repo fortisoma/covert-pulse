@@ -852,3 +852,14 @@ The companion probe `apps/platform/database/tests/postgres-scram-inflight-auth-b
 ### 21.8 Explicit gates and non-goals
 
 B18 is a design/proof workstream only. It does not authorise production role administration, production network or pooler changes, secret-vault access, credential rotation, production migrations, deployment, customer-data processing or a production revocation SLA. The fence controller's underlying role-admin capability is a high-trust security boundary and requires independent review before any production proposal. Human approval remains required for all production, permission and secret changes.
+
+
+### 21.9 B18b disposable ingress-barrier and instance-drain prototype (CI pending)
+
+Added `apps/platform/database/tests/isolated-runtime-principal-ingress-barrier-b18b-prototype.sh` and wired it into the PostgreSQL 16 quality job.
+
+The proof uses a synthetic runtime login and one cooperative connector process. A local file-backed ingress controller closes the connector's connection-creation path independently of PostgreSQL role state. The connector acknowledges quiescence only after its current short-lived session exits. The harness observes further reconnect attempts while the barrier remains closed, then applies `NOLOGIN` and reads the role state back. It takes two empty `pg_stat_activity` snapshots separated by an observation interval; the view is instance-wide and therefore includes all databases on that PostgreSQL instance.
+
+Two negative/aggregation controls are explicit: an expected but unresponsive second connector leaves connector coverage incomplete, and a second expected PostgreSQL instance marked unreachable keeps the fleet aggregate `PARTIAL` even when the tested instance is drained. This prevents a per-instance result from being promoted to fleet completion.
+
+**Evidence boundary:** this is a synthetic local connector and file-backed barrier, not an integration with the actual COVERT PULSE pool, an external pooler, proxy, worker, scheduler or credential gateway. The connector inventory and instance aggregation are fixture-level controls, not a production registry or distributed coordinator. The test does not establish multi-instance discovery, failover coverage, a bound for every authentication mechanism, or fleet-wide stable drain. CI must pass on the exact code head before this increment is marked verified. B18 remains disposable prototype work only; no production network/pooler changes, role administration, secret rotation, migration, deployment or customer-data processing is authorised.

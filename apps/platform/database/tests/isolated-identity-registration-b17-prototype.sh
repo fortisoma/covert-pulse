@@ -62,7 +62,7 @@ CREATE TABLE b17.audit(event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  backend_count integer NOT NULL,registration_key text NOT NULL,occurred_at timestamptz NOT NULL DEFAULT clock_timestamp());
 ALTER TABLE b17.audit OWNER TO postgres;
 CREATE FUNCTION b17.force_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'B17_FORCED_AUDIT_FAILURE'; END $f$;
-GRANT SELECT ON b17.principals,b17.targets TO "$ao","$ro";
+GRANT SELECT ON b17.principals,b17.targets TO "$ao","$ro","$do";
 GRANT SELECT,INSERT,UPDATE ON b17.intents TO "$ao";
 GRANT SELECT ON b17.intents TO "$ro";
 GRANT UPDATE(status,registered_at,registration_key,backend_count) ON b17.intents TO "$ro";
@@ -109,8 +109,8 @@ CREATE FUNCTION b17.discover(p_role name,p_instance text)
 RETURNS TABLE(pid integer,started timestamptz,role_name name,dbid oid,dbname name)
 LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path=pg_catalog,b17 AS \$f\$
 BEGIN
- IF current_user<>'$do' OR session_user<>'$reg' THEN RAISE EXCEPTION 'B17_DISCOVERY_CALLER_DENIED' USING ERRCODE='42501'; END IF;
- IF p_instance<>'$instance' THEN RAISE EXCEPTION 'B17_INSTANCE_SCOPE_MISMATCH' USING ERRCODE='42501'; END IF;
+ IF current_user<>pg_get_userbyid((SELECT proowner FROM pg_catalog.pg_proc WHERE oid='b17.discover(name,text)'::regprocedure)) THEN RAISE EXCEPTION 'B17_DISCOVERY_CALLER_DENIED' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM b17.targets WHERE target_role=p_role AND instance_id=p_instance) THEN RAISE EXCEPTION 'B17_INSTANCE_SCOPE_MISMATCH' USING ERRCODE='42501'; END IF;
  RETURN QUERY SELECT a.pid,a.backend_start,a.usename,a.datid,a.datname
  FROM pg_catalog.pg_stat_activity a WHERE a.usename=p_role ORDER BY a.pid;
 END \$f\$;
@@ -122,7 +122,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,b17 SET ro
 DECLARE p b17.principals%ROWTYPE;i b17.intents%ROWTYPE;t b17.targets%ROWTYPE;n integer;
 BEGIN
  SELECT * INTO STRICT p FROM b17.principals WHERE login_role=session_user;
- IF p.kind<>'registrar' OR current_user<>'$ro' OR session_user<>'$reg' THEN RAISE EXCEPTION 'B17_REGISTRAR_REQUIRED' USING ERRCODE='42501'; END IF;
+ IF p.kind<>'registrar' OR current_user<>pg_get_userbyid((SELECT proowner FROM pg_catalog.pg_proc WHERE oid='b17.register(uuid,text)'::regprocedure)) THEN RAISE EXCEPTION 'B17_REGISTRAR_REQUIRED' USING ERRCODE='42501'; END IF;
  SELECT * INTO STRICT i FROM b17.intents WHERE intent_id=p_id FOR UPDATE;
  IF i.status='registered' THEN
   IF i.registration_key<>p_key THEN RAISE EXCEPTION 'B17_IDEMPOTENCY_CONFLICT' USING ERRCODE='22023'; END IF;
@@ -183,9 +183,9 @@ register(){ PGPASSWORD="$gp" psql -X -At -F '|' -v ON_ERROR_STOP=1 -h "$PGHOST" 
 
 id="$(request self-key-0001)"
 if PGPASSWORD="$sp" psql -X -h "$PGHOST" -U "$selfapp" -d "$PGDATABASE" -c "SELECT b17.approve('$id','invalid-digest')" >/dev/null 2>&1; then echo "B17 failure: same-principal self-approval" >&2; exit 1; fi
-if PGPASSWORD="$cp" psql -X -h "$PGHOST" -U "$cross" -d "$PGDATABASE" -c "SELECT b17.approve('$id')" >/dev/null 2>&1; then echo "B17 failure: cross-tenant approval" >&2; exit 1; fi
+if PGPASSWORD="$cp" psql -X -h "$PGHOST" -U "$cross" -d "$PGDATABASE" -c "SELECT b17.approve('$id','invalid-digest')" >/dev/null 2>&1; then echo "B17 failure: cross-tenant approval" >&2; exit 1; fi
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','unapproved-key')" >/dev/null 2>&1; then echo "B17 failure: unapproved registration" >&2; exit 1; fi
-digest="$(${String.raw`${admin[@]}`} -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$id'")"
+digest="$("${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$id'")"
 if PGPASSWORD="$ap" psql -X -h "$PGHOST" -U "$app" -d "$PGDATABASE" -c "SELECT b17.approve('$id','wrong-digest')" >/dev/null 2>&1; then echo "B17 failure: altered approval digest accepted" >&2; exit 1; fi
 approve "$id" "$digest" >/dev/null
 "\${admin[@]}" -c "UPDATE b17.intents SET environment='production' WHERE intent_id='$id'" >/dev/null
@@ -193,7 +193,7 @@ if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT *
 "\${admin[@]}" -c "UPDATE b17.intents SET environment='test',expires_at=clock_timestamp()-interval '1 second' WHERE intent_id='$id'" >/dev/null
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$id','expired-key')" >/dev/null 2>&1; then echo "B17 failure: expired intent accepted" >&2; exit 1; fi
 
-id="$(request runtime-key-0002)"; approve "$id" "$digest" >/dev/null
+id="$(request runtime-key-0002)"; digest="$("${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$id'")"; approve "$id" "$digest" >/dev/null
 result="$(register "$id" registration-key-0002)"
 IFS='|' read -r receipt n <<< "$result"
 [[ "$n" == "2" ]] || { echo "B17 failure: expected two discovered sessions, result=$result" >&2; exit 1; }
@@ -210,7 +210,7 @@ if "\${admin[@]}" -c "SET ROLE \"$so\"; INSERT INTO b17.queue VALUES(1,clock_tim
 
 # Force an error after queue insertion and intent claim, at the audit append.
 # The failed SECURITY DEFINER statement must roll back queue, intent claim and audit.
-rollback_id="$(request rollback-key-0003)"; approve "$rollback_id" >/dev/null
+rollback_id="$(request rollback-key-0003)"; rollback_digest="$("${admin[@]}" -At -c "SELECT action_digest FROM b17.intents WHERE intent_id='$rollback_id'")"; approve "$rollback_id" "$rollback_digest" >/dev/null
 "\${admin[@]}" -c "CREATE TRIGGER b17_force_audit_failure BEFORE INSERT ON b17.audit FOR EACH ROW EXECUTE FUNCTION b17.force_audit_failure()" >/dev/null
 if PGPASSWORD="$gp" psql -X -h "$PGHOST" -U "$reg" -d "$PGDATABASE" -c "SELECT * FROM b17.register('$rollback_id','rollback-registration-0003')" >/dev/null 2>&1; then
  echo "B17 failure: forced audit error did not abort registration" >&2; exit 1

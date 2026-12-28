@@ -136,8 +136,8 @@ BEGIN
     RAISE EXCEPTION 'B18D_CONNECTOR_COVERAGE_INCOMPLETE' USING ERRCODE='55000';
   END IF;
   v_receipt:=gen_random_uuid();
-  UPDATE $schema.instance_drain SET state='stable_drained',stable_receipt=v_receipt
-    WHERE instance_id=p_instance_id AND state='draining' AND generation=p_generation;
+  UPDATE $schema.instance_drain AS d SET state='stable_drained',stable_receipt=v_receipt
+    WHERE d.instance_id=p_instance_id AND d.state='draining' AND d.generation=p_generation;
   IF NOT FOUND THEN RAISE EXCEPTION 'B18D_STATE_TRANSITION_RACE' USING ERRCODE='40001'; END IF;
   state:='stable_drained'; stable_receipt:=v_receipt; RETURN NEXT;
 END

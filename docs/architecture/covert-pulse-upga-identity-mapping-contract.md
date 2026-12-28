@@ -603,6 +603,21 @@ If the claim adapter does not acquire the mission lock, this particular cycle is
 - GitHub code search on the repository default branch did not locate a concrete `claimMissionResume` implementation. This is not proof that no external composition adapter exists; the production composition root and deployment wiring still need inspection.
 - Therefore the immediate integration gate is to identify and review the exact adapter passed to `createGenshiLangGraphResumeController`, including the same PostgreSQL database/pool used by the permit and revocation writers.
 
+### Runtime composition trace — additional evidence
+
+The PR #629 changed-file inventory includes `lib/genshi/agents/evidence-brief-runtime.ts`, `lib/genshi/langgraph-mission-resume.mjs`, and composition/controller tests, but no concrete PostgreSQL `claimMissionResume` adapter or deployment composition root for that dependency.
+
+The runtime factory's input contract requires callers to supply `claimMissionResume`, `settleMissionResume`, and `acquireHumanApprovalExecutionPermit` as functions. It forwards those dependencies into the resume controller; it does not construct them from a PostgreSQL pool or repository itself.
+
+The composition test `scripts/test-genshi-evidence-brief-runtime-composition.cjs` supplies:
+- `claimMissionResume = async () => ({ claimed: true })`
+- `settleMissionResume = async () => ({ settled: true })`
+- `acquireHumanApprovalExecutionPermit = async () => ({ assertValid, release, signal })`, with no database interaction.
+
+The test verifies dependency forwarding and guarded runtime composition. It does not prove that a production composition root supplies PostgreSQL-backed implementations, uses the same database/pool as the approval writer, or follows a common lock order. The separate resume-controller tests exercise the controller with injected callbacks; they do not close this adapter gap.
+
+**Engineering conclusion:** the PR #629 runtime is a governed composition boundary, not a complete operational resume persistence implementation. The next required artifact is a concrete adapter contract/implementation (or an explicit external integration reference) for atomic claim, fenced settlement, and execution permit acquisition, together with a single-database identity/lock-order proof. Do not infer operational readiness from the factory's mandatory dependency checks.
+
 ### Candidate ordering to evaluate
 
 A promising design is to make resume claim and approval mutation follow the same outer order: **mission lock, then authority/RAIL lock(s)**. For resume, this may mean acquiring the mission lock in the claim transaction before acquiring the shared execution permit, completing the fenced claim only after permit validation, then committing before graph execution. The implementation must avoid holding a database transaction for the graph runtime, must safely roll back or recover the claim if permit acquisition fails, and must retain the permit through execution and settlement. This is a design candidate, not an approved implementation.

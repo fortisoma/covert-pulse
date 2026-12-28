@@ -53,7 +53,9 @@ function fixture() {
   const service = createRetentionGovernanceService({
     repository,
     clock: () => new Date("2026-07-02T12:00:00.000Z"),
-    idFactory: () => "generated-" + (++sequence)
+    idFactory: () => "generated-" + (++sequence),
+    verifyEvaluation: async ({ principal, evaluation: result }) =>
+      result?.tenantId === principal.tenantId && result?.status === "review_required"
   });
   return { service, state };
 }
@@ -90,6 +92,23 @@ test("creates only an opaque pending review from an eligible non-destructive eva
   assert.equal("delete" in review, false);
   assert.equal(state.events[0].eventType, "retention.review_created");
   assert.equal(state.events.length, 1);
+});
+
+
+test("requires an adapter-supplied verifier and rejects unverified evaluator output", async () => {
+  const repository = { withTenantTransaction: async () => { throw new Error("must not persist"); } };
+  assert.throws(() => createRetentionGovernanceService({
+    repository, idFactory: () => "id"
+  }), /verifyEvaluation is required/);
+  let verified = false;
+  const service = createRetentionGovernanceService({
+    repository,
+    idFactory: () => "id",
+    verifyEvaluation: async () => { verified = true; return false; }
+  });
+  await assert.rejects(service.createReview(proposer, candidateInput()),
+    { code: "RETENTION_EVALUATION_UNVERIFIED" });
+  assert.equal(verified, true);
 });
 
 test("rejects blocked, not-due, or destructive-authorised evaluator results", async () => {

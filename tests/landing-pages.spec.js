@@ -65,6 +65,19 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
     await expect(page.locator('script[src*="analytics"], script[src*="gtag"], script[src*="pixel"]')).toHaveCount(0);
   });
 
+  test("blocks native form submission even if the disabled button is bypassed", async ({ page }) => {
+    await page.goto(route);
+
+    await page.getByLabel("Full name REQUIRED").fill("Test Contact");
+    await page.getByLabel("Work email REQUIRED").fill("test@example.invalid");
+    await page.getByLabel("Company name REQUIRED").fill("Example Test Ltd");
+
+    await page.locator("#enquiry-form").evaluate((form) => form.requestSubmit());
+
+    await expect(page).toHaveURL(/revenue-leak-diagnostic\\/$/);
+    await expect(page.getByText(/FORM PREVIEW — ENQUIRY DELIVERY IS NOT CONNECTED YET/)).toBeVisible();
+  });
+
   test("provides a usable keyboard focus path", async ({ page }) => {
     await page.goto(route);
     await page.keyboard.press("Tab");

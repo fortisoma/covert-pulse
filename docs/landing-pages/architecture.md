@@ -1,6 +1,6 @@
 # COVERT PULSE — Landing-page architecture
 
-**Status:** LP-01 implemented on a feature branch with focused Playwright coverage added. Build/browser execution and production approval remain outstanding.
+**Status:** LP-01 implemented on a feature branch. Latest recorded push and pull-request CI workflows passed for head `047fdaa90e53502583cead6409dc9fd800463faa`; production approval, manual visual review and assistive-technology review remain outstanding.
 
 ## Product boundary
 
@@ -29,9 +29,9 @@ The Revenue Leak Diagnostic page uses a campaign-specific design language:
 
 The page's current CTA leads to explanatory content or the existing website. It is not a live lead-capture or payment path.
 
-### LP-01 verification coverage added (execution pending)
+### LP-01 automated verification
 
-`tests/landing-pages.spec.js` covers page title/metadata and heading structure, primary CTA navigation, in-page anchor integrity, the absence of unconfigured lead capture/tracking, keyboard focus visibility, reduced-motion handling and a 320px viewport overflow check. The repository quality workflow now includes the landing-page feature branch in its push filter. These tests have been committed but have not been executed in this environment; no build, browser, CI or accessibility pass is claimed.
+`tests/landing-pages.spec.js` covers page title/metadata and heading structure, primary CTA navigation, in-page anchor integrity, the absence of unconfigured lead capture/tracking, keyboard focus visibility, reduced-motion handling and a 320px viewport overflow check. The repository quality workflow now includes the landing-page feature branch in its push filter. The suite covers the checks above, including a same-origin request assertion. The latest recorded push and pull-request CI workflows both completed successfully, including dependency audit, production build and Chromium/Firefox/WebKit browser checks. Automated CI success is not a substitute for manual visual, keyboard and assistive-technology review.
 
 ## Shared rules
 
@@ -54,8 +54,8 @@ The page's current CTA leads to explanatory content or the existing website. It 
 
 ## Next increments
 
-1. Run `npm install`, `npm run build` and `npm test` locally on the feature branch; review failures and fix them.
-2. Complete manual LP-01 browser, accessibility and responsive verification.
+1. Complete manual LP-01 desktop, tablet and mobile visual review, plus keyboard and assistive-technology review.
+2. Reconcile the feature branch with the agreed base after PR #3 is integrated; do not merge without human approval.
 3. Build LP-02 with a distinct full-system commercial narrative.
 4. Build LP-03 and LP-04 around their respective problem-specific journeys.
 5. Introduce shared conversion infrastructure only after the actual enquiry workflow and privacy requirements are approved.

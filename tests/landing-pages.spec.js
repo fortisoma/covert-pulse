@@ -54,9 +54,9 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
 
     const form = page.getByRole("form", { name: "Revenue Leak Diagnostic enquiry" });
     await expect(form).toBeVisible();
-    await expect(page.getByLabel("Full name REQUIRED")).toBeRequired();
+    await expect(page.getByLabel("Full name REQUIRED")).toHaveAttribute("required", "");
     await expect(page.getByLabel("Work email REQUIRED")).toHaveAttribute("type", "email");
-    await expect(page.getByLabel("Company name REQUIRED")).toBeRequired();
+    await expect(page.getByLabel("Company name REQUIRED")).toHaveAttribute("required", "");
     await expect(page.getByLabel("Phone OPTIONAL")).toHaveAttribute("type", "tel");
     await expect(page.getByLabel("Team size OPTIONAL")).toBeVisible();
     await expect(page.getByLabel(/occasional COVERT PULSE insights/)).not.toBeChecked();

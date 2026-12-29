@@ -38,6 +38,20 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
     expect(brokenTargets).toEqual([]);
   });
 
+  test("does not load third-party resources", async ({ page }) => {
+    const thirdPartyRequests = [];
+    page.on("request", (request) => {
+      const requestUrl = new URL(request.url());
+      if (requestUrl.origin !== "http://127.0.0.1:4173") {
+        thirdPartyRequests.push(request.url());
+      }
+    });
+
+    await page.goto(route);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    expect(thirdPartyRequests).toEqual([]);
+  });
+
   test("does not pretend that lead capture or tracking is configured", async ({ page }) => {
     await page.goto(route);
 

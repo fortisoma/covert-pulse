@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createCommercialReportingService } from "./commercial-reporting.mjs";
+
+const owner = { tenantId: "tenant-a", userId: "user-a", role: "tenant_owner" };
+function fixture(row) {
+  let calls = 0;
+  const repository = {
+    async withTenantTransaction(principal, work) {
+      assert.equal(principal.tenantId, "tenant-a");
+      return work({ async getCommercialSummary() { calls += 1; return row; } });
+    }
+  };
+  return { service: createCommercialReportingService({ repository }), get calls() { return calls; } };
+}
+
+test("reports accepted value, invoiced value and cash collected as separate measures", async () => {
+  const f = fixture({
+    enquiry_count: "20", accepted_quote_count: "6", accepted_enquiry_count: "5",
+    accepted_quote_value_minor: "780000", invoice_count: "4",
+    invoiced_value_minor: "520000", gross_receipts_minor: "410000",
+    refunds_minor: "10000", net_collected_minor: "400000", outstanding_minor: "120000"
+  });
+  const summary = await f.service.summary(owner);
+  assert.deepEqual(summary, {
+    currency: "GBP", enquiryCount: 20, acceptedQuoteCount: 6, acceptedEnquiryCount: 5,
+    acceptedQuoteValueMinor: 780000, enquiryToAcceptedQuotePercent: 25,
+    invoiceCount: 4, invoicedValueMinor: 520000, grossReceiptsMinor: 410000,
+    refundsMinor: 10000, netCollectedMinor: 400000, outstandingMinor: 120000
+  });
+  assert.equal(f.calls, 1);
+});
+
+test("handles an empty tenant without dividing by zero", async () => {
+  const f = fixture({});
+  const summary = await f.service.summary(owner);
+  assert.equal(summary.enquiryCount, 0);
+  assert.equal(summary.enquiryToAcceptedQuotePercent, 0);
+  assert.equal(summary.netCollectedMinor, 0);
+});
+
+test("rejects unauthenticated and non-member roles", async () => {
+  const f = fixture({});
+  await assert.rejects(f.service.summary(null), error => error.code === "AUTHENTICATION_REQUIRED");
+  await assert.rejects(f.service.summary({ ...owner, role: "external" }), error => error.code === "FORBIDDEN");
+  assert.equal(f.calls, 0);
+});
+
+test("fails closed when aggregate totals are unsafe or ledger arithmetic is inconsistent", async () => {
+  const unsafe = fixture({ enquiry_count: "9007199254740992" });
+  await assert.rejects(unsafe.service.summary(owner), error => error.code === "REPORT_TOTAL_OUT_OF_RANGE");
+  const inconsistent = fixture({ gross_receipts_minor: "100", refunds_minor: "20", net_collected_minor: "90" });
+  await assert.rejects(inconsistent.service.summary(owner), error => error.code === "REPORTING_INVARIANT_VIOLATION");
+});

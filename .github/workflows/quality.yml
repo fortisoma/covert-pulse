@@ -1,10 +1,22 @@
-name: Website quality
+name: Website and platform quality
+
+concurrency:
+  # Push and pull_request events for the same branch must not cancel each
+  # other. A documentation push can otherwise terminate the PR's PostgreSQL
+  # and platform checks before they reach the new commit's tests.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 
 on:
   push:
-    branches: [main, design/opportunity-control-experience]
+    branches:
+      - main
+      - design/opportunity-control-experience
+      - feat/contractor-growth-platform-v1
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - design/opportunity-control-experience
 
 permissions:
   contents: read
@@ -20,13 +32,280 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
+      - name: Install website dependencies
         run: npm install
-      - name: Audit dependency tree
+      - name: Audit website dependency tree
         run: npm audit --audit-level=high
-      - name: Build production site
+      - name: Build production website
         run: npm run build
+      - name: Install platform application dependencies
+        run: npm --prefix apps/platform install
+      - name: Audit platform dependency tree
+        run: npm --prefix apps/platform audit --audit-level=high
+      - name: Typecheck platform application
+        run: npm --prefix apps/platform run typecheck
+      - name: Lint platform application
+        run: npm --prefix apps/platform run lint
+      - name: Test platform domain and repository
+        run: npm --prefix apps/platform test
+      - name: Build platform application
+        run: npm --prefix apps/platform run build
       - name: Install Chromium, Firefox and WebKit
         run: npx playwright install --with-deps chromium firefox webkit
-      - name: Run browser checks
+      - name: Run website browser checks
         run: npm test
+
+  postgres-tenant-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: covert_pulse_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d covert_pulse_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Apply platform schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/migrations/001_initial_tenant_schema.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/migrations/002_follow_up_tasks_and_activity.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/migrations/003_trusted_identity_lookup.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/migrations/004_quotes.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/migrations/005_invoices_and_payment_ledger.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/migrations/006_invoice_payment_idempotency.sql
+      - name: Verify tenant isolation and append-only audit
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/tests/tenant-isolation.sql
+      - name: Reproduce known security-boundary gaps (diagnostic only; not a security pass)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/tests/known-boundary-diagnostics.sql
+      - name: Prototype isolated PostgreSQL identities (disposable roles; not a production design)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test -f apps/platform/database/tests/isolated-identity-prototype.sql
+      - name: Prototype isolated PostgreSQL login identities (disposable credentials; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-login-prototype.sh
+      - name: Prototype active PostgreSQL session revocation (disposable superuser authority; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-revocation-prototype.sh
+      - name: Prototype multi-session PostgreSQL revocation (disposable superuser authority; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-multi-session-revocation-prototype.sh
+      - name: Set up Node for the real PostgreSQL pool prototype
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install platform PostgreSQL driver
+        run: npm --prefix apps/platform install --ignore-scripts --no-audit --no-fund
+      - name: Prototype node-postgres pool revocation (disposable superuser authority; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/isolated-identity-node-pool-revocation-prototype.mjs
+      - name: Prototype node-postgres revocation across independent pools (disposable superuser authority; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/isolated-identity-node-multi-pool-revocation-prototype.mjs
+      - name: Prototype identity provisioning and credential lifecycle (B14; disposable superuser authority only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-lifecycle-b14-prototype.sh
+      - name: Prototype scoped PostgreSQL backend termination API (B15; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-signal-api-b15-prototype.sh
+      - name: Prototype exact PostgreSQL backend-incarnation termination API (B16; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-signal-api-b16-prototype.sh
+
+      - name: Prototype trusted PostgreSQL runtime-principal registration (B17; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-identity-registration-b17-prototype.sh
+
+      - name: Prototype PostgreSQL runtime-principal login fence (B18; disposable CREATEROLE authority only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-runtime-principal-fence-b18-prototype.sh
+
+      - name: Prototype B18b ingress barrier and instance-scoped stable drain (one disposable connector only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-runtime-principal-ingress-barrier-b18b-prototype.sh
+
+      - name: Prototype authenticated generation-bound connector drain acknowledgements (B18d; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-runtime-principal-connector-ack-b18d-prototype.sh
+
+      - name: Prototype generation-bound connector inventory freeze (B18e; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-runtime-principal-inventory-freeze-b18e-prototype.sh
+
+      - name: Prototype unified authenticated connector drain authority (B18f; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/isolated-runtime-principal-unified-drain-b18f-prototype.sh
+
+      - name: Prototype transaction-scoped authority ordering (disposable semantics only; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/isolated-identity-authority-ordering-prototype.mjs
+      - name: Reproduce direct SQL authority-lock bypass (negative control; expected vulnerability reproduction)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/isolated-identity-authority-bypass-negative-control.mjs
+      - name: Prototype mandatory database API boundary (disposable roles; GUC provenance remains a negative control)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/tests/mandatory-database-api-boundary-prototype.sql
+      - name: Prototype authenticated login identity inside mandatory database API (B9; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/authenticated-login-api-b9-prototype.sh
+      - name: Prototype authenticated mutation and authority ordering (B10; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/authenticated-mutation-b10-prototype.mjs
+      - name: Prototype dual-control authority approval (B12; disposable roles only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/dual-control-authority-b12-prototype.mjs
+      - name: Prototype signed tenant-context verification (HMAC; disposable proof only)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/signed-context-hmac-prototype.mjs
+      - name: Prototype RLS-enforced authority fence (disposable roles; not a production design)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          node apps/platform/database/tests/isolated-identity-authority-fence-prototype.mjs
+      - name: Reproduce tenant suspension ordering gap (diagnostic only; not a security pass)
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: covert_pulse_test
+        run: |
+          bash apps/platform/database/tests/tenant-suspension-ordering-diagnostic.sh

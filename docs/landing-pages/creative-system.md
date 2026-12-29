@@ -9,7 +9,7 @@ The main website's Opportunity Control identity remains the parent brand foundat
 ## Shared brand foundations
 
 - COVERT PULSE wordmark and pulse mark.
-- LP-01 currently uses system font stacks (Arial/Helvetica for display and body; platform monospace for operational labels) to avoid third-party font requests. Reintroduce bundled local font files only if they can be included without external requests.
+- LP-01 uses system font stacks to avoid third-party font requests. Its paper, graphite, signal-orange and acid-lime palette, editorial hierarchy, grid motifs and process-panel language follow the COVERT PULSE Opportunity Control website. The campaign page retains a distinct conversion-focused composition rather than copying the homepage layout.
 - Graphite, mineral paper, signal orange and acid-lime palette.
 - Direct, commercially literate, practical voice.
 - No AI hype, fear marketing, fabricated proof or guaranteed revenue claims.

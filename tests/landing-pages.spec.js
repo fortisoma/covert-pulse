@@ -74,7 +74,7 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
 
     await page.locator("#enquiry-form").evaluate((form) => form.requestSubmit());
 
-    await expect(page).toHaveURL(/revenue-leak-diagnostic\\/$/);
+    await expect(page).toHaveURL(/revenue-leak-diagnostic\/$/);
     await expect(page.getByText(/FORM PREVIEW — ENQUIRY DELIVERY IS NOT CONNECTED YET/)).toBeVisible();
   });
 

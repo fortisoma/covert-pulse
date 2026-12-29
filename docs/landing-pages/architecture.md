@@ -29,9 +29,9 @@ The Revenue Leak Diagnostic page uses a campaign-specific design language:
 
 The page's current CTA leads to explanatory content or the existing website. It is not a live lead-capture or payment path.
 
-### LP-01 automated verification
+### LP-01 automated verification and brand alignment
 
-`tests/landing-pages.spec.js` covers page title/metadata and heading structure, primary CTA navigation, in-page anchor integrity, the absence of unconfigured lead capture/tracking, keyboard focus visibility, reduced-motion handling and a 320px viewport overflow check. The repository quality workflow now includes the landing-page feature branch in its push filter. The suite covers the checks above, including a same-origin request assertion. The latest recorded push and pull-request CI workflows both completed successfully, including dependency audit, production build and Chromium/Firefox/WebKit browser checks. Automated CI success is not a substitute for manual visual, keyboard and assistive-technology review.
+`tests/landing-pages.spec.js` covers page title/metadata and heading structure, primary CTA navigation, in-page anchor integrity, the absence of unconfigured lead capture/tracking, keyboard focus visibility, reduced-motion handling and a 320px viewport overflow check. The repository quality workflow now includes the landing-page feature branch in its push filter. The suite covers the checks above, including a same-origin request assertion. LP-01 uses the same COVERT PULSE colour tokens and visual language as the Opportunity Control homepage while retaining a distinct campaign-page information architecture. The latest recorded push and pull-request CI workflows both completed successfully, including dependency audit, production build and Chromium/Firefox/WebKit browser checks. Automated CI success is not a substitute for manual visual, keyboard and assistive-technology review.
 
 ## Shared rules
 

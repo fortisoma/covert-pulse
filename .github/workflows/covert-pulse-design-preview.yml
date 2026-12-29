@@ -22,8 +22,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: github-pages
-  cancel-in-progress: true
+  group: covert-pulse-pages-preview
+  cancel-in-progress: false
 
 jobs:
   build:

@@ -739,3 +739,53 @@ The SQL functions and RLS policies derive tenant/owner scope from authenticated 
 Do not write another claim/settlement adapter. Establish the canonical composition boundary and database identity first, then resolve the lock order across the existing repository, execution-permit provider and approval writer. Add real PostgreSQL 16 integration tests using dedicated expected login/effective-role identities and authenticated UPGA session binding. The test must reproduce the resume-permit → mission-lock and approval mission-lock → exclusive-authority/RAIL-lock interleaving with bounded timeouts, then prove the chosen ordering avoids the cycle without weakening revocation guarantees or fencing.
 
 No PREMA source, migration, runtime composition, production configuration or deployment was changed by this correction.
+
+
+## 26. Lock-order source trace and remediation constraints — 2026-12-29
+
+The exact PR #629 source was traced across the resume controller, PostgreSQL resume repository, execution-permit provider, approval writer and RAIL revocation ledger.
+
+### Confirmed source acquisition order
+
+**Human-approved resume path**
+1. `createGenshiLangGraphResumeController` calls `acquireHumanApprovalExecutionPermit` before `claimMissionResume`.
+2. The PostgreSQL execution-permit provider checks out a dedicated pool client and obtains shared session-level advisory locks for the canonical AUTHORITY and RAIL_DECISION keys (sorted numerically).
+3. It validates current approval state while holding those shared locks and retains the client/locks through graph execution and durable settlement.
+4. The existing `createGenshiPostgresMissionResumeRepository` claim path opens a separate pool transaction, then calls `prema_genshi_lock_approval_pending_v1(mission_id)` before the claim SQL function.
+
+**Approval submission path**
+1. The approval writer begins its transaction and binds the authenticated PREMA session.
+2. It obtains `prema_genshi_lock_approval_pending_v1(mission_id)`.
+3. It performs idempotency and mission/projection reads and writes.
+4. Its final authority-currentness check calls `acquireGenshiHumanApprovalRevocationLocks`, obtaining exclusive transaction-level AUTHORITY and RAIL_DECISION locks in sorted numeric order, retained through COMMIT.
+
+The shared execution locks and exclusive approval locks use the same canonical keys and PostgreSQL advisory lock conflict domain. The mission lock is a distinct transaction advisory lock.
+
+### Deadlock cycle supported by source
+
+If the resume controller is composed with these existing PostgreSQL providers against the same PostgreSQL lock domain, the following wait cycle is possible:
+
+- Resume session holds shared AUTHORITY/RAIL lock and its claim transaction waits for the mission lock.
+- Approval transaction holds the mission lock and waits for exclusive AUTHORITY/RAIL lock.
+
+This is no longer merely a hypothetical missing-adapter concern: the repository claim implementation and both sides of the conflicting acquisition order exist in reviewed source. However, the production composition and common database/pool identity remain unverified, and no two-session PostgreSQL reproduction has been run. Therefore classify it as a **source-confirmed conditional deadlock cycle; production occurrence and runtime composition unverified**. Do not state that a deadlock was observed or that the deployed system is affected.
+
+### Remediation constraints — no code change authorised by this review
+
+A simple reordering is not yet safe to implement:
+- Moving the approval writer's exclusive locks before the mission lock could align it with resume's AUTHORITY/RAIL-before-mission order, but every authority and RAIL revocation writer must be audited for cycles with mission/lifecycle locks and for consistent multi-key ordering.
+- Moving the resume claim before permit acquisition would remove the direct wait cycle, but creates a claimed RESUMING lease while authority/RAIL currentness is not yet protected. Permit acquisition failure then requires a safe, atomic release/rollback path that cannot overwrite cancellation, expiry, revocation or a competing recovery claim.
+- Holding a PostgreSQL transaction/mission lock across graph execution is not acceptable; the graph runtime must not keep a database transaction open.
+- Any fix must preserve the permit through execution and durable settlement, exact authority/RAIL revocation exclusion, lease-generation fencing, cancellation, uncertain-commit recovery, bounded waits and pool hygiene.
+
+### Required evidence before selecting the fix
+
+1. Identify the production composition root and prove whether claim, settlement, permit and approval writer share the same database and lock-key domain.
+2. Audit every call site of `acquireGenshiHumanApprovalRevocationLocks`, `prema_genshi_lock_approval_pending_v1`, and the RAIL decision lock helper, including authority revocation, RAIL revocation, approval, cancellation, recovery and lifecycle writers.
+3. Add a real PostgreSQL 16 two-session test with deterministic barriers: resume acquires shared execution locks; approval acquires mission lock; resume attempts mission lock; approval attempts exclusive execution lock. Assert bounded completion after the selected remediation and preserve a negative-control deadlock reproduction in an isolated disposable schema if PostgreSQL's deadlock detector is expected to report it.
+4. Add permutations for same and different missions, shared authority/different RAIL decisions, same RAIL decision/different missions, authority revocation, RAIL revocation, cancellation, lease expiry/recovery, rollback, connection loss and uncertain commit.
+5. Run the complete GENSHI validation and PostgreSQL 16 integration workflow on the exact combined head; inspect job logs and test assertions, not merely workflow wiring.
+
+The existing `langgraph-mission-resume-postgres.test.mjs` is a fake-client test. The GENSHI workflow runs it as a Node test, but the inspected workflow contains no dedicated live PostgreSQL resume-claim/settlement contention test. Existing live RAIL and authority lifecycle suites are relevant but do not prove this cross-domain lock-order interleaving.
+
+No PREMA source, SQL migration, runtime composition, production configuration or deployment was changed by this source trace.

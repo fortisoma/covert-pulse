@@ -49,14 +49,20 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
     expect(thirdPartyRequests).toEqual([]);
   });
 
-  test("does not pretend that lead capture or tracking is configured", async ({ page }) => {
+  test("shows the enquiry form fields without implying that submission is live", async ({ page }) => {
     await page.goto(route);
 
-    await expect(page.locator("form")).toHaveCount(0);
-    await expect(page.locator('input, textarea, select')).toHaveCount(0);
+    const form = page.getByRole("form");
+    await expect(form).toBeVisible();
+    await expect(page.getByLabel("Full name REQUIRED")).toBeRequired();
+    await expect(page.getByLabel("Work email REQUIRED")).toHaveAttribute("type", "email");
+    await expect(page.getByLabel("Company name REQUIRED")).toBeRequired();
+    await expect(page.getByLabel("Phone OPTIONAL")).toHaveAttribute("type", "tel");
+    await expect(page.getByLabel("Team size OPTIONAL")).toBeVisible();
+    await expect(page.getByLabel(/occasional COVERT PULSE insights/)).not.toBeChecked();
+    await expect(page.getByRole("button", { name: /REQUEST MY REVENUE LEAK DIAGNOSTIC/ })).toBeDisabled();
+    await expect(page.getByText(/FORM PREVIEW — ENQUIRY DELIVERY IS NOT CONNECTED YET/)).toBeVisible();
     await expect(page.locator('script[src*="analytics"], script[src*="gtag"], script[src*="pixel"]')).toHaveCount(0);
-    await expect(page.getByText("DIRECT DIAGNOSTIC ENQUIRY CHANNEL NOT YET CONFIGURED")).toBeVisible();
-    await expect(page.getByText(/No enquiry form, analytics or tracking is active on this page/)).toBeVisible();
   });
 
   test("provides a usable keyboard focus path", async ({ page }) => {

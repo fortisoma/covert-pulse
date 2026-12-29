@@ -51,7 +51,17 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
     await page.goto(route);
     await page.keyboard.press("Tab");
 
-    await expect(page.locator(":focus")).toHaveAttribute("aria-label", "COVERT PULSE main website");
+    const firstFocus = page.locator(":focus");
+    await expect(firstFocus).toHaveAttribute("aria-label", "COVERT PULSE main website");
+    await expect(firstFocus).toHaveCSS("outline-style", "solid");
+    await expect(firstFocus).toHaveCSS("outline-width", "3px");
+  });
+
+  test("respects reduced-motion preferences", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(route);
+
+    await expect(page.locator("html")).toHaveCSS("scroll-behavior", "auto");
   });
 
   test("does not overflow a narrow 320px viewport", async ({ page }) => {

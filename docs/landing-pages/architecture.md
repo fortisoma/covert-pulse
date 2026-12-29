@@ -1,6 +1,6 @@
 # COVERT PULSE — Landing-page architecture
 
-**Status:** LP-01 implemented on the feature branch. The latest PR quality workflow passed for head `f27fe90977c603c93d62a5b979e92e5e469e9524` (dependency audit, production build, and Chromium/Firefox/WebKit browser checks). CRM form creation, live submission, manual visual review, assistive-technology review, merge and production publication remain outstanding.
+**Status:** LP-01 is implemented on the feature branch. The latest PR quality workflow passed for head `d01fec1ffca4e68171db47b1cf62332cbdf5390c` (dependency audit, production build, and Chromium/Firefox/WebKit browser checks). CRM form creation, live submission, manual visual review, assistive-technology review, merge and production publication remain outstanding.
 
 ## Product boundary
 
@@ -76,10 +76,10 @@ The latest PR quality run completed successfully: dependency audit, production b
 ## HubSpot integration checkpoint — 29 December 2026
 
 - The HubSpot account is connected to the workspace and its lead-generation goal is configured.
-- The portal form lookup returned an authoritative empty result: there are currently **zero HubSpot forms**.
+- The latest portal form lookup returned an authoritative empty result: there are currently **zero HubSpot forms**.
 - The available HubSpot connector can inspect existing forms but does not expose a form-creation action. Create the form in HubSpot's Marketing > Forms interface.
 - Required form fields: first name, last name, work email and company. Optional fields: phone and team size. Marketing opt-in must remain separate and unchecked by default.
 - After creation, use the form's official embed code or form GUID/portal ID to complete the site integration. Do not fabricate identifiers or place private access tokens in client-side code.
 - Until the form exists, the page preview remains disabled and no personal data is collected.
-- Latest quality run: [run 52612450531](https://github.com/fortisoma/covert-pulse/actions/runs/52612450531), completed successfully for commit `f27fe90977c603c93d62a5b979e92e5e469e9524`.
+- Latest quality run: [run 52613936319](https://github.com/fortisoma/covert-pulse/actions/runs/52613936319), completed successfully for commit `d01fec1ffca4e68171db47b1cf62332cbdf5390c`.
 - PR #7 remains open and unmerged: [LP-01 enquiry form](https://github.com/fortisoma/covert-pulse/pull/7).

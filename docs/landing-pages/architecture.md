@@ -25,13 +25,13 @@ The Revenue Leak Diagnostic page uses a campaign-specific design language:
 - A single problem-led narrative: commercial journey → common friction → diagnostic outputs → audience fit → method → next step.
 - No fabricated testimonials, client logos, case studies, benchmarks or revenue promises.
 - Explicit distinction between proposed diagnostic outputs and approved commercial scope.
-- No lead form, analytics or personal-data collection while the enquiry channel and privacy/consent requirements remain unconfigured.
+- A visible enquiry-form preview with name, work email and company required; phone and team size optional; separate unchecked marketing opt-in. Submission remains disabled until CRM delivery and privacy requirements are configured and verified.
 
-The page's current CTA leads to explanatory content or the existing website. It is not a live lead-capture or payment path.
+The hero CTA leads to the enquiry form. The form is currently a non-submitting preview: its submit control is disabled, no personal data is transmitted, and no live lead-capture or payment path is claimed.
 
 ### LP-01 automated verification and brand alignment
 
-`tests/landing-pages.spec.js` covers page title/metadata and heading structure, primary CTA navigation, in-page anchor integrity, the absence of unconfigured lead capture/tracking, keyboard focus visibility, reduced-motion handling and a 320px viewport overflow check. The repository quality workflow now includes the landing-page feature branch in its push filter. The suite covers the checks above, including a same-origin request assertion. LP-01 uses the same COVERT PULSE colour tokens and visual language as the Opportunity Control homepage while retaining a distinct campaign-page information architecture. The latest recorded push and pull-request CI workflows both completed successfully, including dependency audit, production build and Chromium/Firefox/WebKit browser checks. Automated CI success is not a substitute for manual visual, keyboard and assistive-technology review.
+`tests/landing-pages.spec.js` covers page title/metadata and heading structure, primary CTA navigation, in-page anchor integrity, the visible but disabled enquiry-form preview and absence of tracking, keyboard focus visibility, reduced-motion handling and a 320px viewport overflow check. The repository quality workflow now includes the landing-page feature branch in its push filter. The suite covers the checks above, including a same-origin request assertion. LP-01 uses the same COVERT PULSE colour tokens and visual language as the Opportunity Control homepage while retaining a distinct campaign-page information architecture. The latest recorded push and pull-request CI workflows both completed successfully, including dependency audit, production build and Chromium/Firefox/WebKit browser checks. Automated CI success is not a substitute for manual visual, keyboard and assistive-technology review.
 
 ## Shared rules
 
@@ -39,14 +39,15 @@ The page's current CTA leads to explanatory content or the existing website. It 
 2. Keep page-specific layout, narrative, proof hierarchy and CTA strategy independent.
 3. Use one clearly defined primary conversion objective per page.
 4. Make each claim traceable to evidence; label illustrative models and assumptions.
-5. Do not add tracking, cookies, external integrations or personal-data collection without explicit privacy and consent review.
+5. Do not enable form submission, tracking, cookies or external integrations until the CRM destination, privacy notice, lawful basis, consent wording, retention and handling ownership have been reviewed and verified.
 6. Keep all commercial terms, service availability and commitments accurate and approved.
 7. Test responsive layouts, keyboard access, reduced motion, metadata, build output and route availability.
 
 ## Release gates
 
 - Approve diagnostic scope, deliverables, timing, pricing and terms.
-- Configure and verify a real enquiry channel and its handling/ownership process.
+- Connect the approved CRM destination (HubSpot is the recommended starting option), configure the form mapping and email notifications, and verify a real test submission end to end.
+- Publish a complete privacy notice and confirm lawful basis, retention, data handling and separate optional marketing consent before enabling collection.
 - Complete privacy notice, lawful-basis and consent review before collecting personal data or adding non-essential tracking.
 - Complete manual desktop/tablet/mobile and assistive-technology review.
 - Verify every built route and metadata in the published preview.

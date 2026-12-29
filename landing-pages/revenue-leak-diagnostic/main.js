@@ -1,20 +1,6 @@
-const links = document.querySelectorAll('a[href^="#"]');
-for (const link of links) {
-  link.addEventListener("click", (event) => {
-    const target = document.querySelector(link.getAttribute("href"));
-    if (!target) return;
-
-    event.preventDefault();
-
-    // Keep native fragment navigation semantics (deep links, history and URL state)
-    // while retaining the page's reduced-motion-aware scroll treatment.
-    window.history.pushState(null, "", link.getAttribute("href"));
-    target.scrollIntoView({
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-      block: "start"
-    });
-  });
-}
+// In-page navigation intentionally uses native anchor behaviour.
+// This preserves fragment URLs, browser history, keyboard activation and deep links.
+// Reduced-motion-aware scrolling is handled by the page stylesheet.
 
 // This page intentionally has no data-collection form or analytics. The enquiry channel
 // remains unconfigured; do not collect or transmit personal information until approved.

@@ -789,3 +789,47 @@ A simple reordering is not yet safe to implement:
 The existing `langgraph-mission-resume-postgres.test.mjs` is a fake-client test. The GENSHI workflow runs it as a Node test, but the inspected workflow contains no dedicated live PostgreSQL resume-claim/settlement contention test. Existing live RAIL and authority lifecycle suites are relevant but do not prove this cross-domain lock-order interleaving.
 
 No PREMA source, SQL migration, runtime composition, production configuration or deployment was changed by this source trace.
+
+
+## 27. PostgreSQL 16 live-test coverage correction and revocation lock-order audit — 2026-12-29
+
+### Correction: the resume repository has a real PostgreSQL 16 live test, and CI wires it
+
+The earlier statement that no live PostgreSQL resume repository test existed was incorrect. The exact PR #629 tree contains `scripts/test-genshi-mission-resume-postgres-live.test.mjs`. The exact PR #629 `.github/workflows/ci.yml` runs it in the step named `GENSHI durable mission-resume leases and crash reconciliation against PostgreSQL 16`, supplying both `PREMA_GENSHI_RESUME_POSTGRES_RUNTIME_URL` and `PREMA_GENSHI_RESUME_POSTGRES_OWNER_OTHER_URL`.
+
+The live test uses actual `pg.Pool` connections and verifies: claim succeeds with fence generation 1; a competing unexpired claim fails; same mission identifier is hidden from another owner; expiry is discovered; ordinary claim cannot bypass checkpoint reconciliation; recovery advances generation and restores PAUSED/INTERRUPTED projection; the next claim advances generation again; stale worker settlement is rejected; exact settlement succeeds; changed-checkpoint replay is rejected; exact replay is idempotent; terminal approval projection retains original decision/checkpoint identity.
+
+This is genuine PostgreSQL 16 adapter and lease/recovery coverage, not a fake-client-only test. It does **not** orchestrate the execution-permit shared advisory locks against the approval writer's mission lock and exclusive advisory locks. It therefore does not settle the cross-path lock-order question.
+
+### Existing live revocation coverage
+
+The exact PR #629 tree also contains live PostgreSQL 16 tests for RAIL decision revocation and human-authority lifecycle. The RAIL live test verifies permit/revocation serialization on the canonical RAIL advisory key, both ordering outcomes, lock timeout, rollback and connection loss. The human-authority live test verifies that a permit blocks authority revocation, and a combined permit blocks both authority and RAIL revocation until release. It also tests final RAIL revalidation and rollback.
+
+These tests prove the individual revocation/permit boundaries and are wired into `.github/workflows/genshi-validation.yml`. They do not combine the resume repository's mission lock with the approval writer's mission-lock-then-exclusive-authority/RAIL sequence.
+
+### Authority revocation ordering refinement
+
+The PostgreSQL human-authority lifecycle repository acquires the canonical exclusive AUTHORITY and RAIL_DECISION revocation locks immediately after beginning/binding its transaction, before its idempotency row lock and authority projection `FOR UPDATE`. Its lifecycle path does not acquire the GENSHI mission approval-pending lock. The RAIL ledger acquires its exclusive RAIL_DECISION advisory transaction lock before updating the RAIL ledger row; it does not acquire the mission lock.
+
+Thus, the direct source-supported wait cycle currently identified is specifically between:
+- resume: shared AUTHORITY/RAIL execution permit → mission approval-pending lock; and
+- approval submission: mission approval-pending lock → exclusive AUTHORITY/RAIL currentness locks.
+
+The reviewed authority and RAIL revocation writers acquire the execution-domain locks first and do not then request the mission lock. No reverse mission-lock dependency was found in these reviewed revocation paths. This narrows the known cycle; it does not prove that every other lifecycle, cancellation, checkpoint or external composition path is free of a reverse dependency.
+
+### Updated evidence classification
+
+- PostgreSQL 16 resume claim/settlement/recovery test: **implemented and wired in CI**.
+- PostgreSQL 16 authority and RAIL revocation/permit tests: **implemented and wired in GENSHI validation**.
+- Combined resume-permit ↔ approval-writer mission-lock interleaving: **not yet tested**.
+- Production runtime composition using the same database and canonical lock keys: **not verified**.
+- Potential deadlock: **source-confirmed conditional cycle; live reproduction not yet established**.
+- CI execution result: workflow wiring is verified from source; this review has not established that the exact PR #629 workflow run completed green.
+
+### Next test should close the actual remaining gap
+
+Add a focused PostgreSQL 16 two-session integration test using deterministic barriers and the existing canonical lock helpers. It should force the resume permit to hold the shared authority/RAIL locks, have the approval transaction hold the mission lock, let the resume claim wait for the mission lock, and then have approval request the exclusive authority/RAIL locks. Capture the PostgreSQL deadlock outcome under a bounded timeout. After selecting and implementing the safe lock order, convert this into a regression test asserting bounded completion, preserved revocation exclusion, lease fencing and no transaction held across graph execution.
+
+Do not duplicate the existing resume or revocation test suites. Extend their real database fixture/role setup where practical, and retain all existing coverage.
+
+No PREMA source, SQL migration, workflow, production configuration or deployment was changed by this documentation update.

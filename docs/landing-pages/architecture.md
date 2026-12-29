@@ -59,3 +59,12 @@ The page's current CTA leads to explanatory content or the existing website. It 
 3. Build LP-02 with a distinct full-system commercial narrative.
 4. Build LP-03 and LP-04 around their respective problem-specific journeys.
 5. Introduce shared conversion infrastructure only after the actual enquiry workflow and privacy requirements are approved.
+
+
+## Preview integration — 29 December 2026
+
+- LP-01 was merged into `design/opportunity-control-experience` under owner approval (PR #5; merge commit `c78cf7312711e636b4345165607d18e612264712`).
+- The intended public preview path is `/covert-pulse/landing-pages/revenue-leak-diagnostic/`.
+- The GitHub Pages publisher concurrency configuration has been stabilised in the default branch (PR #6; merge commit `6169137a78c909245836f27c45e00514ac5cc4ee`).
+- The design-preview publication must still complete successfully and the nested URL must be checked before it is presented as live.
+- PR #3 remains open and draft; no merge to `main` of the homepage redesign or landing-page content has occurred.

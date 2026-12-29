@@ -1,6 +1,6 @@
 # COVERT PULSE — Landing-page architecture
 
-**Status:** LP-01 implemented on a feature branch. Latest recorded push and pull-request CI workflows passed for head `047fdaa90e53502583cead6409dc9fd800463faa`; production approval, manual visual review and assistive-technology review remain outstanding.
+**Status:** LP-01 implemented on the feature branch. The latest PR quality workflow passed for head `f27fe90977c603c93d62a5b979e92e5e469e9524` (dependency audit, production build, and Chromium/Firefox/WebKit browser checks). CRM form creation, live submission, manual visual review, assistive-technology review, merge and production publication remain outstanding.
 
 ## Product boundary
 
@@ -10,7 +10,7 @@ The main COVERT PULSE website remains the brand, authority and platform overview
 
 | ID | Route | Audience intent | Primary objective | Status |
 |---|---|---|---|---|
-| LP-01 | `/landing-pages/revenue-leak-diagnostic/` | Wants to understand where commercial opportunities stall | Explain diagnostic and qualify interest | Implemented as first experience; enquiry channel not configured |
+| LP-01 | `/landing-pages/revenue-leak-diagnostic/` | Wants to understand where commercial opportunities stall | Explain diagnostic and qualify interest | Implemented on feature branch; CRM delivery pending |
 | LP-02 | `/landing-pages/commercial-growth-system/` | Wants a broader, joined-up growth operating system | Explain the full service proposition | Planned |
 | LP-03 | `/landing-pages/lead-recovery/` | Has missed or poorly followed-up enquiries | Explain lead capture, response and follow-up improvement | Planned |
 | LP-04 | `/landing-pages/quotation-recovery/` | Has quotes that receive no clear next action | Explain quotation pipeline and recovery process | Planned |
@@ -31,7 +31,9 @@ The hero CTA leads to the enquiry form. The form is currently a non-submitting p
 
 ### LP-01 automated verification and brand alignment
 
-`tests/landing-pages.spec.js` covers page title/metadata and heading structure, primary CTA navigation, in-page anchor integrity, the visible but disabled enquiry-form preview and absence of tracking, keyboard focus visibility, reduced-motion handling and a 320px viewport overflow check. The repository quality workflow now includes the landing-page feature branch in its push filter. The suite covers the checks above, including a same-origin request assertion. LP-01 uses the same COVERT PULSE colour tokens and visual language as the Opportunity Control homepage while retaining a distinct campaign-page information architecture. The latest recorded push and pull-request CI workflows both completed successfully, including dependency audit, production build and Chromium/Firefox/WebKit browser checks. Automated CI success is not a substitute for manual visual, keyboard and assistive-technology review.
+`tests/landing-pages.spec.js` covers page title/metadata and heading structure, primary CTA navigation, in-page anchor integrity, the visible but disabled enquiry-form preview and absence of tracking, keyboard focus visibility, reduced-motion handling and a 320px viewport overflow check. The suite includes a same-origin request assertion. LP-01 uses the same COVERT PULSE colour tokens and visual language as the Opportunity Control homepage while retaining a distinct campaign-page information architecture.
+
+The latest PR quality run completed successfully: dependency audit, production build, browser installation and browser checks all passed across Chromium, Firefox and WebKit. Automated CI success is not a substitute for manual visual, keyboard and assistive-technology review.
 
 ## Shared rules
 
@@ -46,9 +48,11 @@ The hero CTA leads to the enquiry form. The form is currently a non-submitting p
 ## Release gates
 
 - Approve diagnostic scope, deliverables, timing, pricing and terms.
-- Connect the approved CRM destination (HubSpot is the recommended starting option), configure the form mapping and email notifications, and verify a real test submission end to end.
+- Create the HubSpot form and map fields, source attribution and consent correctly.
+- Connect the website to the HubSpot form using HubSpot's official embed or an approved server-side integration. Never expose a private HubSpot access token in browser JavaScript.
+- Configure and verify new-enquiry notifications and contact creation/update behaviour.
+- Run a controlled end-to-end test submission and verify the contact record, field values, source and consent state in HubSpot.
 - Publish a complete privacy notice and confirm lawful basis, retention, data handling and separate optional marketing consent before enabling collection.
-- Complete privacy notice, lawful-basis and consent review before collecting personal data or adding non-essential tracking.
 - Complete manual desktop/tablet/mobile and assistive-technology review.
 - Verify every built route and metadata in the published preview.
 - Human approval required before merge or production deployment.
@@ -61,11 +65,21 @@ The hero CTA leads to the enquiry form. The form is currently a non-submitting p
 4. Build LP-03 and LP-04 around their respective problem-specific journeys.
 5. Introduce shared conversion infrastructure only after the actual enquiry workflow and privacy requirements are approved.
 
-
 ## Preview integration — 29 December 2026
 
 - LP-01 was merged into `design/opportunity-control-experience` under owner approval (PR #5; merge commit `c78cf7312711e636b4345165607d18e612264712`).
 - The intended public preview path is `/covert-pulse/landing-pages/revenue-leak-diagnostic/`.
 - The GitHub Pages publisher concurrency configuration has been stabilised in the default branch (PR #6; merge commit `6169137a78c909245836f27c45e00514ac5cc4ee`).
-- The design-preview publication must still complete successfully and the nested URL must be checked before it is presented as live.
+- The GitHub Pages publication and nested URL must be checked before being presented as live.
 - PR #3 remains open and draft; no merge to `main` of the homepage redesign or landing-page content has occurred.
+
+## HubSpot integration checkpoint — 29 December 2026
+
+- The HubSpot account is connected to the workspace and its lead-generation goal is configured.
+- The portal form lookup returned an authoritative empty result: there are currently **zero HubSpot forms**.
+- The available HubSpot connector can inspect existing forms but does not expose a form-creation action. Create the form in HubSpot's Marketing > Forms interface.
+- Required form fields: first name, last name, work email and company. Optional fields: phone and team size. Marketing opt-in must remain separate and unchecked by default.
+- After creation, use the form's official embed code or form GUID/portal ID to complete the site integration. Do not fabricate identifiers or place private access tokens in client-side code.
+- Until the form exists, the page preview remains disabled and no personal data is collected.
+- Latest quality run: [run 52612450531](https://github.com/fortisoma/covert-pulse/actions/runs/52612450531), completed successfully for commit `f27fe90977c603c93d62a5b979e92e5e469e9524`.
+- PR #7 remains open and unmerged: [LP-01 enquiry form](https://github.com/fortisoma/covert-pulse/pull/7).

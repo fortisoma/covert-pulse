@@ -56,6 +56,7 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
     await expect(page.locator('input, textarea, select')).toHaveCount(0);
     await expect(page.locator('script[src*="analytics"], script[src*="gtag"], script[src*="pixel"]')).toHaveCount(0);
     await expect(page.getByText("DIRECT DIAGNOSTIC ENQUIRY CHANNEL NOT YET CONFIGURED")).toBeVisible();
+    await expect(page.getByText(/No enquiry form, analytics or tracking is active on this page/)).toBeVisible();
   });
 
   test("provides a usable keyboard focus path", async ({ page }) => {

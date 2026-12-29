@@ -9,7 +9,7 @@ The main website's Opportunity Control identity remains the parent brand foundat
 ## Shared brand foundations
 
 - COVERT PULSE wordmark and pulse mark.
-- Space Grotesk display typography, DM Sans body typography, DM Mono operational labels.
+- LP-01 currently uses system font stacks (Arial/Helvetica for display and body; platform monospace for operational labels) to avoid third-party font requests. Reintroduce bundled local font files only if they can be included without external requests.
 - Graphite, mineral paper, signal orange and acid-lime palette.
 - Direct, commercially literate, practical voice.
 - No AI hype, fear marketing, fabricated proof or guaranteed revenue claims.

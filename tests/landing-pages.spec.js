@@ -78,6 +78,32 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
     await expect(page.getByText(/FORM PREVIEW — ENQUIRY DELIVERY IS NOT CONNECTED YET/)).toBeVisible();
   });
 
+  test("keeps preview form entries local and clears them on reload", async ({ page }) => {
+    const submittedRequests = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET" && request.method() !== "HEAD") {
+        submittedRequests.push({ method: request.method(), url: request.url() });
+      }
+    });
+
+    await page.goto(route);
+    await page.getByLabel("Full name REQUIRED").fill("Preview Only");
+    await page.getByLabel("Work email REQUIRED").fill("preview@example.invalid");
+    await page.getByLabel("Company name REQUIRED").fill("Preview Company");
+
+    const storage = await page.evaluate(() => ({
+      local: window.localStorage.length,
+      session: window.sessionStorage.length
+    }));
+    expect(storage).toEqual({ local: 0, session: 0 });
+    expect(submittedRequests).toEqual([]);
+
+    await page.reload();
+    await expect(page.getByLabel("Full name REQUIRED")).toHaveValue("");
+    await expect(page.getByLabel("Work email REQUIRED")).toHaveValue("");
+    await expect(page.getByLabel("Company name REQUIRED")).toHaveValue("");
+  });
+
   test("provides a usable keyboard focus path", async ({ page }) => {
     await page.goto(route);
     await page.keyboard.press("Tab");

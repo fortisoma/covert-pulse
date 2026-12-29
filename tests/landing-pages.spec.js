@@ -19,11 +19,11 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
   test("keeps its primary action within the diagnostic narrative", async ({ page }) => {
     await page.goto(route);
 
-    const primaryAction = page.getByRole("link", { name: "Explore the diagnostic" });
-    await expect(primaryAction).toHaveAttribute("href", "#what-you-get");
+    const primaryAction = page.getByRole("link", { name: "Request your diagnostic conversation" });
+    await expect(primaryAction).toHaveAttribute("href", "#enquiry-form");
     await primaryAction.click();
-    await expect(page).toHaveURL(/#what-you-get$/);
-    await expect(page.getByRole("heading", { name: /Find the friction/ })).toBeVisible();
+    await expect(page).toHaveURL(/#enquiry-form$/);
+    await expect(page.getByRole("form", { name: "Revenue Leak Diagnostic enquiry" })).toBeVisible();
   });
 
   test("keeps all in-page links connected to real sections", async ({ page }) => {
@@ -49,14 +49,59 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
     expect(thirdPartyRequests).toEqual([]);
   });
 
-  test("does not pretend that lead capture or tracking is configured", async ({ page }) => {
+  test("shows the enquiry form fields without implying that submission is live", async ({ page }) => {
     await page.goto(route);
 
-    await expect(page.locator("form")).toHaveCount(0);
-    await expect(page.locator('input, textarea, select')).toHaveCount(0);
+    const form = page.getByRole("form", { name: "Revenue Leak Diagnostic enquiry" });
+    await expect(form).toBeVisible();
+    await expect(page.getByLabel("Full name REQUIRED")).toHaveAttribute("required", "");
+    await expect(page.getByLabel("Work email REQUIRED")).toHaveAttribute("type", "email");
+    await expect(page.getByLabel("Company name REQUIRED")).toHaveAttribute("required", "");
+    await expect(page.getByLabel("Phone OPTIONAL")).toHaveAttribute("type", "tel");
+    await expect(page.getByLabel("Team size OPTIONAL")).toBeVisible();
+    await expect(page.getByLabel(/occasional COVERT PULSE insights/)).not.toBeChecked();
+    await expect(page.getByRole("button", { name: /REQUEST MY REVENUE LEAK DIAGNOSTIC/ })).toBeDisabled();
+    await expect(page.getByText(/FORM PREVIEW — ENQUIRY DELIVERY IS NOT CONNECTED YET/)).toBeVisible();
     await expect(page.locator('script[src*="analytics"], script[src*="gtag"], script[src*="pixel"]')).toHaveCount(0);
-    await expect(page.getByText("DIRECT DIAGNOSTIC ENQUIRY CHANNEL NOT YET CONFIGURED")).toBeVisible();
-    await expect(page.getByText(/No enquiry form, analytics or tracking is active on this page/)).toBeVisible();
+  });
+
+  test("blocks native form submission even if the disabled button is bypassed", async ({ page }) => {
+    await page.goto(route);
+
+    await page.getByLabel("Full name REQUIRED").fill("Test Contact");
+    await page.getByLabel("Work email REQUIRED").fill("test@example.invalid");
+    await page.getByLabel("Company name REQUIRED").fill("Example Test Ltd");
+
+    await page.locator("#enquiry-form").evaluate((form) => form.requestSubmit());
+
+    await expect(page).toHaveURL(/revenue-leak-diagnostic\/$/);
+    await expect(page.getByText(/FORM PREVIEW — ENQUIRY DELIVERY IS NOT CONNECTED YET/)).toBeVisible();
+  });
+
+  test("keeps preview form entries local and clears them on reload", async ({ page }) => {
+    const submittedRequests = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET" && request.method() !== "HEAD") {
+        submittedRequests.push({ method: request.method(), url: request.url() });
+      }
+    });
+
+    await page.goto(route);
+    await page.getByLabel("Full name REQUIRED").fill("Preview Only");
+    await page.getByLabel("Work email REQUIRED").fill("preview@example.invalid");
+    await page.getByLabel("Company name REQUIRED").fill("Preview Company");
+
+    const storage = await page.evaluate(() => ({
+      local: window.localStorage.length,
+      session: window.sessionStorage.length
+    }));
+    expect(storage).toEqual({ local: 0, session: 0 });
+    expect(submittedRequests).toEqual([]);
+
+    await page.reload();
+    await expect(page.getByLabel("Full name REQUIRED")).toHaveValue("");
+    await expect(page.getByLabel("Work email REQUIRED")).toHaveValue("");
+    await expect(page.getByLabel("Company name REQUIRED")).toHaveValue("");
   });
 
   test("provides a usable keyboard focus path", async ({ page }) => {
@@ -87,6 +132,6 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
 
     expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewportWidth);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Explore the diagnostic" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Request your diagnostic conversation" })).toBeVisible();
   });
 });

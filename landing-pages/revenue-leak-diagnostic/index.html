@@ -28,7 +28,7 @@
         <h1>Good work can be lost <em>between the steps.</em></h1>
         <p class="hero-lede">You win attention. Enquiries arrive. Quotes go out. But when follow-up is inconsistent and ownership is unclear, valuable opportunities can quietly lose momentum.</p>
         <p class="hero-promise">See where your enquiry-to-contract journey is working — and where it needs attention.</p>
-        <a class="primary-cta" href="#what-you-get">Explore the diagnostic <span>↘</span></a>
+        <a class="primary-cta" href="#enquiry-form">Request your diagnostic conversation <span>↘</span></a>
         <div class="hero-foot"><span class="status-dot"></span><span>BUILT FOR INDEPENDENT UK CLEANING CONTRACTORS</span><span class="foot-divider">/</span><span>GROWING TEAMS</span></div>
       </div>
       <aside class="hero-panel" aria-label="Illustrative opportunity journey">
@@ -93,13 +93,49 @@
     </section>
 
     <section class="closing section-pad" id="availability">
-      <div class="closing-inner">
+      <div class="closing-inner closing-form-wrap">
         <div class="eyebrow light"><i></i> YOUR NEXT STEP</div>
         <h2>Start with a clearer<br><em>commercial picture.</em></h2>
-        <p>Explore the diagnostic scope and decide whether a structured review makes sense for your business.</p>
-        <a class="primary-cta" href="../../#diagnostic">Explore COVERT PULSE <span>↗</span></a>
-        <div class="availability-note"><span class="status-dot"></span><span>DIRECT DIAGNOSTIC ENQUIRY CHANNEL NOT YET CONFIGURED</span></div>
-        <p class="no-commitment">No enquiry form, analytics or tracking is active on this page. No purchase or delivery commitment is being offered here.</p>
+        <p>This preview shows the details a future diagnostic enquiry will request. It is not connected to an inbox or CRM, so anything you enter here is not sent to COVERT PULSE or stored by this page.</p>
+        <form class="enquiry-form" id="enquiry-form" aria-label="Revenue Leak Diagnostic enquiry" aria-describedby="form-status form-privacy">
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="contact-name">Full name <span>REQUIRED</span></label>
+              <input id="contact-name" name="name" type="text" autocomplete="name" required />
+            </div>
+            <div class="form-field">
+              <label for="contact-email">Work email <span>REQUIRED</span></label>
+              <input id="contact-email" name="email" type="email" autocomplete="email" required />
+            </div>
+            <div class="form-field form-field-wide">
+              <label for="company-name">Company name <span>REQUIRED</span></label>
+              <input id="company-name" name="company" type="text" autocomplete="organization" required />
+            </div>
+            <div class="form-field">
+              <label for="contact-phone">Phone <span>OPTIONAL</span></label>
+              <input id="contact-phone" name="phone" type="tel" autocomplete="tel" />
+            </div>
+            <div class="form-field">
+              <label for="team-size">Team size <span>OPTIONAL</span></label>
+              <select id="team-size" name="team_size">
+                <option value="">Select team size</option>
+                <option value="1-4">1–4 people</option>
+                <option value="5-10">5–10 people</option>
+                <option value="11-20">11–20 people</option>
+                <option value="21-30">21–30 people</option>
+                <option value="31-50">31–50 people</option>
+                <option value="51+">51+ people</option>
+              </select>
+            </div>
+          </div>
+          <p class="form-privacy" id="form-privacy">We’ll use the details you provide to assess and respond to this enquiry. Please do not include sensitive or confidential information. A complete privacy notice must be published before submissions are enabled.</p>
+          <label class="marketing-consent" for="marketing-consent">
+            <input id="marketing-consent" name="marketing_consent" type="checkbox" value="yes" />
+            <span>I’d also like to receive occasional COVERT PULSE insights and updates. I can opt out at any time.</span>
+          </label>
+          <button class="form-submit" type="submit" disabled aria-disabled="true">REQUEST MY REVENUE LEAK DIAGNOSTIC <span>↗</span></button>
+          <p class="form-status" id="form-status" role="status">FORM PREVIEW — NOT CONNECTED. SUBMISSION IS DISABLED. INFORMATION ENTERED HERE IS NOT SENT OR STORED BY THIS PAGE.</p>
+        </form>
       </div>
     </section>
   </main>

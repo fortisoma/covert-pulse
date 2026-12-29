@@ -39,16 +39,13 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
   });
 
   test("does not load third-party resources", async ({ page }) => {
-    const thirdPartyRequests = [];
-    page.on("request", (request) => {
-      const requestUrl = new URL(request.url());
-      if (requestUrl.origin !== "http://127.0.0.1:4173") {
-        thirdPartyRequests.push(request.url());
-      }
-    });
+    const requestUrls = [];
+    page.on("request", (request) => requestUrls.push(request.url()));
 
     await page.goto(route);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const pageOrigin = new URL(page.url()).origin;
+    const thirdPartyRequests = requestUrls.filter((url) => new URL(url).origin !== pageOrigin);
     expect(thirdPartyRequests).toEqual([]);
   });
 

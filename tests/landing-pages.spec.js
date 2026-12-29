@@ -19,11 +19,11 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
   test("keeps its primary action within the diagnostic narrative", async ({ page }) => {
     await page.goto(route);
 
-    const primaryAction = page.getByRole("link", { name: "Explore the diagnostic" });
-    await expect(primaryAction).toHaveAttribute("href", "#what-you-get");
+    const primaryAction = page.getByRole("link", { name: "Request your diagnostic conversation" });
+    await expect(primaryAction).toHaveAttribute("href", "#enquiry-form");
     await primaryAction.click();
-    await expect(page).toHaveURL(/#what-you-get$/);
-    await expect(page.getByRole("heading", { name: /Find the friction/ })).toBeVisible();
+    await expect(page).toHaveURL(/#enquiry-form$/);
+    await expect(page.getByRole("form", { name: "Revenue Leak Diagnostic enquiry" })).toBeVisible();
   });
 
   test("keeps all in-page links connected to real sections", async ({ page }) => {
@@ -52,7 +52,7 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
   test("shows the enquiry form fields without implying that submission is live", async ({ page }) => {
     await page.goto(route);
 
-    const form = page.getByRole("form");
+    const form = page.getByRole("form", { name: "Revenue Leak Diagnostic enquiry" });
     await expect(form).toBeVisible();
     await expect(page.getByLabel("Full name REQUIRED")).toBeRequired();
     await expect(page.getByLabel("Work email REQUIRED")).toHaveAttribute("type", "email");
@@ -93,6 +93,6 @@ test.describe("Revenue Leak Diagnostic landing page", () => {
 
     expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewportWidth);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Explore the diagnostic" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Request your diagnostic conversation" })).toBeVisible();
   });
 });

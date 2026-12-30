@@ -350,6 +350,37 @@ try {
   assert.equal(secondTenantRefunds, 2500);
   assert.equal(secondTenantGross - secondTenantRefunds, 500);
 
+  const concurrentReceiptRefund = await Promise.allSettled([
+    invoiceService.recordReceipt(secondTenantPrincipal, {
+      invoiceId: secondTenantInvoice.data.id,
+      amountMinor: 1000,
+      reference: "SECOND-TENANT-CONCURRENT-RECEIPT",
+      paymentMethod: "bank_transfer",
+      idempotencyKey: "second-tenant-concurrent-receipt-" + randomUUID()
+    }),
+    invoiceService.refundReceipt(secondTenantPrincipal, {
+      invoiceId: secondTenantInvoice.data.id,
+      receiptId: secondTenantReceipt.payment.id,
+      amountMinor: 500,
+      reference: "SECOND-TENANT-CONCURRENT-REFUND",
+      idempotencyKey: "second-tenant-concurrent-refund-" + randomUUID()
+    })
+  ]);
+  assert.equal(concurrentReceiptRefund.filter(result => result.status === "fulfilled").length, 2,
+    "a valid receipt and refund against the same invoice must both serialize successfully");
+  const concurrentLedger = await repository.withTenantTransaction(secondTenantPrincipal,
+    tx => tx.listInvoicePayments(secondTenantInvoice.data.id));
+  const concurrentGross = concurrentLedger.filter(entry => entry.entryType === "receipt")
+    .reduce((sum, entry) => sum + entry.amountMinor, 0);
+  const concurrentRefundTotal = concurrentLedger.filter(entry => entry.entryType === "refund")
+    .reduce((sum, entry) => sum + entry.amountMinor, 0);
+  assert.equal(concurrentGross, 4000);
+  assert.equal(concurrentRefundTotal, 3000);
+  assert.equal(concurrentGross - concurrentRefundTotal, 1000);
+  const reconciledConcurrentInvoice = await invoiceService.get(secondTenantPrincipal, secondTenantInvoice.data.id);
+  assert.equal(reconciledConcurrentInvoice.status, "partially_paid",
+    "serialized receipt/refund operations must leave the invoice status aligned with net collected cash");
+
   await assert.rejects(
     invoiceService.refundReceipt(servicePrincipal, {
       invoiceId: secondTenantInvoice.data.id,
@@ -372,10 +403,10 @@ try {
     enquiryToAcceptedQuotePercent: 100,
     invoiceCount: 1,
     invoicedValueMinor: 9000,
-    grossReceiptsMinor: 3000,
-    refundsMinor: 2500,
-    netCollectedMinor: 500,
-    outstandingMinor: 8500
+    grossReceiptsMinor: 4000,
+    refundsMinor: 3000,
+    netCollectedMinor: 1000,
+    outstandingMinor: 8000
   });
 
   console.log("PASS: authenticated route resolves real PostgreSQL membership and creates one tenant-scoped invoice.");
@@ -388,6 +419,7 @@ try {
   console.log("PASS: a second tenant's accepted quote, partially paid invoice and receipt are excluded from the first tenant's commercial summary.");
   console.log("PASS: second-tenant invoice and payment activity remain isolated from the first tenant's commercial summary.");
   console.log("PASS: concurrent refunds serialize against the invoice and cannot collectively exceed the original receipt.");
+  console.log("PASS: concurrent receipt and refund operations serialize to a reconciled net balance and invoice status.");
   console.log("PASS: cross-origin mutation is rejected before invoice creation.");
   console.log("NOTE: immutable fixtures remain in this disposable CI database by design.");
 } finally {

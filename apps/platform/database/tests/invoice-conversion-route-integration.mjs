@@ -381,6 +381,50 @@ try {
   assert.equal(reconciledConcurrentInvoice.status, "partially_paid",
     "serialized receipt/refund operations must leave the invoice status aligned with net collected cash");
 
+  const concurrentReceiptKey = "second-tenant-concurrent-idempotent-receipt-" + randomUUID();
+  const concurrentReceiptInput = {
+    invoiceId: secondTenantInvoice.data.id,
+    amountMinor: 500,
+    reference: "SECOND-TENANT-IDEMPOTENT-RECEIPT",
+    paymentMethod: "bank_transfer",
+    idempotencyKey: concurrentReceiptKey
+  };
+  const sameKeyReceipts = await Promise.all([
+    invoiceService.recordReceipt(secondTenantPrincipal, concurrentReceiptInput),
+    invoiceService.recordReceipt(secondTenantPrincipal, concurrentReceiptInput)
+  ]);
+  assert.deepEqual(sameKeyReceipts.map(result => result.replayed).sort(), [false, true],
+    "concurrent identical receipt requests must create once and replay once");
+  assert.equal(sameKeyReceipts[0].payment.id, sameKeyReceipts[1].payment.id,
+    "concurrent receipt retries must resolve to the same ledger entry");
+
+  const concurrentRefundKey = "second-tenant-concurrent-idempotent-refund-" + randomUUID();
+  const concurrentRefundInput = {
+    invoiceId: secondTenantInvoice.data.id,
+    receiptId: sameKeyReceipts[0].payment.id,
+    amountMinor: 200,
+    reference: "SECOND-TENANT-IDEMPOTENT-REFUND",
+    idempotencyKey: concurrentRefundKey
+  };
+  const sameKeyRefunds = await Promise.all([
+    invoiceService.refundReceipt(secondTenantPrincipal, concurrentRefundInput),
+    invoiceService.refundReceipt(secondTenantPrincipal, concurrentRefundInput)
+  ]);
+  assert.deepEqual(sameKeyRefunds.map(result => result.replayed).sort(), [false, true],
+    "concurrent identical refund requests must create once and replay once");
+  assert.equal(sameKeyRefunds[0].refund.id, sameKeyRefunds[1].refund.id,
+    "concurrent refund retries must resolve to the same ledger entry");
+
+  const idempotentLedger = await repository.withTenantTransaction(secondTenantPrincipal,
+    tx => tx.listInvoicePayments(secondTenantInvoice.data.id));
+  const idempotentGross = idempotentLedger.filter(entry => entry.entryType === "receipt")
+    .reduce((sum, entry) => sum + entry.amountMinor, 0);
+  const idempotentRefunds = idempotentLedger.filter(entry => entry.entryType === "refund")
+    .reduce((sum, entry) => sum + entry.amountMinor, 0);
+  assert.equal(idempotentGross, 4500);
+  assert.equal(idempotentRefunds, 3200);
+  assert.equal(idempotentGross - idempotentRefunds, 1300);
+
   await assert.rejects(
     invoiceService.refundReceipt(servicePrincipal, {
       invoiceId: secondTenantInvoice.data.id,
@@ -403,10 +447,10 @@ try {
     enquiryToAcceptedQuotePercent: 100,
     invoiceCount: 1,
     invoicedValueMinor: 9000,
-    grossReceiptsMinor: 4000,
-    refundsMinor: 3000,
-    netCollectedMinor: 1000,
-    outstandingMinor: 8000
+    grossReceiptsMinor: 4500,
+    refundsMinor: 3200,
+    netCollectedMinor: 1300,
+    outstandingMinor: 7700
   });
 
   console.log("PASS: authenticated route resolves real PostgreSQL membership and creates one tenant-scoped invoice.");
@@ -420,6 +464,7 @@ try {
   console.log("PASS: second-tenant invoice and payment activity remain isolated from the first tenant's commercial summary.");
   console.log("PASS: concurrent refunds serialize against the invoice and cannot collectively exceed the original receipt.");
   console.log("PASS: concurrent receipt and refund operations serialize to a reconciled net balance and invoice status.");
+  console.log("PASS: concurrent same-key receipt and refund retries create one ledger entry and replay the original result.");
   console.log("PASS: cross-origin mutation is rejected before invoice creation.");
   console.log("NOTE: immutable fixtures remain in this disposable CI database by design.");
 } finally {

@@ -99,6 +99,7 @@ try {
 
   console.log("PASS: migration 007 rejects duplicate accepted history atomically, preserves rows on rollback, and applies with a single accepted quotation.");
 } finally {
+  try { await client.query("ROLLBACK"); } catch {}
   if (seeded) {
     try {
       await client.query("BEGIN");

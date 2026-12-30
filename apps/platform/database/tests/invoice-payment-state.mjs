@@ -10,7 +10,6 @@ if (!/(test|disposable|ci)/i.test(databaseName)) throw new Error("Refusing to ru
 const pool = new pg.Pool({ connectionString: databaseUrl, max: 2, application_name: "covert-pulse-invoice-payment-state-test" });
 const ids = { tenant: randomUUID(), user: randomUUID(), enquiry: randomUUID(), otherEnquiry: randomUUID() };
 const client = await pool.connect();
-let seeded = false;
 
 async function expectSqlState(sql, values, expectedCode, label) {
   const savepoint = "expected_failure_" + randomUUID().replaceAll("-", "");
@@ -65,10 +64,6 @@ try {
   for (const [id,email] of [[ids.enquiry,"payment-state-a@example.test"],[ids.otherEnquiry,"payment-state-b@example.test"]]) {
     await client.query("INSERT INTO enquiries (id,tenant_id,contact_name,email,status,created_by) VALUES ($1,$2,'Payment Test',$3,'contacted',$4)", [id,ids.tenant,email,ids.user]);
   }
-  await client.query("COMMIT");
-  seeded = true;
-
-  await client.query("BEGIN");
   const draft = await createInvoice("PAY-DRAFT");
   await expectSqlState(
     `INSERT INTO invoice_payments (tenant_id,invoice_id,entry_type,amount_minor,recorded_by,received_at)
@@ -90,7 +85,10 @@ try {
   await client.query("UPDATE invoices SET status='partially_paid',version=version+1 WHERE id=$1",[invoice]);
   await expectSqlState("UPDATE invoices SET amount_minor=11000 WHERE id=$1",[invoice],"23514","invoice amount is immutable after payment activity");
   await expectSqlState("UPDATE invoices SET enquiry_id=$2 WHERE id=$1",[invoice,ids.otherEnquiry],"23514","invoice enquiry basis is immutable after payment activity");
-  await expectSqlState("UPDATE invoices SET status='void' WHERE id=$1",[invoice],"23514","payment-bearing invoice cannot be voided");
+  await expectDeferredFailure(
+    () => client.query("UPDATE invoices SET status='void' WHERE id=$1",[invoice]),
+    "payment-bearing invoice cannot be voided"
+  );
   await expectDeferredFailure(
     () => client.query("UPDATE invoices SET status='paid' WHERE id=$1",[invoice]),
     "paid status without full ledger settlement is rejected"
@@ -107,6 +105,13 @@ try {
   await client.query("UPDATE invoices SET status='paid',version=version+1 WHERE id=$1",[fullyPaid]);
   await client.query("SET CONSTRAINTS invoices_payment_state_consistency, invoice_payments_state_consistency IMMEDIATE");
   await client.query("SET CONSTRAINTS invoices_payment_state_consistency, invoice_payments_state_consistency DEFERRED");
+  const paidRefund = await addEntry(fullyPaid,"refund",1000,(await client.query(
+    "SELECT id FROM invoice_payments WHERE tenant_id=$1 AND invoice_id=$2 AND entry_type='receipt'",
+    [ids.tenant,fullyPaid]
+  )).rows[0].id);
+  await client.query("UPDATE invoices SET status='partially_paid',version=version+1 WHERE id=$1",[fullyPaid]);
+  await client.query("SET CONSTRAINTS invoices_payment_state_consistency, invoice_payments_state_consistency IMMEDIATE");
+  await client.query("SET CONSTRAINTS invoices_payment_state_consistency, invoice_payments_state_consistency DEFERRED");
 
   await expectDeferredFailure(
     async () => {
@@ -116,26 +121,12 @@ try {
     "paid status without any ledger entries is rejected"
   );
 
-  await client.query("COMMIT");
+  await client.query("SET CONSTRAINTS invoices_payment_state_consistency, invoice_payments_state_consistency IMMEDIATE");
   console.log("PASS: payment eligibility, immutable invoice basis, and deferred invoice/ledger state consistency.");
 } finally {
+  // The disposable fixture is deliberately rolled back as one transaction.
+  // This also preserves the append-only payment ledger; no cleanup DELETE is attempted.
   try { await client.query("ROLLBACK"); } catch {}
-  if (seeded) {
-    try {
-      await client.query("BEGIN");
-      await client.query("DELETE FROM invoice_payments WHERE tenant_id=$1",[ids.tenant]);
-      await client.query("DELETE FROM invoices WHERE tenant_id=$1",[ids.tenant]);
-      await client.query("DELETE FROM enquiries WHERE tenant_id=$1",[ids.tenant]);
-      await client.query("DELETE FROM tenant_memberships WHERE tenant_id=$1",[ids.tenant]);
-      await client.query("DELETE FROM app_users WHERE id=$1",[ids.user]);
-      await client.query("DELETE FROM tenants WHERE id=$1",[ids.tenant]);
-      await client.query("COMMIT");
-    } catch (error) {
-      try { await client.query("ROLLBACK"); } catch {}
-      console.error("Fixture cleanup failed:",error);
-      throw error;
-    }
-  }
   client.release();
   await pool.end();
 }

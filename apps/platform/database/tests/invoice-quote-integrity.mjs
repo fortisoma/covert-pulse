@@ -80,7 +80,7 @@ try {
   await insertQuote({ id: ids.quoteAccepted, enquiryId: ids.enquiryA, status: "accepted", issuedAt: new Date(), decidedAt: new Date() });
   await insertQuote({ id: ids.quoteIssued, enquiryId: ids.enquiryA, status: "issued", issuedAt: new Date() });
   await insertQuote({ id: ids.quoteSuperseded, enquiryId: ids.enquiryA, status: "superseded", issuedAt: new Date(), supersededAt: new Date() });
-  await insertQuote({ id: ids.quoteConcurrent, enquiryId: ids.enquiryA, status: "accepted", issuedAt: new Date(), decidedAt: new Date() });
+  await insertQuote({ id: ids.quoteConcurrent, enquiryId: ids.enquiryB, status: "accepted", issuedAt: new Date(), decidedAt: new Date() });
   await client.query("COMMIT");
   seeded = true;
 
@@ -153,7 +153,7 @@ try {
           (tenant_id,enquiry_id,quote_id,reference,description,amount_minor,created_by)
          VALUES ($1,$2,$3,$4,'Concurrent invoice conversion',12000,$5)
          RETURNING id`,
-        [ids.tenant, ids.enquiryA, ids.quoteConcurrent, reference, ids.user]
+        [ids.tenant, ids.enquiryB, ids.quoteConcurrent, reference, ids.user]
       );
       await contender.query("COMMIT");
       return { status: "created", id: result.rows[0].id };

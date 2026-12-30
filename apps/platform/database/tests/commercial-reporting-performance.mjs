@@ -8,6 +8,8 @@ const databaseName = decodeURIComponent(new URL(databaseUrl).pathname.slice(1));
 if (!/(test|disposable|ci)/i.test(databaseName)) throw new Error("Refusing to run: database name must contain test, disposable or ci.");
 const rowCount = Number(process.env.CP_REPORTING_BENCHMARK_ROWS ?? 1500);
 if (!Number.isSafeInteger(rowCount) || rowCount < 100 || rowCount > 5000) throw new Error("CP_REPORTING_BENCHMARK_ROWS must be between 100 and 5000.");
+const comparisonCycles = Number(process.env.CP_REPORTING_BENCHMARK_CYCLES ?? 3);
+if (!Number.isSafeInteger(comparisonCycles) || comparisonCycles < 2 || comparisonCycles > 5) throw new Error("CP_REPORTING_BENCHMARK_CYCLES must be between 2 and 5.");
 
 const pool = new pg.Pool({ connectionString: databaseUrl, max: 1, application_name: "covert-pulse-commercial-reporting-performance" });
 
@@ -102,21 +104,71 @@ try {
   ];
   const measure = async () => {
     const runs = [];
-    let lastPlan;
+    const plans = [];
     for (let i = 0; i < 7; i++) {
       const result = await client.query("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+reportingSql, [tenantId]);
-      lastPlan = result.rows[0]["QUERY PLAN"][0];
-      if (i > 0) runs.push(lastPlan["Execution Time"]);
+      const plan = result.rows[0]["QUERY PLAN"][0];
+      if (i > 0) { runs.push(plan["Execution Time"]); plans.push(plan); }
     }
-    return { medianExecutionTimeMs: [...runs].sort((x,y)=>x-y)[Math.floor(runs.length/2)], planningTimeMs: lastPlan["Planning Time"], plan: lastPlan };
+    const sorted = [...runs].sort((x,y)=>x-y);
+    const median = sorted[Math.floor(sorted.length/2)];
+    const nodes = [];
+    const visit = node => {
+      if (!node || typeof node !== "object") return;
+      if (node["Node Type"]) nodes.push(node);
+      for (const value of Object.values(node)) {
+        if (Array.isArray(value)) value.forEach(visit);
+        else if (value && typeof value === "object") visit(value);
+      }
+    };
+    for (const plan of plans) visit(plan.Plan);
+    return {
+      medianExecutionTimeMs: median,
+      minExecutionTimeMs: sorted[0],
+      maxExecutionTimeMs: sorted[sorted.length-1],
+      medianPlanningTimeMs: [...plans.map(p=>p["Planning Time"])].sort((x,y)=>x-y)[Math.floor(plans.length/2)],
+      sharedHitBlocks: nodes.reduce((sum,n)=>sum+(n["Shared Hit Blocks"]??0),0),
+      sharedReadBlocks: nodes.reduce((sum,n)=>sum+(n["Shared Read Blocks"]??0),0),
+      heapFetches: nodes.reduce((sum,n)=>sum+(n["Heap Fetches"]??0),0),
+      plan: plans[plans.length-1]
+    };
   };
-  const indexed = await measure();
-  for (const name of indexNames) await client.query("DROP INDEX "+name);
-  for (const table of ["quotes","invoices","invoice_payments"]) await client.query("ANALYZE "+table);
-  const unindexed = await measure();
-  for (const definition of indexDefinitions) await client.query(definition);
-  for (const table of ["quotes","invoices","invoice_payments"]) await client.query("ANALYZE "+table);
-  const restored = await measure();
+  const phaseResults = [];
+  for (let cycle = 1; cycle <= comparisonCycles; cycle++) {
+    if (cycle > 1) {
+      for (const table of ["quotes","invoices","invoice_payments"]) await client.query("ANALYZE "+table);
+    }
+    const indexed = await measure();
+    for (const name of indexNames) await client.query("DROP INDEX "+name);
+    for (const table of ["quotes","invoices","invoice_payments"]) await client.query("ANALYZE "+table);
+    const unindexed = await measure();
+    for (const definition of indexDefinitions) await client.query(definition);
+    for (const table of ["quotes","invoices","invoice_payments"]) await client.query("ANALYZE "+table);
+    const restored = await measure();
+    phaseResults.push({cycle,indexed,unindexed,restored});
+  }
+  const medianOf = values => [...values].sort((x,y)=>x-y)[Math.floor(values.length/2)];
+  const summarize = key => ({
+    medianExecutionTimeMs: medianOf(phaseResults.map(r=>r[key].medianExecutionTimeMs)),
+    minCycleMedianMs: Math.min(...phaseResults.map(r=>r[key].medianExecutionTimeMs)),
+    maxCycleMedianMs: Math.max(...phaseResults.map(r=>r[key].medianExecutionTimeMs)),
+    medianPlanningTimeMs: medianOf(phaseResults.map(r=>r[key].medianPlanningTimeMs)),
+    medianSharedHitBlocks: medianOf(phaseResults.map(r=>r[key].sharedHitBlocks)),
+    medianSharedReadBlocks: medianOf(phaseResults.map(r=>r[key].sharedReadBlocks)),
+    medianHeapFetches: medianOf(phaseResults.map(r=>r[key].heapFetches))
+  });
+  const indexedSummary = summarize("indexed");
+  const unindexedSummary = summarize("unindexed");
+  const restoredSummary = summarize("restored");
+  const indexScanStatus = phaseResults.map(({indexed,restored}) => {
+    const hasPaymentIndex = result => {
+      const nodes=[]; const walk=n=>{if(!n||typeof n!=="object")return;if(n["Node Type"])nodes.push(n);for(const v of Object.values(n)){if(Array.isArray(v))v.forEach(walk);else if(v&&typeof v==="object")walk(v);}};
+      walk(result.plan.Plan);
+      return nodes.some(n=>n["Node Type"]==="Index Only Scan"&&n["Index Name"]==="invoice_payments_reporting_cover_idx");
+    };
+    return {indexed:hasPaymentIndex(indexed),restored:hasPaymentIndex(restored)};
+  });
+  assert.ok(indexScanStatus.every(s=>s.indexed&&s.restored),"payment covering index must be selected before and after every restoration");
 
   const totals = (await client.query(reportingSql,[tenantId])).rows[0];
   assert.equal(Number(totals.enquiry_count),rowCount);
@@ -126,29 +178,16 @@ try {
   assert.equal(Number(totals.net_collected_minor),rowCount*2500);
   assert.equal(Number(totals.outstanding_minor),rowCount*7500);
 
-  const scanNodes = [];
-  const visit = node => {
-    if (!node || typeof node !== "object") return;
-    if (node["Node Type"]) scanNodes.push({type:node["Node Type"],relation:node["Relation Name"]??null,index:node["Index Name"]??null,actualRows:node["Actual Rows"]??null,sharedHitBlocks:node["Shared Hit Blocks"]??0,sharedReadBlocks:node["Shared Read Blocks"]??0});
-    for (const value of Object.values(node)) { if (Array.isArray(value)) value.forEach(visit); else if (value && typeof value === "object") visit(value); }
-  };
-  visit(indexed.plan.Plan);
-  const indexedPaymentIndexUsed = scanNodes.some(node => node.type === "Index Only Scan" && node.index === "invoice_payments_reporting_cover_idx");
-  assert.equal(indexedPaymentIndexUsed,true,"payment covering index should be selected in indexed benchmark");
-  assert.ok(restored.plan,"reporting plan must remain available after index restoration");
-  console.log("PASS: identical multi-tenant fixture reconciled before and after dropping/restoring reporting indexes.");
+  const indexedPaymentIndexUsed = indexScanStatus.every(s=>s.indexed);
+  const restoredPaymentIndexUsed = indexScanStatus.every(s=>s.restored);
+  console.log("PASS: identical multi-tenant fixture reconciled across repeated indexed/unindexed/restored comparisons.");
   console.log(JSON.stringify({
-    rowsPerEntity:rowCount,tenantCount,totalRowsPerTable:rowCount*tenantCount,
-    indexedMedianExecutionTimeMs:indexed.medianExecutionTimeMs,
-    unindexedMedianExecutionTimeMs:unindexed.medianExecutionTimeMs,
-    restoredMedianExecutionTimeMs:restored.medianExecutionTimeMs,
-    indexedPlanningTimeMs:indexed.planningTimeMs,
-    unindexedPlanningTimeMs:unindexed.planningTimeMs,
+    rowsPerEntity:rowCount,tenantCount,totalRowsPerTable:rowCount*tenantCount,comparisonCycles,
+    indexed:indexedSummary,unindexed:unindexedSummary,restored:restoredSummary,
+    indexedImprovementPercent:Number(((unindexedSummary.medianExecutionTimeMs-indexedSummary.medianExecutionTimeMs)/unindexedSummary.medianExecutionTimeMs*100).toFixed(2)),
     indexedPaymentCoveringIndexUsed:indexedPaymentIndexUsed,
-    restoredPaymentCoveringIndexUsed: (() => { const nodes=[]; const walk=n=>{if(!n||typeof n!=="object")return;if(n["Node Type"])nodes.push(n);for(const v of Object.values(n)){if(Array.isArray(v))v.forEach(walk);else if(v&&typeof v==="object")walk(v);}};walk(restored.plan.Plan);return nodes.some(n=>n["Node Type"]==="Index Only Scan"&&n["Index Name"]==="invoice_payments_reporting_cover_idx");})(),
-    indexedPlan:indexed.plan.Plan,
-    unindexedPlan:unindexed.plan.Plan,
-    restoredPlan:restored.plan.Plan
+    restoredPaymentCoveringIndexUsed:restoredPaymentIndexUsed,
+    cycleResults:phaseResults.map(r=>({cycle:r.cycle,indexedMedianMs:r.indexed.medianExecutionTimeMs,unindexedMedianMs:r.unindexed.medianExecutionTimeMs,restoredMedianMs:r.restored.medianExecutionTimeMs}))
   }));
 
 } finally {

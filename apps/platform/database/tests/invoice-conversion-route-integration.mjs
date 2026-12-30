@@ -137,6 +137,20 @@ try {
   assert.equal(firstReceipt.outstandingMinor, 7000);
   assert.equal(firstReceipt.replayed, false);
 
+  await assert.rejects(
+    invoiceService.recordReceipt(
+      servicePrincipal,
+      {
+        invoiceId: firstBody.data.id,
+        amountMinor: 7001,
+        reference: "OVERPAYMENT",
+        paymentMethod: "bank_transfer",
+        idempotencyKey: "receipt-overpayment-" + randomUUID()
+      }
+    ),
+    error => error.code === "OVERPAYMENT" && error.status === 409
+  );
+
   const secondReceipt = await invoiceService.recordReceipt(
     servicePrincipal,
     {
@@ -160,19 +174,6 @@ try {
   assert.equal(receiptReplay.payment.id, firstReceipt.payment.id);
   assert.equal(receiptReplay.netReceivedMinor, 12000);
   assert.equal(receiptReplay.outstandingMinor, 0);
-
-  await assert.rejects(
-    invoiceService.recordReceipt(
-      servicePrincipal,
-      {
-        invoiceId: firstBody.data.id,
-        amountMinor: 1,
-        reference: "OVERPAYMENT",
-        idempotencyKey: "receipt-overpayment-" + randomUUID()
-      }
-    ),
-    error => error.code === "OVERPAYMENT" && error.status === 409
-  );
 
   const crossOrigin = await send(payload, { origin: "https://attacker.example" });
   assert.equal(crossOrigin.status, 403);

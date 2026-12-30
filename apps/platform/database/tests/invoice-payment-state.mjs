@@ -105,7 +105,7 @@ try {
   await client.query("UPDATE invoices SET status='paid',version=version+1 WHERE id=$1",[fullyPaid]);
   await client.query("SET CONSTRAINTS invoices_payment_state_consistency, invoice_payments_state_consistency IMMEDIATE");
   await client.query("SET CONSTRAINTS invoices_payment_state_consistency, invoice_payments_state_consistency DEFERRED");
-  const paidRefund = await addEntry(fullyPaid,"refund",1000,(await client.query(
+  await addEntry(fullyPaid,"refund",1000,(await client.query(
     "SELECT id FROM invoice_payments WHERE tenant_id=$1 AND invoice_id=$2 AND entry_type='receipt'",
     [ids.tenant,fullyPaid]
   )).rows[0].id);

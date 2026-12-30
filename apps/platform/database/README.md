@@ -32,6 +32,6 @@ The commercial reporting service reads a single tenant-scoped aggregate inside t
   - `CP_DISPOSABLE_DATABASE_URL=postgres://.../covert_pulse_test node apps/platform/database/tests/invoice-quote-integrity.mjs`
   - `psql -v ON_ERROR_STOP=1 ... -f apps/platform/database/migrations/009_invoice_payment_state_consistency.sql`
   - `CP_DISPOSABLE_DATABASE_URL=postgres://.../covert_pulse_test node apps/platform/database/tests/invoice-payment-state.mjs`
-- Both scripts refuse database names that do not contain `test`, `disposable` or `ci`. Use a dedicated disposable database with a test-only superuser or BYPASSRLS role able to create fixtures and inspect lock waits; never grant BYPASSRLS to the application runtime role. Never point these tests at customer or production data.
+- These integration scripts refuse database names that do not contain `test`, `disposable` or `ci`. Use a dedicated disposable database with a test-only superuser or BYPASSRLS role able to create fixtures and inspect lock waits; never grant BYPASSRLS to the application runtime role. Never point these tests at customer or production data.
 
 `tests/tenant-isolation.sql` is an executable integration test intended for a disposable PostgreSQL database. It verifies read isolation, cross-tenant write rejection, append-only audit and payment-ledger behaviour, invoice/payment tenant isolation, and the restricted identity lookup function, including revoked and cross-tenant membership rejection. Never run it against a database containing customer data.

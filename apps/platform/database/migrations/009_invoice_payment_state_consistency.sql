@@ -46,7 +46,9 @@ BEGIN
     SELECT 1 FROM invoice_payments p
     WHERE p.tenant_id = OLD.tenant_id AND p.invoice_id = OLD.id
   ) AND (
-    NEW.amount_minor IS DISTINCT FROM OLD.amount_minor
+    NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+    OR NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.amount_minor IS DISTINCT FROM OLD.amount_minor
     OR NEW.currency IS DISTINCT FROM OLD.currency
     OR NEW.enquiry_id IS DISTINCT FROM OLD.enquiry_id
     OR NEW.quote_id IS DISTINCT FROM OLD.quote_id

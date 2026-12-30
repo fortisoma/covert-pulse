@@ -120,3 +120,25 @@ test("rejects fractional and negative aggregate values instead of rounding or co
     );
   }
 });
+
+test("rejects accepted enquiry counts greater than all enquiries", async () => {
+  const f = fixture({
+    enquiry_count: "2",
+    accepted_quote_count: "3",
+    accepted_enquiry_count: "3"
+  });
+  await assert.rejects(
+    f.service.summary(owner),
+    error => error.code === "REPORTING_INVARIANT_VIOLATION"
+  );
+});
+
+test("calculates the accepted enquiry conversion percentage to one decimal place", async () => {
+  const f = fixture({
+    enquiry_count: "3",
+    accepted_quote_count: "1",
+    accepted_enquiry_count: "1"
+  });
+  const summary = await f.service.summary(owner);
+  assert.equal(summary.enquiryToAcceptedQuotePercent, 33.3);
+});

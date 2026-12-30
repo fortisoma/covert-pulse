@@ -41,6 +41,9 @@ export function createCommercialReportingService({ repository } = {}) {
         if (acceptedQuoteCount !== acceptedEnquiryCount) {
           throw new DomainError("REPORTING_INVARIANT_VIOLATION", "Accepted quotation counts do not reconcile with accepted enquiries.", 500);
         }
+        if (acceptedEnquiryCount > enquiryCount) {
+          throw new DomainError("REPORTING_INVARIANT_VIOLATION", "Accepted enquiries cannot exceed the total enquiry count.", 500);
+        }
         if (refundsMinor > grossReceiptsMinor || netCollectedMinor !== grossReceiptsMinor - refundsMinor) {
           throw new DomainError("REPORTING_INVARIANT_VIOLATION", "Payment ledger totals are inconsistent.", 500);
         }

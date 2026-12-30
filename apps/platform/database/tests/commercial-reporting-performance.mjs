@@ -97,7 +97,7 @@ try {
     )
     INSERT INTO invoice_payments
       (id,tenant_id,invoice_id,entry_type,amount_minor,reversal_of_payment_id,recorded_by,received_at)
-    SELECT gen_random_uuid(),tenant_id,invoice_id,'refund',500,receipt_id,t.user_id,now()
+    SELECT gen_random_uuid(),r.tenant_id,r.invoice_id,'refund',500,r.receipt_id,t.user_id,now()
     FROM refund_targets r
     JOIN benchmark_tenant_users t ON t.tenant_id=r.tenant_id
   `);

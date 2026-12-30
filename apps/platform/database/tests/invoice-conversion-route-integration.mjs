@@ -111,6 +111,65 @@ try {
   assert.equal(conflictingRetry.status, 409);
   assert.equal((await conflictingRetry.json()).error, "IDEMPOTENCY_KEY_REUSED");
 
+  const issued = await invoiceService.issue(
+    { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" },
+    { invoiceId: firstBody.data.id, expectedVersion: 1 }
+  );
+  assert.equal(issued.status, "issued");
+  assert.equal(issued.version, 2);
+  const firstReceiptInput = {
+    invoiceId: firstBody.data.id,
+    amountMinor: 5000,
+    reference: "BANK-RECEIPT-001",
+    paymentMethod: "bank_transfer",
+    idempotencyKey: "receipt-one-" + randomUUID()
+  };
+  const firstReceipt = await invoiceService.recordReceipt(
+    { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" },
+    firstReceiptInput
+  );
+  assert.equal(firstReceipt.invoice.status, "partially_paid");
+  assert.equal(firstReceipt.netReceivedMinor, 5000);
+  assert.equal(firstReceipt.outstandingMinor, 7000);
+  assert.equal(firstReceipt.replayed, false);
+
+  const secondReceipt = await invoiceService.recordReceipt(
+    { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" },
+    {
+      invoiceId: firstBody.data.id,
+      amountMinor: 7000,
+      reference: "BANK-RECEIPT-002",
+      paymentMethod: "bank_transfer",
+      idempotencyKey: "receipt-two-" + randomUUID()
+    }
+  );
+  assert.equal(secondReceipt.invoice.status, "paid");
+  assert.equal(secondReceipt.netReceivedMinor, 12000);
+  assert.equal(secondReceipt.outstandingMinor, 0);
+  assert.equal(secondReceipt.replayed, false);
+
+  const receiptReplay = await invoiceService.recordReceipt(
+    { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" },
+    firstReceiptInput
+  );
+  assert.equal(receiptReplay.replayed, true);
+  assert.equal(receiptReplay.payment.id, firstReceipt.payment.id);
+  assert.equal(receiptReplay.netReceivedMinor, 12000);
+  assert.equal(receiptReplay.outstandingMinor, 0);
+
+  await assert.rejects(
+    invoiceService.recordReceipt(
+      { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" },
+      {
+        invoiceId: firstBody.data.id,
+        amountMinor: 1,
+        reference: "OVERPAYMENT",
+        idempotencyKey: "receipt-overpayment-" + randomUUID()
+      }
+    ),
+    error => error.code === "OVERPAYMENT" && error.status === 409
+  );
+
   const crossOrigin = await send(payload, { origin: "https://attacker.example" });
   assert.equal(crossOrigin.status, 403);
   assert.equal((await crossOrigin.json()).error, "CSRF_REJECTED");
@@ -118,17 +177,30 @@ try {
   const counts = await pool.query(
     `SELECT
        (SELECT COUNT(*)::integer FROM invoices WHERE tenant_id=$1 AND quote_id=$2) AS invoices,
-       (SELECT COUNT(*)::integer FROM invoice_creation_idempotency WHERE tenant_id=$1 AND idempotency_key=$3) AS claims,
-       (SELECT COUNT(*)::integer FROM enquiry_activities WHERE tenant_id=$1 AND enquiry_id=$4 AND activity_type='invoice.created') AS activities,
-       (SELECT COUNT(*)::integer FROM audit_events WHERE tenant_id=$1 AND entity_type='invoice' AND entity_id=$5 AND action='invoice.created') AS audits`,
+       (SELECT COUNT(*)::integer FROM invoice_creation_idempotency WHERE tenant_id=$1 AND idempotency_key=$3) AS creation_claims,
+       (SELECT COUNT(*)::integer FROM invoice_payments WHERE tenant_id=$1 AND invoice_id=$5) AS payments,
+       (SELECT COUNT(*)::integer FROM invoice_payment_idempotency WHERE tenant_id=$1 AND invoice_id=$5) AS payment_claims,
+       (SELECT COUNT(*)::integer FROM enquiry_activities WHERE tenant_id=$1 AND enquiry_id=$4 AND activity_type IN ('invoice.created','invoice.issued','invoice.payment_received')) AS activities,
+       (SELECT COUNT(*)::integer FROM audit_events WHERE tenant_id=$1 AND
+          ((entity_type='invoice' AND entity_id=$5 AND action IN ('invoice.created','invoice.issued')) OR
+           (entity_type='invoice_payment' AND action='invoice.payment_received'))) AS audits`,
     [ids.tenant, ids.quote, idempotencyKey, ids.enquiry, firstBody.data.id]
   );
-  assert.deepEqual(counts.rows[0], { invoices: 1, claims: 1, activities: 1, audits: 1 });
+  assert.deepEqual(counts.rows[0], {
+    invoices: 1, creation_claims: 1, payments: 2, payment_claims: 2, activities: 4, audits: 4
+  });
+  const finalInvoice = await invoiceService.get(
+    { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" }, firstBody.data.id
+  );
+  assert.equal(finalInvoice.status, "paid");
+  assert.equal(finalInvoice.version, 4);
 
   console.log("PASS: authenticated route resolves real PostgreSQL membership and creates one tenant-scoped invoice.");
-  console.log("PASS: same-key replay returns the original invoice; changed request conflicts without a second invoice.");
+  console.log("PASS: same-key invoice replay returns the original; changed request conflicts without duplication.");
+  console.log("PASS: invoice is issued, partially paid, then fully paid through the domain service.");
+  console.log("PASS: receipt replay recovers the original ledger entry; overpayment is rejected.");
+  console.log("PASS: invoice, receipts, idempotency claims, activity and audit reconcile exactly once.");
   console.log("PASS: cross-origin mutation is rejected before invoice creation.");
-  console.log("PASS: invoice, idempotency claim, activity and audit are committed exactly once.");
   console.log("NOTE: immutable fixtures remain in this disposable CI database by design.");
 } finally {
   await pool.end();

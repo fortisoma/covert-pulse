@@ -13,7 +13,7 @@ const pool = new pg.Pool({ connectionString: databaseUrl, max: 3, application_na
 const ids = {
   tenant: randomUUID(), user: randomUUID(), enquiryA: randomUUID(), enquiryB: randomUUID(),
   quote: randomUUID(), paidInvoice: randomUUID(), unpaidInvoice: randomUUID(),
-  receipt: randomUUID(), refund: randomUUID(),
+  receipt: randomUUID(), refund: randomUUID(), draftInvoice: randomUUID(), voidInvoice: randomUUID(),
   otherTenant: randomUUID(), otherUser: randomUUID(), otherEnquiry: randomUUID(),
   otherInvoice: randomUUID(), otherReceipt: randomUUID()
 };
@@ -42,6 +42,10 @@ try {
   await client.query(
     "UPDATE invoices SET status='issued',issued_at=now() WHERE tenant_id=$1 AND id IN ($2,$3)",
     [ids.tenant,ids.paidInvoice,ids.unpaidInvoice]
+  );
+  await client.query(
+    "INSERT INTO invoices (id,tenant_id,enquiry_id,reference,description,amount_minor,status,issued_at,created_by) VALUES ($1,$2,$3,'REPORT-DRAFT','Draft invoice excluded from reporting',9000,'draft',NULL,$4),($5,$2,$3,'REPORT-VOID','Voided invoice excluded from reporting',7000,'void',now(),$4)",
+    [ids.draftInvoice,ids.tenant,ids.enquiryA,ids.user,ids.voidInvoice]
   );
   await client.query(
     "INSERT INTO invoice_payments (id,tenant_id,invoice_id,entry_type,amount_minor,recorded_by,received_at) VALUES ($1,$2,$3,'receipt',6000,$4,now())",
@@ -98,6 +102,7 @@ try {
     accepted_quote_count: 1,
     accepted_enquiry_count: 1,
     accepted_quote_value_minor: 10000,
+    // Draft and void invoices are deliberately present but are not reportable.
     invoice_count: 2,
     invoiced_value_minor: 15000,
     gross_receipts_minor: 6000,

@@ -190,6 +190,52 @@ try {
     "payment covering index must be selected before and after every restoration"
   );
 
+  // Isolate the read-side contribution of each covering index. Each
+  // ablation removes exactly one index from the same committed fixture,
+  // measures the unchanged reporting query, then restores that exact index.
+  // The other two reporting indexes remain installed throughout each trial.
+  const indexAblationResults = [];
+  for (let cycle=1; cycle<=comparisonCycles; cycle++) {
+    for (let index=0; index<indexNames.length; index++) {
+      const indexName=indexNames[index];
+      const tableName=["quotes","invoices","invoice_payments"][index];
+      await client.query("DROP INDEX "+indexName);
+      let withoutIndex;
+      try {
+        await client.query("ANALYZE "+tableName);
+        withoutIndex=await measure();
+      } finally {
+        await client.query(indexDefinitions[index]);
+        await client.query("ANALYZE "+tableName);
+      }
+      const withIndex=phaseResults[cycle-1].indexed;
+      indexAblationResults.push({
+        cycle,
+        omittedIndex:indexName,
+        withIndexMedianExecutionTimeMs:withIndex.medianExecutionTimeMs,
+        withoutIndexMedianExecutionTimeMs:withoutIndex.medianExecutionTimeMs,
+        readImpactPercent:Number(((withoutIndex.medianExecutionTimeMs-withIndex.medianExecutionTimeMs)/withIndex.medianExecutionTimeMs*100).toFixed(2)),
+        withoutIndexScans:collectIndexScans(withoutIndex)
+      });
+    }
+  }
+  const indexAblationSummary=indexNames.map(indexName=>{
+    const samples=indexAblationResults.filter(result=>result.omittedIndex===indexName);
+    const median=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
+    const withIndexMedian=median(samples.map(sample=>sample.withIndexMedianExecutionTimeMs));
+    const withoutIndexMedian=median(samples.map(sample=>sample.withoutIndexMedianExecutionTimeMs));
+    return {
+      indexName,
+      measuredCycles:samples.length,
+      withIndexMedianExecutionTimeMs:Number(withIndexMedian.toFixed(3)),
+      withoutIndexMedianExecutionTimeMs:Number(withoutIndexMedian.toFixed(3)),
+      readImpactPercent:Number(((withoutIndexMedian-withIndexMedian)/withIndexMedian*100).toFixed(2)),
+      omittedIndexAbsentFromPlans:samples.every(sample=>sample.withoutIndexScans.every(scan=>scan.indexName!==indexName))
+    };
+  });
+  assert.ok(indexAblationSummary.every(summary=>summary.omittedIndexAbsentFromPlans),
+    "each ablation must prove the omitted index is absent from its query plan");
+
   const totals = (await client.query(reportingSql,[tenantId])).rows[0];
   assert.equal(Number(totals.enquiry_count),rowCount);
   assert.equal(Number(totals.accepted_quote_count),rowCount);
@@ -312,6 +358,8 @@ try {
     indexedImprovementPercent:Number(((unindexedSummary.medianExecutionTimeMs-indexedSummary.medianExecutionTimeMs)/unindexedSummary.medianExecutionTimeMs*100).toFixed(2)),
     indexedPaymentCoveringIndexUsed:indexedPaymentIndexUsed,
     reportingIndexScanDiagnostics:indexScanStatus,
+    reportingIndexAblationDiagnostics:indexAblationResults,
+    reportingIndexAblationSummary:indexAblationSummary,
     reportingIndexStorageBytes:indexFootprint,
     totalReportingIndexStorageBytes:totalIndexBytes,
     writeMaintenance:writeMaintenanceSummary,

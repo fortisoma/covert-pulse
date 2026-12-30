@@ -24,7 +24,6 @@ const ids = {
   enquiryCloseFirst: randomUUID(),
   enquiryQuoteFirst: randomUUID()
 };
-const quoteIds = [];
 
 async function insertEnquiry(client, id, status = "new") {
   await client.query(
@@ -43,7 +42,6 @@ async function insertQuote(client, {
   decidedAt = null,
   supersededAt = null
 }) {
-  quoteIds.push(id);
   await client.query(
     `INSERT INTO quotes
        (id, tenant_id, enquiry_id, reference, description, amount_minor,

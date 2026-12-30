@@ -77,7 +77,12 @@ try {
     SELECT gen_random_uuid(),i.tenant_id,i.id,'receipt',2500,t.user_id,now()
     FROM invoices i JOIN benchmark_tenant_users t ON t.tenant_id=i.tenant_id
   `);
-  for (const table of ["enquiries","quotes","invoices","invoice_payments"]) await client.query("ANALYZE "+table);
+  // Commit the disposable fixture so VACUUM can establish visibility-map coverage.
+  // The CI database is created fresh for each run and is never a production target.
+  await client.query("COMMIT");
+  for (const table of ["enquiries","quotes","invoices","invoice_payments"]) {
+    await client.query("VACUUM (ANALYZE) "+table);
+  }
 
   const explain = await client.query("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+reportingSql, [tenantId]);
   const plan = explain.rows[0]["QUERY PLAN"][0];
@@ -96,8 +101,9 @@ try {
     for(const value of Object.values(node)){if(Array.isArray(value)) value.forEach(visit); else if(value&&typeof value==="object") visit(value);}
   };
   visit(plan.Plan);
+  const paymentCoveringIndexUsed = scanNodes.some(node => node.type === "Index Only Scan" && node.index === "invoice_payments_reporting_cover_idx");
   console.log("PASS: commercial reporting benchmark reconciled "+rowCount+" records for the target tenant across "+tenantCount+" tenants ("+(rowCount*tenantCount)+" rows per commercial table).");
-  console.log(JSON.stringify({rowsPerEntity:rowCount,tenantCount,totalRowsPerTable:rowCount*tenantCount,planningTimeMs:plan["Planning Time"],executionTimeMs:plan["Execution Time"],sharedHitBlocks:plan.Plan["Shared Hit Blocks"]??0,sharedReadBlocks:plan.Plan["Shared Read Blocks"]??0,scanNodes}));
+  console.log(JSON.stringify({rowsPerEntity:rowCount,tenantCount,totalRowsPerTable:rowCount*tenantCount,planningTimeMs:plan["Planning Time"],executionTimeMs:plan["Execution Time"],sharedHitBlocks:plan.Plan["Shared Hit Blocks"]??0,sharedReadBlocks:plan.Plan["Shared Read Blocks"]??0,paymentCoveringIndexUsed,scanNodes}));
 } finally {
   try { await client.query("ROLLBACK"); } catch {}
   client.release();

@@ -77,8 +77,13 @@ try {
   `);
   await client.query(`
     INSERT INTO invoice_payments (id,tenant_id,invoice_id,entry_type,amount_minor,recorded_by,received_at)
-    SELECT gen_random_uuid(),i.tenant_id,i.id,'receipt',2500,t.user_id,now()
-    FROM invoices i JOIN benchmark_tenant_users t ON t.tenant_id=i.tenant_id
+    SELECT gen_random_uuid(),i.tenant_id,i.id,
+      CASE WHEN entry_number=3 THEN 'refund' ELSE 'receipt' END,
+      CASE WHEN entry_number=3 THEN 500 ELSE 2500 END,
+      t.user_id,now()
+    FROM invoices i
+    JOIN benchmark_tenant_users t ON t.tenant_id=i.tenant_id
+    CROSS JOIN generate_series(1,3) AS entry_number
   `);
   // The database's deferred payment-state invariant requires invoice status
   // to reflect the newly appended receipt before the transaction commits.
@@ -240,9 +245,10 @@ try {
   assert.equal(Number(totals.enquiry_count),rowCount);
   assert.equal(Number(totals.accepted_quote_count),rowCount);
   assert.equal(Number(totals.invoice_count),rowCount);
-  assert.equal(Number(totals.gross_receipts_minor),rowCount*2500);
-  assert.equal(Number(totals.net_collected_minor),rowCount*2500);
-  assert.equal(Number(totals.outstanding_minor),rowCount*7500);
+  assert.equal(Number(totals.gross_receipts_minor),rowCount*5000);
+  assert.equal(Number(totals.refunds_minor),rowCount*500);
+  assert.equal(Number(totals.net_collected_minor),rowCount*4500);
+  assert.equal(Number(totals.outstanding_minor),rowCount*5500);
 
   const indexFootprintResult = await client.query(
     `SELECT indexrelid::regclass::text AS index_name,
@@ -265,6 +271,7 @@ try {
   // Each trial inserts the same deterministic rows into the same three table
   // shapes; index DDL and fixture setup are excluded from the timed interval.
   const writeRows = rowCount * tenantCount;
+  const paymentWriteRows = writeRows * 3;
   const writeIndexDefinitions = {
     quotes: "CREATE INDEX bench_quotes_reporting_cover_idx ON bench_write_quotes (tenant_id) INCLUDE (enquiry_id, amount_minor) WHERE status = 'accepted'",
     invoices: "CREATE INDEX bench_invoices_reporting_cover_idx ON bench_write_invoices (tenant_id) INCLUDE (amount_minor) WHERE status IN ('issued', 'partially_paid', 'paid')",
@@ -280,7 +287,9 @@ try {
        FROM generate_series(1,$2::integer) AS n`,
     `INSERT INTO bench_write_payments (tenant_id,invoice_id,entry_type,amount_minor)
      SELECT ($1::uuid[])[((n-1)%cardinality($1::uuid[]))+1],
-            md5('invoice-'||n)::uuid,'receipt',2500
+            md5('invoice-'||((n-1)/3+1))::uuid,
+            CASE WHEN ((n-1)%3)=2 THEN 'refund' ELSE 'receipt' END,
+            CASE WHEN ((n-1)%3)=2 THEN 500 ELSE 2500 END
        FROM generate_series(1,$2::integer) AS n`
   ];
   const runWriteTrial = async indexedNames => {
@@ -290,7 +299,10 @@ try {
     await client.query("CREATE TEMP TABLE bench_write_payments (tenant_id uuid,invoice_id uuid,entry_type text,amount_minor bigint) ON COMMIT PRESERVE ROWS");
     for (const name of indexedNames) await client.query(writeIndexDefinitions[name]);
     const started = performance.now();
-    for (const statement of writeInsertStatements) await client.query(statement,[tenantIds,writeRows]);
+    for (let index=0;index<writeInsertStatements.length;index++) {
+      const rows=index===2?paymentWriteRows:writeRows;
+      await client.query(writeInsertStatements[index],[tenantIds,rows]);
+    }
     const elapsed = performance.now()-started;
     const counts = await client.query(`
       SELECT (SELECT COUNT(*) FROM bench_write_quotes) AS quotes,
@@ -298,7 +310,8 @@ try {
              (SELECT COUNT(*) FROM bench_write_payments) AS payments
     `);
     for (const key of ["quotes","invoices","payments"]) {
-      assert.equal(Number(counts.rows[0][key]),writeRows,`write benchmark ${key} row count mismatch`);
+      const expectedRows=key==="payments"?paymentWriteRows:writeRows;
+      assert.equal(Number(counts.rows[0][key]),expectedRows,`write benchmark ${key} row count mismatch`);
     }
     return elapsed;
   };
@@ -338,7 +351,7 @@ try {
     };
   };
   const writeMaintenanceSummary={
-    rowsInsertedPerTable:writeRows,
+    rowsInsertedPerTable:{quotes:writeRows,invoices:writeRows,payments:paymentWriteRows},
     tableCount:3,
     measuredCycles:comparisonCycles,
     unindexedMedianMs:Number(unindexedWriteMedianMs.toFixed(3)),

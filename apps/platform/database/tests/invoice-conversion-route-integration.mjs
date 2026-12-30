@@ -45,9 +45,10 @@ try {
     [ids.user, issuer, subject]
   );
   const readOnlyUserId = randomUUID();
+  const readOnlySubject = "invoice-read-only-session-" + randomUUID();
   await pool.query(
     "INSERT INTO app_users (id,auth_issuer,auth_subject) VALUES ($1,$2,$3)",
-    [readOnlyUserId, issuer, "invoice-read-only-" + randomUUID()]
+    [readOnlyUserId, issuer, readOnlySubject]
   );
   await pool.query(
     "INSERT INTO tenant_memberships (tenant_id,user_id,role,status) VALUES ($1,$2,'tenant_owner','active')",
@@ -85,7 +86,6 @@ try {
   );
 
   const readOnlySessionToken = "integration-read-only-session-" + randomUUID();
-  const readOnlySubject = "invoice-read-only-session-" + randomUUID();
   const boundary = createPostgresAuthenticatedRequestBoundary({
     pool,
     sessionVerifier: {

@@ -200,11 +200,11 @@ try {
   // Each trial inserts the same deterministic rows into the same three table
   // shapes; index DDL and fixture setup are excluded from the timed interval.
   const writeRows = rowCount * tenantCount;
-  const writeIndexDefinitions = [
-    "CREATE INDEX bench_quotes_reporting_cover_idx ON bench_write_quotes (tenant_id) INCLUDE (enquiry_id, amount_minor) WHERE status = 'accepted'",
-    "CREATE INDEX bench_invoices_reporting_cover_idx ON bench_write_invoices (tenant_id) INCLUDE (amount_minor) WHERE status IN ('issued', 'partially_paid', 'paid')",
-    "CREATE INDEX bench_payments_reporting_cover_idx ON bench_write_payments (tenant_id, invoice_id) INCLUDE (entry_type, amount_minor)"
-  ];
+  const writeIndexDefinitions = {
+    quotes: "CREATE INDEX bench_quotes_reporting_cover_idx ON bench_write_quotes (tenant_id) INCLUDE (enquiry_id, amount_minor) WHERE status = 'accepted'",
+    invoices: "CREATE INDEX bench_invoices_reporting_cover_idx ON bench_write_invoices (tenant_id) INCLUDE (amount_minor) WHERE status IN ('issued', 'partially_paid', 'paid')",
+    payments: "CREATE INDEX bench_payments_reporting_cover_idx ON bench_write_payments (tenant_id, invoice_id) INCLUDE (entry_type, amount_minor)"
+  };
   const writeInsertStatements = [
     `INSERT INTO bench_write_quotes (tenant_id,enquiry_id,amount_minor,status)
      SELECT ($1::uuid[])[((n-1)%cardinality($1::uuid[]))+1],
@@ -218,12 +218,12 @@ try {
             md5('invoice-'||n)::uuid,'receipt',2500
        FROM generate_series(1,$2::integer) AS n`
   ];
-  const runWriteTrial = async withIndexes => {
+  const runWriteTrial = async indexedNames => {
     await client.query("DROP TABLE IF EXISTS bench_write_quotes,bench_write_invoices,bench_write_payments");
     await client.query("CREATE TEMP TABLE bench_write_quotes (tenant_id uuid,enquiry_id uuid,amount_minor bigint,status text) ON COMMIT PRESERVE ROWS");
     await client.query("CREATE TEMP TABLE bench_write_invoices (tenant_id uuid,amount_minor bigint,status text) ON COMMIT PRESERVE ROWS");
     await client.query("CREATE TEMP TABLE bench_write_payments (tenant_id uuid,invoice_id uuid,entry_type text,amount_minor bigint) ON COMMIT PRESERVE ROWS");
-    if (withIndexes) for (const definition of writeIndexDefinitions) await client.query(definition);
+    for (const name of indexedNames) await client.query(writeIndexDefinitions[name]);
     const started = performance.now();
     for (const statement of writeInsertStatements) await client.query(statement,[tenantIds,writeRows]);
     const elapsed = performance.now()-started;
@@ -237,29 +237,53 @@ try {
     }
     return elapsed;
   };
-  const writeTrials = { indexed:[],unindexed:[] };
-  // Alternate order to reduce systematic warm-cache/order bias.
+  const writeScenarios = {
+    unindexed: [],
+    quotesOnly: [],
+    invoicesOnly: [],
+    paymentsOnly: [],
+    allIndexed: []
+  };
+  const scenarioIndexes = {
+    unindexed: [],
+    quotesOnly: ["quotes"],
+    invoicesOnly: ["invoices"],
+    paymentsOnly: ["payments"],
+    allIndexed: ["quotes","invoices","payments"]
+  };
+  const scenarioNames = Object.keys(scenarioIndexes);
+  // Rotate scenario order each cycle; the first complete round is a warm-up.
   for (let cycle=0;cycle<comparisonCycles+1;cycle++) {
-    const order=cycle%2===0?["indexed","unindexed"]:["unindexed","indexed"];
+    const offset=cycle%scenarioNames.length;
+    const order=[...scenarioNames.slice(offset),...scenarioNames.slice(0,offset)];
     for (const state of order) {
-      const elapsed=await runWriteTrial(state==="indexed");
-      if (cycle>0) writeTrials[state].push(elapsed);
+      const elapsed=await runWriteTrial(scenarioIndexes[state]);
+      if (cycle>0) writeScenarios[state].push(elapsed);
     }
   }
   await client.query("DROP TABLE IF EXISTS bench_write_quotes,bench_write_invoices,bench_write_payments");
   const medianMs=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
-  const indexedWriteMedianMs=medianMs(writeTrials.indexed);
-  const unindexedWriteMedianMs=medianMs(writeTrials.unindexed);
-  const writeMaintenanceOverheadPercent=Number(((indexedWriteMedianMs-unindexedWriteMedianMs)/unindexedWriteMedianMs*100).toFixed(2));
+  const unindexedWriteMedianMs=medianMs(writeScenarios.unindexed);
+  const summarizeWriteScenario = values => {
+    const median=medianMs(values);
+    return {
+      medianMs:Number(median.toFixed(3)),
+      samplesMs:values.map(v=>Number(v.toFixed(3))),
+      overheadPercent:Number(((median-unindexedWriteMedianMs)/unindexedWriteMedianMs*100).toFixed(2))
+    };
+  };
   const writeMaintenanceSummary={
     rowsInsertedPerTable:writeRows,
     tableCount:3,
     measuredCycles:comparisonCycles,
-    indexedMedianMs:Number(indexedWriteMedianMs.toFixed(3)),
     unindexedMedianMs:Number(unindexedWriteMedianMs.toFixed(3)),
-    indexedSamplesMs:writeTrials.indexed.map(v=>Number(v.toFixed(3))),
-    unindexedSamplesMs:writeTrials.unindexed.map(v=>Number(v.toFixed(3))),
-    writeMaintenanceOverheadPercent
+    scenarios:{
+      quotesOnly:summarizeWriteScenario(writeScenarios.quotesOnly),
+      invoicesOnly:summarizeWriteScenario(writeScenarios.invoicesOnly),
+      paymentsOnly:summarizeWriteScenario(writeScenarios.paymentsOnly),
+      allIndexed:summarizeWriteScenario(writeScenarios.allIndexed)
+    },
+    combinedWriteMaintenanceOverheadPercent:summarizeWriteScenario(writeScenarios.allIndexed).overheadPercent
   };
 
   console.log("PASS: identical multi-tenant fixture reconciled across repeated indexed/unindexed/restored comparisons.");

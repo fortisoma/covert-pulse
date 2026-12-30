@@ -13,7 +13,9 @@ const pool = new pg.Pool({ connectionString: databaseUrl, max: 3, application_na
 const ids = {
   tenant: randomUUID(), user: randomUUID(), enquiryA: randomUUID(), enquiryB: randomUUID(),
   quote: randomUUID(), paidInvoice: randomUUID(), unpaidInvoice: randomUUID(),
-  receipt: randomUUID(), refund: randomUUID()
+  receipt: randomUUID(), refund: randomUUID(),
+  otherTenant: randomUUID(), otherUser: randomUUID(), otherEnquiry: randomUUID(),
+  otherInvoice: randomUUID(), otherReceipt: randomUUID()
 };
 const client = await pool.connect();
 let seeded = false;
@@ -53,6 +55,26 @@ try {
     "INSERT INTO invoice_payments (id,tenant_id,invoice_id,entry_type,amount_minor,reversal_of_payment_id,recorded_by,received_at) VALUES ($1,$2,$3,'refund',1000,$4,$5,now())",
     [ids.refund,ids.tenant,ids.paidInvoice,ids.receipt,ids.user]
   );
+  // Seed a second tenant with deliberately different commercial totals.
+  // The first tenant's report must never absorb these records.
+  await client.query("INSERT INTO tenants (id,name) VALUES ($1,'Commercial reporting isolation test')",[ids.otherTenant]);
+  await client.query("INSERT INTO app_users (id,auth_subject) VALUES ($1,$2)",[ids.otherUser,"commercial-reporting-other-"+ids.otherUser]);
+  await client.query("INSERT INTO tenant_memberships (tenant_id,user_id,role,status) VALUES ($1,$2,'tenant_owner','active')",[ids.otherTenant,ids.otherUser]);
+  await client.query(
+    "INSERT INTO enquiries (id,tenant_id,contact_name,email,status,created_by) VALUES ($1,$2,'Other Tenant','other-reporting@example.test','contacted',$3)",
+    [ids.otherEnquiry,ids.otherTenant,ids.otherUser]
+  );
+  await client.query(
+    "INSERT INTO invoices (id,tenant_id,enquiry_id,reference,description,amount_minor,created_by) VALUES ($1,$2,$3,'OTHER-REPORT-INV','Other tenant invoice',2500,$4)",
+    [ids.otherInvoice,ids.otherTenant,ids.otherEnquiry,ids.otherUser]
+  );
+  await client.query("UPDATE invoices SET status='issued',issued_at=now() WHERE tenant_id=$1 AND id=$2",[ids.otherTenant,ids.otherInvoice]);
+  await client.query(
+    "INSERT INTO invoice_payments (id,tenant_id,invoice_id,entry_type,amount_minor,recorded_by,received_at) VALUES ($1,$2,$3,'receipt',2500,$4,now())",
+    [ids.otherReceipt,ids.otherTenant,ids.otherInvoice,ids.otherUser]
+  );
+  await client.query("UPDATE invoices SET status='paid',version=version+1 WHERE tenant_id=$1 AND id=$2",[ids.otherTenant,ids.otherInvoice]);
+
   await client.query("COMMIT");
   seeded = true;
 
@@ -61,7 +83,9 @@ try {
       return { issuer: "https://identity.example", subject: "commercial-reporting-test", expiresAt: Date.now() + 60000 };
     } },
     membershipDirectory: { async resolveActiveMembership({ tenantId }) {
-      return tenantId === ids.tenant ? { userId: ids.user, tenantId, role: "tenant_owner" } : null;
+      if (tenantId === ids.tenant) return { userId: ids.user, tenantId, role: "tenant_owner" };
+      if (tenantId === ids.otherTenant) return { userId: ids.otherUser, tenantId, role: "tenant_owner" };
+      return null;
     } }
   });
   const principal = await resolver.resolve({ sessionToken: "disposable-test-session", requestedTenantId: ids.tenant });
@@ -83,7 +107,25 @@ try {
   });
   assert.equal(actual.gross_receipts_minor - actual.refunds_minor, actual.net_collected_minor);
   assert.equal(actual.invoiced_value_minor - actual.net_collected_minor, actual.outstanding_minor);
-  console.log("PASS: tenant-scoped commercial reporting reconciles accepted quote value, invoiced value, gross receipts, refunds, net cash and outstanding balances against PostgreSQL records.");
+
+  const otherPrincipal = await resolver.resolve({ sessionToken: "disposable-test-session", requestedTenantId: ids.otherTenant });
+  const otherSummary = await repository.withTenantTransaction(otherPrincipal, tx => tx.getCommercialSummary());
+  const otherActual = Object.fromEntries(Object.entries(otherSummary).map(([key,value]) => [key, Number(value)]));
+  assert.deepEqual(otherActual, {
+    enquiry_count: 1,
+    accepted_quote_count: 0,
+    accepted_enquiry_count: 0,
+    accepted_quote_value_minor: 0,
+    invoice_count: 1,
+    invoiced_value_minor: 2500,
+    gross_receipts_minor: 2500,
+    refunds_minor: 0,
+    net_collected_minor: 2500,
+    outstanding_minor: 0
+  });
+  assert.notEqual(otherActual.enquiry_count, actual.enquiry_count);
+  assert.notEqual(otherActual.net_collected_minor, actual.net_collected_minor);
+  console.log("PASS: commercial reporting reconciles financial totals independently for two tenants; neither tenant's records leak into the other's aggregates.");
 } finally {
   // The payment ledger is intentionally append-only. Keep this committed
   // fixture in the ephemeral CI database rather than bypassing that invariant.

@@ -200,6 +200,29 @@ test("retries a receipt with the same idempotency key without creating a second 
     error => error.code === "IDEMPOTENCY_KEY_REUSED");
 });
 
+test("rejects reusing a tenant idempotency key across invoices or payment operations", async () => {
+  const f = fixture();
+  const invoiceA = await issuedInvoice(f);
+  const invoiceB = await issuedInvoice(f, { reference: "INV-002" });
+  const input = { idempotencyKey: "tenant-wide-payment-key", invoiceId: invoiceA.id, amountMinor: 2000 };
+  const first = await f.service.recordReceipt(owner, input);
+
+  await assert.rejects(
+    f.service.recordReceipt(owner, { ...input, invoiceId: invoiceB.id }),
+    error => error.code === "IDEMPOTENCY_KEY_REUSED"
+  );
+  await assert.rejects(
+    f.service.refundReceipt(owner, {
+      idempotencyKey: input.idempotencyKey, invoiceId: invoiceA.id,
+      receiptId: first.payment.id, amountMinor: 1000
+    }),
+    error => error.code === "IDEMPOTENCY_KEY_REUSED"
+  );
+
+  assert.equal(f.payments.size, 1, "conflicting idempotency requests must not create additional ledger entries");
+  assert.equal([...f.payments.values()][0].invoiceId, invoiceA.id);
+});
+
 test("refund retries reuse the original refund even when the server clock advances", async () => {
   const f = fixture();
   const invoice = await issuedInvoice(f);

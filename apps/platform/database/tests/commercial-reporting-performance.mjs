@@ -178,6 +178,20 @@ try {
   assert.equal(Number(totals.net_collected_minor),rowCount*2500);
   assert.equal(Number(totals.outstanding_minor),rowCount*7500);
 
+  const indexFootprintResult = await client.query(
+    `SELECT indexrelid::regclass::text AS index_name,
+            pg_relation_size(indexrelid) AS bytes
+       FROM pg_index
+      WHERE indexrelid::regclass::text = ANY($1::text[])
+      ORDER BY indexrelid::regclass::text`,
+    [indexNames]
+  );
+  const indexFootprint = indexFootprintResult.rows.map(row=>({
+    indexName:row.index_name,
+    bytes:Number(row.bytes)
+  }));
+  assert.equal(indexFootprint.length,indexNames.length,"all three reporting indexes must be present when measuring storage");
+  const totalIndexBytes=indexFootprint.reduce((sum,index)=>sum+index.bytes,0);
   const indexedPaymentIndexUsed = indexScanStatus.every(s=>s.indexed);
   const restoredPaymentIndexUsed = indexScanStatus.every(s=>s.restored);
   console.log("PASS: identical multi-tenant fixture reconciled across repeated indexed/unindexed/restored comparisons.");
@@ -186,6 +200,8 @@ try {
     indexed:indexedSummary,unindexed:unindexedSummary,restored:restoredSummary,
     indexedImprovementPercent:Number(((unindexedSummary.medianExecutionTimeMs-indexedSummary.medianExecutionTimeMs)/unindexedSummary.medianExecutionTimeMs*100).toFixed(2)),
     indexedPaymentCoveringIndexUsed:indexedPaymentIndexUsed,
+    reportingIndexStorageBytes:indexFootprint,
+    totalReportingIndexStorageBytes:totalIndexBytes,
     restoredPaymentCoveringIndexUsed:restoredPaymentIndexUsed,
     cycleResults:phaseResults.map(r=>({cycle:r.cycle,indexedMedianMs:r.indexed.medianExecutionTimeMs,unindexedMedianMs:r.unindexed.medianExecutionTimeMs,restoredMedianMs:r.restored.medianExecutionTimeMs}))
   }));

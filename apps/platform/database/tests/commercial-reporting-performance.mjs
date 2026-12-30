@@ -10,39 +10,73 @@ const rowCount = Number(process.env.CP_REPORTING_BENCHMARK_ROWS ?? 1500);
 if (!Number.isSafeInteger(rowCount) || rowCount < 100 || rowCount > 5000) throw new Error("CP_REPORTING_BENCHMARK_ROWS must be between 100 and 5000.");
 
 const pool = new pg.Pool({ connectionString: databaseUrl, max: 1, application_name: "covert-pulse-commercial-reporting-performance" });
+
 const client = await pool.connect();
-const tenantId = randomUUID();
-const userId = randomUUID();
-const reportingSql = [
-  "WITH payment_by_invoice AS (",
-  " SELECT invoice_id,",
-  " COALESCE(SUM(amount_minor) FILTER (WHERE entry_type='receipt'),0) AS gross_receipts_minor,",
-  " COALESCE(SUM(amount_minor) FILTER (WHERE entry_type='refund'),0) AS refunds_minor,",
-  " COALESCE(SUM(CASE WHEN entry_type='receipt' THEN amount_minor ELSE -amount_minor END),0) AS net_minor",
-  " FROM invoice_payments WHERE tenant_id=$1 GROUP BY invoice_id",
-  ")",
-  "SELECT",
-  "(SELECT COUNT(*) FROM enquiries WHERE tenant_id=$1) AS enquiry_count,",
-  "(SELECT COUNT(*) FROM quotes WHERE tenant_id=$1 AND status='accepted') AS accepted_quote_count,",
-  "(SELECT COUNT(DISTINCT enquiry_id) FROM quotes WHERE tenant_id=$1 AND status='accepted') AS accepted_enquiry_count,",
-  "(SELECT COALESCE(SUM(amount_minor),0) FROM quotes WHERE tenant_id=$1 AND status='accepted') AS accepted_quote_value_minor,",
-  "(SELECT COUNT(*) FROM invoices WHERE tenant_id=$1 AND status IN ('issued','partially_paid','paid')) AS invoice_count,",
-  "(SELECT COALESCE(SUM(amount_minor),0) FROM invoices WHERE tenant_id=$1 AND status IN ('issued','partially_paid','paid')) AS invoiced_value_minor,",
-  "(SELECT COALESCE(SUM(gross_receipts_minor),0) FROM payment_by_invoice) AS gross_receipts_minor,",
-  "(SELECT COALESCE(SUM(refunds_minor),0) FROM payment_by_invoice) AS refunds_minor,",
-  "(SELECT COALESCE(SUM(net_minor),0) FROM payment_by_invoice) AS net_collected_minor,",
-  "(SELECT COALESCE(SUM(i.amount_minor-COALESCE(p.net_minor,0)),0) FROM invoices i LEFT JOIN payment_by_invoice p ON p.invoice_id=i.id WHERE i.tenant_id=$1 AND i.status IN ('issued','partially_paid','paid')) AS outstanding_minor"
-].join(" ");
+const tenantCount = Number(process.env.CP_REPORTING_BENCHMARK_TENANTS ?? 10);
+if (!Number.isSafeInteger(tenantCount) || tenantCount < 2 || tenantCount > 50) throw new Error("CP_REPORTING_BENCHMARK_TENANTS must be between 2 and 50.");
+const tenantIds = Array.from({ length: tenantCount }, () => randomUUID());
+const userIds = Array.from({ length: tenantCount }, () => randomUUID());
+const tenantId = tenantIds[0];
+
+const reportingSql = `
+  WITH payment_by_invoice AS (
+    SELECT invoice_id,
+      COALESCE(SUM(amount_minor) FILTER (WHERE entry_type='receipt'),0) AS gross_receipts_minor,
+      COALESCE(SUM(amount_minor) FILTER (WHERE entry_type='refund'),0) AS refunds_minor,
+      COALESCE(SUM(CASE WHEN entry_type='receipt' THEN amount_minor ELSE -amount_minor END),0) AS net_minor
+    FROM invoice_payments
+    WHERE tenant_id=$1
+    GROUP BY invoice_id
+  )
+  SELECT
+    (SELECT COUNT(*) FROM enquiries WHERE tenant_id=$1) AS enquiry_count,
+    (SELECT COUNT(*) FROM quotes WHERE tenant_id=$1 AND status='accepted') AS accepted_quote_count,
+    (SELECT COUNT(DISTINCT enquiry_id) FROM quotes WHERE tenant_id=$1 AND status='accepted') AS accepted_enquiry_count,
+    (SELECT COALESCE(SUM(amount_minor),0) FROM quotes WHERE tenant_id=$1 AND status='accepted') AS accepted_quote_value_minor,
+    (SELECT COUNT(*) FROM invoices WHERE tenant_id=$1 AND status IN ('issued','partially_paid','paid')) AS invoice_count,
+    (SELECT COALESCE(SUM(amount_minor),0) FROM invoices WHERE tenant_id=$1 AND status IN ('issued','partially_paid','paid')) AS invoiced_value_minor,
+    (SELECT COALESCE(SUM(gross_receipts_minor),0) FROM payment_by_invoice) AS gross_receipts_minor,
+    (SELECT COALESCE(SUM(refunds_minor),0) FROM payment_by_invoice) AS refunds_minor,
+    (SELECT COALESCE(SUM(net_minor),0) FROM payment_by_invoice) AS net_collected_minor,
+    (SELECT COALESCE(SUM(i.amount_minor-COALESCE(p.net_minor,0)),0)
+       FROM invoices i
+       LEFT JOIN payment_by_invoice p ON p.invoice_id=i.id
+       WHERE i.tenant_id=$1 AND i.status IN ('issued','partially_paid','paid')
+    ) AS outstanding_minor
+`;
 
 try {
   await client.query("BEGIN");
-  await client.query("INSERT INTO tenants (id,name) VALUES ($1,'Commercial reporting performance benchmark')", [tenantId]);
-  await client.query("INSERT INTO app_users (id,auth_subject) VALUES ($1,$2)", [userId,"commercial-reporting-benchmark-"+userId]);
-  await client.query("INSERT INTO tenant_memberships (tenant_id,user_id,role,status) VALUES ($1,$2,'tenant_owner','active')", [tenantId,userId]);
-  await client.query("INSERT INTO enquiries (id,tenant_id,contact_name,email,status,created_by) SELECT gen_random_uuid(),$1,'Benchmark contact','benchmark-'||n||'@example.test','contacted',$2 FROM generate_series(1,$3) AS n", [tenantId,userId,rowCount]);
-  await client.query("INSERT INTO quotes (id,tenant_id,enquiry_id,reference,description,amount_minor,status,issued_at,decided_at,created_by) SELECT gen_random_uuid(),$1,e.id,'BENCH-Q-'||row_number() OVER (ORDER BY e.id),'Performance benchmark accepted quote',10000,'accepted',now(),now(),$2 FROM enquiries e WHERE e.tenant_id=$1", [tenantId,userId]);
-  await client.query("INSERT INTO invoices (id,tenant_id,enquiry_id,quote_id,reference,description,amount_minor,status,issued_at,created_by) SELECT gen_random_uuid(),$1,q.enquiry_id,q.id,'BENCH-I-'||row_number() OVER (ORDER BY q.id),'Performance benchmark issued invoice',10000,'issued',now(),$2 FROM quotes q WHERE q.tenant_id=$1", [tenantId,userId]);
-  await client.query("INSERT INTO invoice_payments (id,tenant_id,invoice_id,entry_type,amount_minor,recorded_by,received_at) SELECT gen_random_uuid(),$1,i.id,'receipt',2500,$2,now() FROM invoices i WHERE i.tenant_id=$1", [tenantId,userId]);
+  await client.query("INSERT INTO tenants (id,name) SELECT tenant_id,'Commercial reporting performance benchmark' FROM unnest($1::uuid[]) AS tenant_id", [tenantIds]);
+  await client.query("INSERT INTO app_users (id,auth_subject) SELECT user_id,'commercial-reporting-benchmark-'||user_id FROM unnest($1::uuid[]) AS user_id", [userIds]);
+  await client.query("CREATE TEMP TABLE benchmark_tenant_users (tenant_id uuid PRIMARY KEY,user_id uuid NOT NULL) ON COMMIT DROP");
+  await client.query("INSERT INTO benchmark_tenant_users SELECT * FROM unnest($1::uuid[],$2::uuid[])", [tenantIds,userIds]);
+  await client.query("INSERT INTO tenant_memberships (tenant_id,user_id,role,status) SELECT tenant_id,user_id,'tenant_owner','active' FROM benchmark_tenant_users");
+  await client.query(`
+    INSERT INTO enquiries (id,tenant_id,contact_name,email,status,created_by)
+    SELECT gen_random_uuid(),t.tenant_id,'Benchmark contact',
+      'benchmark-'||t.tenant_id||'-'||n||'@example.test','contacted',t.user_id
+    FROM benchmark_tenant_users t CROSS JOIN generate_series(1,$1) AS n
+  `, [rowCount]);
+  await client.query(`
+    INSERT INTO quotes (id,tenant_id,enquiry_id,reference,description,amount_minor,status,issued_at,decided_at,created_by)
+    SELECT gen_random_uuid(),e.tenant_id,e.id,
+      'BENCH-Q-'||row_number() OVER (PARTITION BY e.tenant_id ORDER BY e.id),
+      'Performance benchmark accepted quote',10000,'accepted',now(),now(),t.user_id
+    FROM enquiries e JOIN benchmark_tenant_users t ON t.tenant_id=e.tenant_id
+  `);
+  await client.query(`
+    INSERT INTO invoices (id,tenant_id,enquiry_id,quote_id,reference,description,amount_minor,status,issued_at,created_by)
+    SELECT gen_random_uuid(),q.tenant_id,q.enquiry_id,q.id,
+      'BENCH-I-'||row_number() OVER (PARTITION BY q.tenant_id ORDER BY q.id),
+      'Performance benchmark issued invoice',10000,'issued',now(),t.user_id
+    FROM quotes q JOIN benchmark_tenant_users t ON t.tenant_id=q.tenant_id
+  `);
+  await client.query(`
+    INSERT INTO invoice_payments (id,tenant_id,invoice_id,entry_type,amount_minor,recorded_by,received_at)
+    SELECT gen_random_uuid(),i.tenant_id,i.id,'receipt',2500,t.user_id,now()
+    FROM invoices i JOIN benchmark_tenant_users t ON t.tenant_id=i.tenant_id
+  `);
   for (const table of ["enquiries","quotes","invoices","invoice_payments"]) await client.query("ANALYZE "+table);
 
   const explain = await client.query("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+reportingSql, [tenantId]);
@@ -62,8 +96,8 @@ try {
     for(const value of Object.values(node)){if(Array.isArray(value)) value.forEach(visit); else if(value&&typeof value==="object") visit(value);}
   };
   visit(plan.Plan);
-  console.log("PASS: commercial reporting benchmark reconciled "+rowCount+" enquiries, accepted quotes, invoices and payment entries.");
-  console.log(JSON.stringify({rowsPerEntity:rowCount,planningTimeMs:plan["Planning Time"],executionTimeMs:plan["Execution Time"],sharedHitBlocks:plan.Plan["Shared Hit Blocks"]??0,sharedReadBlocks:plan.Plan["Shared Read Blocks"]??0,scanNodes}));
+  console.log("PASS: commercial reporting benchmark reconciled "+rowCount+" records for the target tenant across "+tenantCount+" tenants ("+(rowCount*tenantCount)+" rows per commercial table).");
+  console.log(JSON.stringify({rowsPerEntity:rowCount,tenantCount,totalRowsPerTable:rowCount*tenantCount,planningTimeMs:plan["Planning Time"],executionTimeMs:plan["Execution Time"],sharedHitBlocks:plan.Plan["Shared Hit Blocks"]??0,sharedReadBlocks:plan.Plan["Shared Read Blocks"]??0,scanNodes}));
 } finally {
   try { await client.query("ROLLBACK"); } catch {}
   client.release();

@@ -134,6 +134,10 @@ jobs:
         env:
           CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test
         run: node apps/platform/database/tests/invoice-creation-idempotency.mjs
+      - name: Verify authenticated invoice conversion route end to end
+        env:
+          CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test
+        run: node apps/platform/database/tests/invoice-conversion-route-integration.mjs
       - name: Verify invoice payment state consistency
         env:
           CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test

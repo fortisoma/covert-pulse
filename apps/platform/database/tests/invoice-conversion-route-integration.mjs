@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { createInvoiceService } from "../../src/domain/invoices.mjs";
+import { createInvoiceConversionRoute } from "../../src/infrastructure/invoice-conversion-route.mjs";
+import {
+  createPostgresAuthenticatedRequestBoundary,
+  SESSION_COOKIE_NAME,
+  WORKSPACE_SELECTION_HEADER
+} from "../../src/infrastructure/authenticated-request-boundary.mjs";
+import { createPostgresRepository } from "../../src/infrastructure/postgres-repository.mjs";
+
+const databaseUrl = process.env.CP_DISPOSABLE_DATABASE_URL;
+if (!databaseUrl) throw new Error("Set CP_DISPOSABLE_DATABASE_URL to an explicitly disposable PostgreSQL database.");
+const databaseName = decodeURIComponent(new URL(databaseUrl).pathname.slice(1));
+if (!/(test|disposable|ci)/i.test(databaseName)) {
+  throw new Error("Refusing to run: database name must contain test, disposable or ci.");
+}
+
+const pool = new pg.Pool({
+  connectionString: databaseUrl,
+  max: 3,
+  application_name: "covert-pulse-invoice-conversion-route-integration"
+});
+const ids = {
+  tenant: randomUUID(),
+  user: randomUUID(),
+  enquiry: randomUUID(),
+  quote: randomUUID()
+};
+const issuer = "https://identity.integration.example";
+const subject = "invoice-route-" + randomUUID();
+const origin = "https://app.example.test";
+const sessionToken = "integration-session-" + randomUUID();
+const idempotencyKey = "route-invoice-" + randomUUID();
+
+try {
+  await pool.query("INSERT INTO tenants (id,name) VALUES ($1,'Invoice route integration')", [ids.tenant]);
+  await pool.query(
+    "INSERT INTO app_users (id,auth_issuer,auth_subject) VALUES ($1,$2,$3)",
+    [ids.user, issuer, subject]
+  );
+  await pool.query(
+    "INSERT INTO tenant_memberships (tenant_id,user_id,role,status) VALUES ($1,$2,'tenant_owner','active')",
+    [ids.tenant, ids.user]
+  );
+  await pool.query(
+    "INSERT INTO enquiries (id,tenant_id,contact_name,email,status,created_by) VALUES ($1,$2,'Route Integration','route-integration@example.test','contacted',$3)",
+    [ids.enquiry, ids.tenant, ids.user]
+  );
+  await pool.query(
+    `INSERT INTO quotes
+      (id,tenant_id,enquiry_id,reference,description,amount_minor,status,issued_at,decided_at,created_by)
+     VALUES ($1,$2,$3,'Q-ROUTE-INTEGRATION','Accepted cleaning contract',12000,'accepted',now(),now(),$4)`,
+    [ids.quote, ids.tenant, ids.enquiry, ids.user]
+  );
+
+  const boundary = createPostgresAuthenticatedRequestBoundary({
+    pool,
+    sessionVerifier: {
+      async verify(token) {
+        assert.equal(token, sessionToken);
+        return { issuer, subject, expiresAt: Date.now() + 60_000 };
+      }
+    },
+    expectedOrigin: origin
+  });
+  const repository = createPostgresRepository({ pool });
+  const invoiceService = createInvoiceService({
+    repository,
+    clock: () => new Date(),
+    idFactory: randomUUID
+  });
+  const route = createInvoiceConversionRoute({ boundary, invoiceService });
+
+  const payload = {
+    enquiryId: ids.enquiry,
+    quoteId: ids.quote,
+    reference: "INV-ROUTE-INTEGRATION",
+    description: "Accepted cleaning contract",
+    amountMinor: 12000,
+    dueAt: "2027-01-15T12:00:00.000Z",
+    idempotencyKey
+  };
+  const headers = {
+    "content-type": "application/json",
+    cookie: SESSION_COOKIE_NAME + "=" + sessionToken,
+    origin,
+    [WORKSPACE_SELECTION_HEADER]: ids.tenant
+  };
+  const send = (body, overrides = {}) => route(new Request(
+    "https://app.example.test/api/invoices/convert",
+    { method: "POST", headers: { ...headers, ...overrides }, body: JSON.stringify(body) }
+  ));
+
+  const firstResponse = await send(payload);
+  assert.equal(firstResponse.status, 201, "first authenticated conversion should create an invoice");
+  const firstBody = await firstResponse.json();
+  assert.equal(firstBody.data.replayed, false);
+  assert.equal(firstBody.data.tenantId, ids.tenant);
+  assert.equal(firstBody.data.enquiryId, ids.enquiry);
+  assert.equal(firstBody.data.quoteId, ids.quote);
+
+  const retryResponse = await send(payload);
+  assert.equal(retryResponse.status, 200, "same-key retry should recover the original invoice");
+  const retryBody = await retryResponse.json();
+  assert.equal(retryBody.data.replayed, true);
+  assert.equal(retryBody.data.id, firstBody.data.id);
+
+  const conflictingRetry = await send({ ...payload, reference: "INV-ALTERED-REQUEST" });
+  assert.equal(conflictingRetry.status, 409);
+  assert.equal((await conflictingRetry.json()).error, "IDEMPOTENCY_KEY_REUSED");
+
+  const crossOrigin = await send(payload, { origin: "https://attacker.example" });
+  assert.equal(crossOrigin.status, 403);
+  assert.equal((await crossOrigin.json()).error, "CSRF_REJECTED");
+
+  const counts = await pool.query(
+    `SELECT
+       (SELECT COUNT(*)::integer FROM invoices WHERE tenant_id=$1 AND quote_id=$2) AS invoices,
+       (SELECT COUNT(*)::integer FROM invoice_creation_idempotency WHERE tenant_id=$1 AND idempotency_key=$3) AS claims,
+       (SELECT COUNT(*)::integer FROM enquiry_activities WHERE tenant_id=$1 AND enquiry_id=$4 AND activity_type='invoice.created') AS activities,
+       (SELECT COUNT(*)::integer FROM audit_events WHERE tenant_id=$1 AND entity_type='invoice' AND entity_id=$5 AND action='invoice.created') AS audits`,
+    [ids.tenant, ids.quote, idempotencyKey, ids.enquiry, firstBody.data.id]
+  );
+  assert.deepEqual(counts.rows[0], { invoices: 1, claims: 1, activities: 1, audits: 1 });
+
+  console.log("PASS: authenticated route resolves real PostgreSQL membership and creates one tenant-scoped invoice.");
+  console.log("PASS: same-key replay returns the original invoice; changed request conflicts without a second invoice.");
+  console.log("PASS: cross-origin mutation is rejected before invoice creation.");
+  console.log("PASS: invoice, idempotency claim, activity and audit are committed exactly once.");
+  console.log("NOTE: immutable fixtures remain in this disposable CI database by design.");
+} finally {
+  await pool.end();
+}

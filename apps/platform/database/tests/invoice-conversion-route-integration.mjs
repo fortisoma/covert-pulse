@@ -320,6 +320,36 @@ try {
   assert.equal(secondTenantRefund.netReceivedMinor, 2000);
   assert.equal(secondTenantRefund.outstandingMinor, 7000);
 
+  const concurrentRefunds = await Promise.allSettled([
+    invoiceService.refundReceipt(secondTenantPrincipal, {
+      invoiceId: secondTenantInvoice.data.id,
+      receiptId: secondTenantReceipt.payment.id,
+      amountMinor: 1500,
+      reference: "SECOND-TENANT-CONCURRENT-REFUND-A",
+      idempotencyKey: "second-tenant-concurrent-refund-a-" + randomUUID()
+    }),
+    invoiceService.refundReceipt(secondTenantPrincipal, {
+      invoiceId: secondTenantInvoice.data.id,
+      receiptId: secondTenantReceipt.payment.id,
+      amountMinor: 1500,
+      reference: "SECOND-TENANT-CONCURRENT-REFUND-B",
+      idempotencyKey: "second-tenant-concurrent-refund-b-" + randomUUID()
+    })
+  ]);
+  assert.equal(concurrentRefunds.filter(result => result.status === "fulfilled").length, 1,
+    "only one concurrent refund may consume the remaining receipt balance");
+  const rejectedConcurrentRefund = concurrentRefunds.find(result => result.status === "rejected");
+  assert.equal(rejectedConcurrentRefund.reason.code, "REFUND_EXCEEDS_RECEIPT");
+  const secondTenantLedger = await repository.withTenantTransaction(secondTenantPrincipal,
+    tx => tx.listInvoicePayments(secondTenantInvoice.data.id));
+  const secondTenantGross = secondTenantLedger.filter(entry => entry.entryType === "receipt")
+    .reduce((sum, entry) => sum + entry.amountMinor, 0);
+  const secondTenantRefunds = secondTenantLedger.filter(entry => entry.entryType === "refund")
+    .reduce((sum, entry) => sum + entry.amountMinor, 0);
+  assert.equal(secondTenantGross, 3000);
+  assert.equal(secondTenantRefunds, 2500);
+  assert.equal(secondTenantGross - secondTenantRefunds, 500);
+
   await assert.rejects(
     invoiceService.refundReceipt(servicePrincipal, {
       invoiceId: secondTenantInvoice.data.id,
@@ -343,9 +373,9 @@ try {
     invoiceCount: 1,
     invoicedValueMinor: 9000,
     grossReceiptsMinor: 3000,
-    refundsMinor: 1000,
-    netCollectedMinor: 2000,
-    outstandingMinor: 7000
+    refundsMinor: 2500,
+    netCollectedMinor: 500,
+    outstandingMinor: 8500
   });
 
   console.log("PASS: authenticated route resolves real PostgreSQL membership and creates one tenant-scoped invoice.");
@@ -357,6 +387,7 @@ try {
   console.log("PASS: cross-tenant refund attempts cannot access another tenant's invoice.");
   console.log("PASS: a second tenant's accepted quote, partially paid invoice and receipt are excluded from the first tenant's commercial summary.");
   console.log("PASS: second-tenant invoice and payment activity remain isolated from the first tenant's commercial summary.");
+  console.log("PASS: concurrent refunds serialize against the invoice and cannot collectively exceed the original receipt.");
   console.log("PASS: cross-origin mutation is rejected before invoice creation.");
   console.log("NOTE: immutable fixtures remain in this disposable CI database by design.");
 } finally {

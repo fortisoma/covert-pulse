@@ -77,6 +77,12 @@ try {
     SELECT gen_random_uuid(),i.tenant_id,i.id,'receipt',2500,t.user_id,now()
     FROM invoices i JOIN benchmark_tenant_users t ON t.tenant_id=i.tenant_id
   `);
+  // The database's deferred payment-state invariant requires invoice status
+  // to reflect the newly appended receipt before the transaction commits.
+  await client.query(`
+    UPDATE invoices SET status='partially_paid',version=version+1
+    WHERE tenant_id=ANY($1::uuid[]) AND status='issued'
+  `, [tenantIds]);
   // Commit the disposable fixture so VACUUM can establish visibility-map coverage.
   // The CI database is created fresh for each run and is never a production target.
   await client.query("COMMIT");

@@ -64,3 +64,59 @@ test("fails closed when aggregate totals are unsafe or ledger arithmetic is inco
   });
   await assert.rejects(overCollected.service.summary(owner), error => error.code === "REPORTING_INVARIANT_VIOLATION");
 });
+
+test("accepts the maximum safe integer for every monetary and count aggregate", async () => {
+  const maximum = Number.MAX_SAFE_INTEGER;
+  const f = fixture({
+    enquiry_count: String(maximum),
+    accepted_quote_count: "0", accepted_enquiry_count: "0",
+    accepted_quote_value_minor: String(maximum),
+    invoice_count: String(maximum),
+    invoiced_value_minor: String(maximum),
+    gross_receipts_minor: String(maximum),
+    refunds_minor: "0",
+    net_collected_minor: String(maximum),
+    outstanding_minor: "0"
+  });
+  const summary = await f.service.summary(owner);
+  assert.equal(summary.enquiryCount, maximum);
+  assert.equal(summary.acceptedQuoteValueMinor, maximum);
+  assert.equal(summary.invoiceCount, maximum);
+  assert.equal(summary.invoicedValueMinor, maximum);
+  assert.equal(summary.grossReceiptsMinor, maximum);
+  assert.equal(summary.netCollectedMinor, maximum);
+});
+
+test("rejects unsafe integer overflow independently for every reporting aggregate", async () => {
+  const fields = [
+    "enquiry_count",
+    "accepted_quote_count",
+    "accepted_enquiry_count",
+    "accepted_quote_value_minor",
+    "invoice_count",
+    "invoiced_value_minor",
+    "gross_receipts_minor",
+    "refunds_minor",
+    "net_collected_minor",
+    "outstanding_minor"
+  ];
+  for (const field of fields) {
+    const f = fixture({ [field]: "9007199254740992" });
+    await assert.rejects(
+      f.service.summary(owner),
+      error => error.code === "REPORT_TOTAL_OUT_OF_RANGE",
+      field + " must reject values beyond Number.MAX_SAFE_INTEGER"
+    );
+    assert.equal(f.calls, 1, field + " should be read exactly once");
+  }
+});
+
+test("rejects fractional and negative aggregate values instead of rounding or coercing them", async () => {
+  for (const value of ["1.5", "-1"]) {
+    const f = fixture({ enquiry_count: value });
+    await assert.rejects(
+      f.service.summary(owner),
+      error => error.code === "REPORT_TOTAL_OUT_OF_RANGE"
+    );
+  }
+});

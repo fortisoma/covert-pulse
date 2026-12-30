@@ -88,6 +88,10 @@ try {
     origin,
     [WORKSPACE_SELECTION_HEADER]: ids.tenant
   };
+  const servicePrincipal = await boundary.authenticate(new Request(
+    "https://app.example.test/api/invoices/convert",
+    { method: "POST", headers }
+  ));
   const send = (body, overrides = {}) => route(new Request(
     "https://app.example.test/api/invoices/convert",
     { method: "POST", headers: { ...headers, ...overrides }, body: JSON.stringify(body) }
@@ -112,7 +116,7 @@ try {
   assert.equal((await conflictingRetry.json()).error, "IDEMPOTENCY_KEY_REUSED");
 
   const issued = await invoiceService.issue(
-    { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" },
+    servicePrincipal,
     { invoiceId: firstBody.data.id, expectedVersion: 1 }
   );
   assert.equal(issued.status, "issued");
@@ -125,7 +129,7 @@ try {
     idempotencyKey: "receipt-one-" + randomUUID()
   };
   const firstReceipt = await invoiceService.recordReceipt(
-    { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" },
+    servicePrincipal,
     firstReceiptInput
   );
   assert.equal(firstReceipt.invoice.status, "partially_paid");
@@ -134,7 +138,7 @@ try {
   assert.equal(firstReceipt.replayed, false);
 
   const secondReceipt = await invoiceService.recordReceipt(
-    { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" },
+    servicePrincipal,
     {
       invoiceId: firstBody.data.id,
       amountMinor: 7000,
@@ -149,7 +153,7 @@ try {
   assert.equal(secondReceipt.replayed, false);
 
   const receiptReplay = await invoiceService.recordReceipt(
-    { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" },
+    servicePrincipal,
     firstReceiptInput
   );
   assert.equal(receiptReplay.replayed, true);
@@ -159,7 +163,7 @@ try {
 
   await assert.rejects(
     invoiceService.recordReceipt(
-      { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" },
+      servicePrincipal,
       {
         invoiceId: firstBody.data.id,
         amountMinor: 1,
@@ -190,7 +194,7 @@ try {
     invoices: 1, creation_claims: 1, payments: 2, payment_claims: 2, activities: 4, audits: 4
   });
   const finalInvoice = await invoiceService.get(
-    { userId: ids.user, tenantId: ids.tenant, role: "tenant_owner" }, firstBody.data.id
+    servicePrincipal, firstBody.data.id
   );
   assert.equal(finalInvoice.status, "paid");
   assert.equal(finalInvoice.version, 4);

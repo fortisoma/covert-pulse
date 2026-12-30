@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import pg from "pg";
 
 const databaseUrl = process.env.CP_DISPOSABLE_DATABASE_URL;
@@ -194,6 +195,73 @@ try {
   const totalIndexBytes=indexFootprint.reduce((sum,index)=>sum+index.bytes,0);
   const indexedPaymentIndexUsed = indexScanStatus.every(s=>s.indexed);
   const restoredPaymentIndexUsed = indexScanStatus.every(s=>s.restored);
+
+  // Measure write-maintenance cost separately on isolated temporary tables.
+  // Each trial inserts the same deterministic rows into the same three table
+  // shapes; index DDL and fixture setup are excluded from the timed interval.
+  const writeRows = rowCount * tenantCount;
+  const writeIndexDefinitions = [
+    "CREATE INDEX bench_quotes_reporting_cover_idx ON bench_write_quotes (tenant_id) INCLUDE (enquiry_id, amount_minor) WHERE status = 'accepted'",
+    "CREATE INDEX bench_invoices_reporting_cover_idx ON bench_write_invoices (tenant_id) INCLUDE (amount_minor) WHERE status IN ('issued', 'partially_paid', 'paid')",
+    "CREATE INDEX bench_payments_reporting_cover_idx ON bench_write_payments (tenant_id, invoice_id) INCLUDE (entry_type, amount_minor)"
+  ];
+  const writeInsertStatements = [
+    `INSERT INTO bench_write_quotes (tenant_id,enquiry_id,amount_minor,status)
+     SELECT ($1::uuid[])[((n-1)%cardinality($1::uuid[]))+1],
+            md5('enquiry-'||n)::uuid,10000,'accepted'
+       FROM generate_series(1,$2::integer) AS n`,
+    `INSERT INTO bench_write_invoices (tenant_id,amount_minor,status)
+     SELECT ($1::uuid[])[((n-1)%cardinality($1::uuid[]))+1],10000,'issued'
+       FROM generate_series(1,$2::integer) AS n`,
+    `INSERT INTO bench_write_payments (tenant_id,invoice_id,entry_type,amount_minor)
+     SELECT ($1::uuid[])[((n-1)%cardinality($1::uuid[]))+1],
+            md5('invoice-'||n)::uuid,'receipt',2500
+       FROM generate_series(1,$2::integer) AS n`
+  ];
+  const runWriteTrial = async withIndexes => {
+    await client.query("DROP TABLE IF EXISTS bench_write_quotes,bench_write_invoices,bench_write_payments");
+    await client.query("CREATE TEMP TABLE bench_write_quotes (tenant_id uuid,enquiry_id uuid,amount_minor bigint,status text) ON COMMIT PRESERVE ROWS");
+    await client.query("CREATE TEMP TABLE bench_write_invoices (tenant_id uuid,amount_minor bigint,status text) ON COMMIT PRESERVE ROWS");
+    await client.query("CREATE TEMP TABLE bench_write_payments (tenant_id uuid,invoice_id uuid,entry_type text,amount_minor bigint) ON COMMIT PRESERVE ROWS");
+    if (withIndexes) for (const definition of writeIndexDefinitions) await client.query(definition);
+    const started = performance.now();
+    for (const statement of writeInsertStatements) await client.query(statement,[tenantIds,writeRows]);
+    const elapsed = performance.now()-started;
+    const counts = await client.query(`
+      SELECT (SELECT COUNT(*) FROM bench_write_quotes) AS quotes,
+             (SELECT COUNT(*) FROM bench_write_invoices) AS invoices,
+             (SELECT COUNT(*) FROM bench_write_payments) AS payments
+    `);
+    for (const key of ["quotes","invoices","payments"]) {
+      assert.equal(Number(counts.rows[0][key]),writeRows,`write benchmark ${key} row count mismatch`);
+    }
+    return elapsed;
+  };
+  const writeTrials = { indexed:[],unindexed:[] };
+  // Alternate order to reduce systematic warm-cache/order bias.
+  for (let cycle=0;cycle<comparisonCycles+1;cycle++) {
+    const order=cycle%2===0?["indexed","unindexed"]:["unindexed","indexed"];
+    for (const state of order) {
+      const elapsed=await runWriteTrial(state==="indexed");
+      if (cycle>0) writeTrials[state].push(elapsed);
+    }
+  }
+  await client.query("DROP TABLE IF EXISTS bench_write_quotes,bench_write_invoices,bench_write_payments");
+  const medianMs=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
+  const indexedWriteMedianMs=medianMs(writeTrials.indexed);
+  const unindexedWriteMedianMs=medianMs(writeTrials.unindexed);
+  const writeMaintenanceOverheadPercent=Number(((indexedWriteMedianMs-unindexedWriteMedianMs)/unindexedWriteMedianMs*100).toFixed(2));
+  const writeMaintenanceSummary={
+    rowsInsertedPerTable:writeRows,
+    tableCount:3,
+    measuredCycles:comparisonCycles,
+    indexedMedianMs:Number(indexedWriteMedianMs.toFixed(3)),
+    unindexedMedianMs:Number(unindexedWriteMedianMs.toFixed(3)),
+    indexedSamplesMs:writeTrials.indexed.map(v=>Number(v.toFixed(3))),
+    unindexedSamplesMs:writeTrials.unindexed.map(v=>Number(v.toFixed(3))),
+    writeMaintenanceOverheadPercent
+  };
+
   console.log("PASS: identical multi-tenant fixture reconciled across repeated indexed/unindexed/restored comparisons.");
   console.log(JSON.stringify({
     rowsPerEntity:rowCount,tenantCount,totalRowsPerTable:rowCount*tenantCount,comparisonCycles,
@@ -202,6 +270,7 @@ try {
     indexedPaymentCoveringIndexUsed:indexedPaymentIndexUsed,
     reportingIndexStorageBytes:indexFootprint,
     totalReportingIndexStorageBytes:totalIndexBytes,
+    writeMaintenance:writeMaintenanceSummary,
     restoredPaymentCoveringIndexUsed:restoredPaymentIndexUsed,
     cycleResults:phaseResults.map(r=>({cycle:r.cycle,indexedMedianMs:r.indexed.medianExecutionTimeMs,unindexedMedianMs:r.unindexed.medianExecutionTimeMs,restoredMedianMs:r.restored.medianExecutionTimeMs}))
   }));

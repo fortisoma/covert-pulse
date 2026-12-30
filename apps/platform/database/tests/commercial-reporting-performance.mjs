@@ -90,8 +90,34 @@ try {
     await client.query("VACUUM (ANALYZE) "+table);
   }
 
-  const explain = await client.query("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+reportingSql, [tenantId]);
-  const plan = explain.rows[0]["QUERY PLAN"][0];
+  const indexDefinitions = [
+    "CREATE INDEX quotes_reporting_accepted_cover_idx ON quotes (tenant_id) INCLUDE (enquiry_id, amount_minor) WHERE status = 'accepted'",
+    "CREATE INDEX invoices_reporting_active_cover_idx ON invoices (tenant_id) INCLUDE (amount_minor) WHERE status IN ('issued', 'partially_paid', 'paid')",
+    "CREATE INDEX invoice_payments_reporting_cover_idx ON invoice_payments (tenant_id, invoice_id) INCLUDE (entry_type, amount_minor)"
+  ];
+  const indexNames = [
+    "quotes_reporting_accepted_cover_idx",
+    "invoices_reporting_active_cover_idx",
+    "invoice_payments_reporting_cover_idx"
+  ];
+  const measure = async () => {
+    const runs = [];
+    let lastPlan;
+    for (let i = 0; i < 7; i++) {
+      const result = await client.query("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+reportingSql, [tenantId]);
+      lastPlan = result.rows[0]["QUERY PLAN"][0];
+      if (i > 0) runs.push(lastPlan["Execution Time"]);
+    }
+    return { medianExecutionTimeMs: [...runs].sort((x,y)=>x-y)[Math.floor(runs.length/2)], planningTimeMs: lastPlan["Planning Time"], plan: lastPlan };
+  };
+  const indexed = await measure();
+  for (const name of indexNames) await client.query("DROP INDEX "+name);
+  for (const table of ["quotes","invoices","invoice_payments"]) await client.query("ANALYZE "+table);
+  const unindexed = await measure();
+  for (const definition of indexDefinitions) await client.query(definition);
+  for (const table of ["quotes","invoices","invoice_payments"]) await client.query("ANALYZE "+table);
+  const restored = await measure();
+
   const totals = (await client.query(reportingSql,[tenantId])).rows[0];
   assert.equal(Number(totals.enquiry_count),rowCount);
   assert.equal(Number(totals.accepted_quote_count),rowCount);
@@ -100,16 +126,31 @@ try {
   assert.equal(Number(totals.net_collected_minor),rowCount*2500);
   assert.equal(Number(totals.outstanding_minor),rowCount*7500);
 
-  const scanNodes=[];
-  const visit=node=>{
-    if(!node||typeof node!=="object") return;
-    if(node["Node Type"]) scanNodes.push({type:node["Node Type"],relation:node["Relation Name"]??null,index:node["Index Name"]??null,actualRows:node["Actual Rows"]??null,sharedHitBlocks:node["Shared Hit Blocks"]??0,sharedReadBlocks:node["Shared Read Blocks"]??0});
-    for(const value of Object.values(node)){if(Array.isArray(value)) value.forEach(visit); else if(value&&typeof value==="object") visit(value);}
+  const scanNodes = [];
+  const visit = node => {
+    if (!node || typeof node !== "object") return;
+    if (node["Node Type"]) scanNodes.push({type:node["Node Type"],relation:node["Relation Name"]??null,index:node["Index Name"]??null,actualRows:node["Actual Rows"]??null,sharedHitBlocks:node["Shared Hit Blocks"]??0,sharedReadBlocks:node["Shared Read Blocks"]??0});
+    for (const value of Object.values(node)) { if (Array.isArray(value)) value.forEach(visit); else if (value && typeof value === "object") visit(value); }
   };
-  visit(plan.Plan);
-  const paymentCoveringIndexUsed = scanNodes.some(node => node.type === "Index Only Scan" && node.index === "invoice_payments_reporting_cover_idx");
-  console.log("PASS: commercial reporting benchmark reconciled "+rowCount+" records for the target tenant across "+tenantCount+" tenants ("+(rowCount*tenantCount)+" rows per commercial table).");
-  console.log(JSON.stringify({rowsPerEntity:rowCount,tenantCount,totalRowsPerTable:rowCount*tenantCount,planningTimeMs:plan["Planning Time"],executionTimeMs:plan["Execution Time"],sharedHitBlocks:plan.Plan["Shared Hit Blocks"]??0,sharedReadBlocks:plan.Plan["Shared Read Blocks"]??0,paymentCoveringIndexUsed,scanNodes}));
+  visit(indexed.plan.Plan);
+  const indexedPaymentIndexUsed = scanNodes.some(node => node.type === "Index Only Scan" && node.index === "invoice_payments_reporting_cover_idx");
+  assert.equal(indexedPaymentIndexUsed,true,"payment covering index should be selected in indexed benchmark");
+  assert.ok(restored.plan,"reporting plan must remain available after index restoration");
+  console.log("PASS: identical multi-tenant fixture reconciled before and after dropping/restoring reporting indexes.");
+  console.log(JSON.stringify({
+    rowsPerEntity:rowCount,tenantCount,totalRowsPerTable:rowCount*tenantCount,
+    indexedMedianExecutionTimeMs:indexed.medianExecutionTimeMs,
+    unindexedMedianExecutionTimeMs:unindexed.medianExecutionTimeMs,
+    restoredMedianExecutionTimeMs:restored.medianExecutionTimeMs,
+    indexedPlanningTimeMs:indexed.planningTimeMs,
+    unindexedPlanningTimeMs:unindexed.planningTimeMs,
+    indexedPaymentCoveringIndexUsed:indexedPaymentIndexUsed,
+    restoredPaymentCoveringIndexUsed: (() => { const nodes=[]; const walk=n=>{if(!n||typeof n!=="object")return;if(n["Node Type"])nodes.push(n);for(const v of Object.values(n)){if(Array.isArray(v))v.forEach(walk);else if(v&&typeof v==="object")walk(v);}};walk(restored.plan.Plan);return nodes.some(n=>n["Node Type"]==="Index Only Scan"&&n["Index Name"]==="invoice_payments_reporting_cover_idx");})(),
+    indexedPlan:indexed.plan.Plan,
+    unindexedPlan:unindexed.plan.Plan,
+    restoredPlan:restored.plan.Plan
+  }));
+
 } finally {
   try { await client.query("ROLLBACK"); } catch {}
   client.release();

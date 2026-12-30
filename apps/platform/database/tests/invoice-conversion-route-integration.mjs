@@ -27,7 +27,10 @@ const ids = {
   tenant: randomUUID(),
   user: randomUUID(),
   enquiry: randomUUID(),
-  quote: randomUUID()
+  quote: randomUUID(),
+  secondTenant: randomUUID(),
+  secondEnquiry: randomUUID(),
+  secondQuote: randomUUID()
 };
 const issuer = "https://identity.integration.example";
 const subject = "invoice-route-" + randomUUID();
@@ -54,6 +57,22 @@ try {
       (id,tenant_id,enquiry_id,reference,description,amount_minor,status,issued_at,decided_at,created_by)
      VALUES ($1,$2,$3,'Q-ROUTE-INTEGRATION','Accepted cleaning contract',12000,'accepted',now(),now(),$4)`,
     [ids.quote, ids.tenant, ids.enquiry, ids.user]
+  );
+
+  await pool.query("INSERT INTO tenants (id,name) VALUES ($1,'Second tenant isolation fixture')", [ids.secondTenant]);
+  await pool.query(
+    "INSERT INTO tenant_memberships (tenant_id,user_id,role,status) VALUES ($1,$2,'tenant_owner','active')",
+    [ids.secondTenant, ids.user]
+  );
+  await pool.query(
+    "INSERT INTO enquiries (id,tenant_id,contact_name,email,status,created_by) VALUES ($1,$2,'Second Tenant','second-tenant@example.test','contacted',$3)",
+    [ids.secondEnquiry, ids.secondTenant, ids.user]
+  );
+  await pool.query(
+    `INSERT INTO quotes
+      (id,tenant_id,enquiry_id,reference,description,amount_minor,status,issued_at,decided_at,created_by)
+     VALUES ($1,$2,$3,'Q-SECOND-TENANT','Separate tenant contract',9000,'accepted',now(),now(),$4)`,
+    [ids.secondQuote, ids.secondTenant, ids.secondEnquiry, ids.user]
   );
 
   const boundary = createPostgresAuthenticatedRequestBoundary({
@@ -218,12 +237,68 @@ try {
     outstandingMinor: 0
   });
 
+  const secondTenantHeaders = {
+    ...headers,
+    [WORKSPACE_SELECTION_HEADER]: ids.secondTenant
+  };
+  const secondTenantPrincipal = await boundary.authenticate(new Request(
+    "https://app.example.test/api/invoices/convert",
+    { method: "POST", headers: secondTenantHeaders }
+  ));
+  const secondTenantPayload = {
+    enquiryId: ids.secondEnquiry,
+    quoteId: ids.secondQuote,
+    reference: "INV-SECOND-TENANT",
+    description: "Separate tenant contract",
+    amountMinor: 9000,
+    dueAt: "2027-01-15T12:00:00.000Z",
+    idempotencyKey: "second-tenant-invoice-" + randomUUID()
+  };
+  const secondTenantResponse = await route(new Request(
+    "https://app.example.test/api/invoices/convert",
+    { method: "POST", headers: secondTenantHeaders, body: JSON.stringify(secondTenantPayload) }
+  ));
+  assert.equal(secondTenantResponse.status, 201);
+  const secondTenantInvoice = await secondTenantResponse.json();
+  assert.equal(secondTenantInvoice.data.tenantId, ids.secondTenant);
+  await invoiceService.issue(secondTenantPrincipal, {
+    invoiceId: secondTenantInvoice.data.id,
+    expectedVersion: 1
+  });
+  const secondTenantReceipt = await invoiceService.recordReceipt(secondTenantPrincipal, {
+    invoiceId: secondTenantInvoice.data.id,
+    amountMinor: 3000,
+    reference: "SECOND-TENANT-RECEIPT",
+    paymentMethod: "bank_transfer",
+    idempotencyKey: "second-tenant-receipt-" + randomUUID()
+  });
+  assert.equal(secondTenantReceipt.outstandingMinor, 6000);
+
+  const firstTenantSummaryAfterOtherTenantWrites = await reportingService.summary(servicePrincipal);
+  assert.deepEqual(firstTenantSummaryAfterOtherTenantWrites, commercialSummary);
+  const secondTenantSummary = await reportingService.summary(secondTenantPrincipal);
+  assert.deepEqual(secondTenantSummary, {
+    currency: "GBP",
+    enquiryCount: 1,
+    acceptedQuoteCount: 1,
+    acceptedEnquiryCount: 1,
+    acceptedQuoteValueMinor: 9000,
+    enquiryToAcceptedQuotePercent: 100,
+    invoiceCount: 1,
+    invoicedValueMinor: 9000,
+    grossReceiptsMinor: 3000,
+    refundsMinor: 0,
+    netCollectedMinor: 3000,
+    outstandingMinor: 6000
+  });
+
   console.log("PASS: authenticated route resolves real PostgreSQL membership and creates one tenant-scoped invoice.");
   console.log("PASS: same-key invoice replay returns the original; changed request conflicts without duplication.");
   console.log("PASS: invoice is issued, partially paid, then fully paid through the domain service.");
   console.log("PASS: receipt replay recovers the original ledger entry; overpayment is rejected.");
   console.log("PASS: invoice, receipts, idempotency claims, activity and audit reconcile exactly once.");
   console.log("PASS: commercial reporting reconciles the accepted quote, issued invoice, gross and net receipts, and zero outstanding balance.");
+  console.log("PASS: second-tenant invoice and payment activity remain isolated from the first tenant's commercial summary.");
   console.log("PASS: cross-origin mutation is rejected before invoice creation.");
   console.log("NOTE: immutable fixtures remain in this disposable CI database by design.");
 } finally {

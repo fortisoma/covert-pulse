@@ -63,6 +63,26 @@ test("creates an invoice through the verified principal and returns replay statu
   assert.equal(Object.hasOwn(calls[0].input, "role"), false);
 });
 
+test("requires an accepted quote and stable idempotency key before invoking the service", async () => {
+  const principal = await verifiedPrincipal();
+  let calls = 0;
+  const route = createInvoiceConversionRoute({
+    boundary: { async authenticate() { return principal; } },
+    invoiceService: { async create() { calls += 1; return { id: "invoice-a", replayed: false }; } }
+  });
+  const missingQuote = await route(request({
+    ...payload, quoteId: undefined
+  }));
+  const missingKey = await route(request({
+    ...payload, idempotencyKey: undefined
+  }));
+  assert.equal(missingQuote.status, 400);
+  assert.equal(missingKey.status, 400);
+  assert.deepEqual(await missingQuote.json(), { error: "INVALID_INVOICE_CONVERSION_REQUEST" });
+  assert.deepEqual(await missingKey.json(), { error: "INVALID_INVOICE_CONVERSION_REQUEST" });
+  assert.equal(calls, 0);
+});
+
 test("authentication denial prevents invoice service execution", async () => {
   let called = false;
   const route = createInvoiceConversionRoute({

@@ -105,6 +105,14 @@ export function createInvoiceConversionRoute({
         return json({ error: "INVALID_REQUEST_BODY" }, 400);
       }
 
+      // This endpoint converts accepted quotations only. Standalone invoice
+      // creation is a separate workflow and must not bypass conversion
+      // idempotency or accepted-quote invariants.
+      if (typeof parsed.value.quoteId !== "string" || !parsed.value.quoteId.trim() ||
+          typeof parsed.value.idempotencyKey !== "string" || !parsed.value.idempotencyKey.trim()) {
+        return json({ error: "INVALID_INVOICE_CONVERSION_REQUEST" }, 400);
+      }
+
       // Explicit allowlist: browser-supplied tenant/user/role fields are ignored.
       const input = {
         enquiryId: parsed.value.enquiryId,

@@ -76,6 +76,19 @@ test("starts a transaction and binds verified tenant and user context as paramet
   assert.equal(fake.released, true);
 });
 
+test("locks an enquiry row when requested by a lifecycle transition guard", async () => {
+  const fake = fakePool();
+  const repository = createPostgresRepository({ pool: fake.pool });
+  const enquiryId = "aaaaaaaa-0000-4000-8000-000000000001";
+  await repository.withTenantTransaction(principal, async tx => {
+    await tx.getEnquiry(enquiryId, { forUpdate: true });
+  });
+  const lookup = fake.calls.find(call => call.sql.startsWith("SELECT id, tenant_id, contact_name"));
+  assert.ok(lookup);
+  assert.match(lookup.sql, /LIMIT 1 FOR UPDATE$/);
+  assert.deepEqual(lookup.values, [principal.tenantId, enquiryId]);
+});
+
 test("rolls back and releases the connection when work fails", async () => {
   const fake = fakePool();
   const repository = createPostgresRepository({ pool: fake.pool });

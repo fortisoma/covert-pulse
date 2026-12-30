@@ -161,11 +161,6 @@ try {
   const indexedSummary = summarize("indexed");
   const unindexedSummary = summarize("unindexed");
   const restoredSummary = summarize("restored");
-  const reportingIndexNames = [
-    "quotes_reporting_accepted_cover_idx",
-    "invoices_reporting_active_cover_idx",
-    "invoice_payments_reporting_cover_idx"
-  ];
   const collectIndexScans = result => {
     const scans=[];
     const walk=node=>{
@@ -184,8 +179,8 @@ try {
     walk(result.plan.Plan);
     return scans;
   };
-  const indexScanStatus = phaseResults.map(({indexed,restored}) => ({
-    cycle:indexed===undefined?null:phaseResults.indexOf(phaseResults.find(r=>r.indexed===indexed))+1,
+  const indexScanStatus = phaseResults.map(({indexed,restored},index) => ({
+    cycle:index+1,
     indexed:collectIndexScans(indexed),
     restored:collectIndexScans(restored)
   }));

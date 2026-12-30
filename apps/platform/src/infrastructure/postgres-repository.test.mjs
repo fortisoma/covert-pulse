@@ -539,3 +539,20 @@ test("payment idempotency claims are tenant-scoped, locked and settled against a
   assert.match(settle.sql, /payment_id IS NULL RETURNING payment_id/);
   assert.deepEqual(settle.values, [principal.tenantId, claim.idempotency_key, paymentId]);
 });
+
+test("commercial reporting aggregates the tenant payment ledger once for all cash measures", async () => {
+  const fake = fakePool({ commercialSummary: {
+    enquiry_count: "0", accepted_quote_count: "0", accepted_enquiry_count: "0",
+    accepted_quote_value_minor: "0", invoice_count: "0", invoiced_value_minor: "0",
+    gross_receipts_minor: "0", refunds_minor: "0", net_collected_minor: "0", outstanding_minor: "0"
+  } });
+  const repository = createPostgresRepository({ pool: fake.pool });
+  await repository.withTenantTransaction(principal, tx => tx.getCommercialSummary());
+  const aggregate = fake.calls.find(call => call.sql.includes("AS enquiry_count"));
+  assert.ok(aggregate, "commercial summary SQL must execute");
+  assert.match(aggregate.sql, /WITH payment_by_invoice AS/);
+  assert.equal((aggregate.sql.match(/FROM invoice_payments/g) ?? []).length, 1,
+    "gross receipts, refunds, net collected and outstanding must share one tenant-scoped ledger aggregation");
+  assert.match(aggregate.sql, /WHERE tenant_id=\$1/);
+  assert.match(aggregate.sql, /GROUP BY invoice_id/);
+});

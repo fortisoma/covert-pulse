@@ -206,10 +206,11 @@ try {
   const losingAcceptance = acceptanceB.query(
     "UPDATE quotes SET status = 'accepted', decided_at = now() WHERE id = $1",
     [acceptedTwo]
-  );
+  ).then(() => ({ error: null }), error => ({ error }));
   await waitUntilBlocked(admin, pidB, "concurrent quote acceptance");
   await acceptanceA.query("COMMIT");
-  await assert.rejects(losingAcceptance, error => error.code === "23505");
+  const acceptanceResult = await losingAcceptance;
+  assert.equal(acceptanceResult.error?.code, "23505", "competing acceptance must lose to the unique accepted-quote index");
   await acceptanceB.query("ROLLBACK");
 
   // Closure wins the parent-row lock: a competing draft insert must re-read
@@ -220,10 +221,12 @@ try {
   await quoteB.query("BEGIN");
   await closureA.query("UPDATE enquiries SET status = 'won' WHERE id = $1", [ids.enquiryCloseFirst]);
   const pidQuote = (await quoteB.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
-  const losingInsert = insertQuote(quoteB, { enquiryId: ids.enquiryCloseFirst });
+  const losingInsert = insertQuote(quoteB, { enquiryId: ids.enquiryCloseFirst })
+    .then(() => ({ error: null }), error => ({ error }));
   await waitUntilBlocked(admin, pidQuote, "enquiry closure before quote insert");
   await closureA.query("COMMIT");
-  await assert.rejects(losingInsert, error => error.code === "23514");
+  const insertResult = await losingInsert;
+  assert.equal(insertResult.error?.code, "23514", "quote insert must observe the committed closed enquiry");
   await quoteB.query("ROLLBACK");
 
   // Quote creation wins the parent-row lock: closure must observe the newly
@@ -237,10 +240,11 @@ try {
   const losingClosure = closureB.query(
     "UPDATE enquiries SET status = 'lost' WHERE id = $1",
     [ids.enquiryQuoteFirst]
-  );
+  ).then(() => ({ error: null }), error => ({ error }));
   await waitUntilBlocked(admin, pidClosure, "quote insert before enquiry closure");
   await quoteA.query("COMMIT");
-  await assert.rejects(losingClosure, error => error.code === "23514");
+  const closureResult = await losingClosure;
+  assert.equal(closureResult.error?.code, "23514", "enquiry closure must observe the committed unresolved quotation");
   await closureB.query("ROLLBACK");
 
   console.log("PASS: quotation lifecycle checks, accepted-quote uniqueness, and both enquiry/quote lock-order races.");

@@ -146,9 +146,9 @@ export function createPostgresRepository({ pool }) {
             );
             return mapEnquiry(result.rows[0]);
           },
-          async getEnquiry(id) {
+          async getEnquiry(id, { forUpdate = false } = {}) {
             const result = await client.query(
-              `SELECT ${ENQUIRY_COLUMNS} FROM enquiries WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+              `SELECT ${ENQUIRY_COLUMNS} FROM enquiries WHERE tenant_id = $1 AND id = $2 LIMIT 1${forUpdate ? " FOR UPDATE" : ""}`,
               [tenantId, requireUuid(id, "enquiryId")]
             );
             return mapEnquiry(result.rows[0]);

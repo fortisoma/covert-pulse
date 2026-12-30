@@ -82,6 +82,41 @@ try {
   const invoice = await createInvoice("PAY-VALID");
   await issueInvoice(invoice);
   const receipt = await addEntry(invoice,"receipt",4000);
+
+  const claimKey = "payment-state-claim-" + randomUUID();
+  await expectSqlState(
+    `INSERT INTO invoice_payment_idempotency
+      (tenant_id,idempotency_key,request_hash,invoice_id,entry_type,payment_id,created_by)
+     VALUES ($1,$2,$3,$4,'receipt',$5,$6)`,
+    [ids.tenant,claimKey,"a".repeat(64),invoice,receipt,ids.user],
+    "55000","idempotency claim cannot be inserted already settled"
+  );
+  await client.query(
+    `INSERT INTO invoice_payment_idempotency
+      (tenant_id,idempotency_key,request_hash,invoice_id,entry_type,created_by)
+     VALUES ($1,$2,$3,$4,'receipt',$5)`,
+    [ids.tenant,claimKey,"a".repeat(64),invoice,ids.user]
+  );
+  await client.query(
+    "UPDATE invoice_payment_idempotency SET payment_id=$3 WHERE tenant_id=$1 AND idempotency_key=$2",
+    [ids.tenant,claimKey,receipt]
+  );
+  await expectSqlState(
+    "UPDATE invoice_payment_idempotency SET request_hash=$3 WHERE tenant_id=$1 AND idempotency_key=$2",
+    [ids.tenant,claimKey,"b".repeat(64)],
+    "55000","settled idempotency request hash is immutable"
+  );
+  await expectSqlState(
+    "UPDATE invoice_payment_idempotency SET payment_id=NULL WHERE tenant_id=$1 AND idempotency_key=$2",
+    [ids.tenant,claimKey],
+    "55000","idempotency settlement cannot be cleared"
+  );
+  await expectSqlState(
+    "DELETE FROM invoice_payment_idempotency WHERE tenant_id=$1 AND idempotency_key=$2",
+    [ids.tenant,claimKey],
+    "55000","idempotency claims are append-only"
+  );
+
   await client.query("UPDATE invoices SET status='partially_paid',version=version+1 WHERE id=$1",[invoice]);
   await expectSqlState("UPDATE invoices SET amount_minor=11000 WHERE id=$1",[invoice],"23514","invoice amount is immutable after payment activity");
   await expectSqlState("UPDATE invoices SET enquiry_id=$2 WHERE id=$1",[invoice,ids.otherEnquiry],"23514","invoice enquiry basis is immutable after payment activity");
@@ -122,7 +157,7 @@ try {
   );
 
   await client.query("SET CONSTRAINTS invoices_payment_state_consistency, invoice_payments_state_consistency IMMEDIATE");
-  console.log("PASS: payment eligibility, immutable invoice basis, and deferred invoice/ledger state consistency.");
+  console.log("PASS: payment eligibility, immutable invoice basis, one-way append-only idempotency claims, and deferred invoice/ledger state consistency.");
 } finally {
   // The disposable fixture is deliberately rolled back as one transaction.
   // This also preserves the append-only payment ledger; no cleanup DELETE is attempted.

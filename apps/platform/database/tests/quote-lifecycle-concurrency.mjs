@@ -251,6 +251,7 @@ try {
       client.release();
     }
   }
+  try { await admin.query("ROLLBACK"); } catch {}
   if (seeded) {
     try {
       await admin.query("BEGIN");

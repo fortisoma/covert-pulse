@@ -85,24 +85,10 @@ try {
   assert.equal(actual.invoiced_value_minor - actual.net_collected_minor, actual.outstanding_minor);
   console.log("PASS: tenant-scoped commercial reporting reconciles accepted quote value, invoiced value, gross receipts, refunds, net cash and outstanding balances against PostgreSQL records.");
 } finally {
+  // The payment ledger is intentionally append-only. Keep this committed
+  // fixture in the ephemeral CI database rather than bypassing that invariant.
+  if (seeded) console.log("NOTE: committed reconciliation fixtures remain in this disposable database; CI provisions a fresh database per run.");
   try { await client.query("ROLLBACK"); } catch {}
-  if (seeded) {
-    try {
-      await client.query("BEGIN");
-      await client.query("DELETE FROM invoice_payments WHERE tenant_id=$1",[ids.tenant]);
-      await client.query("DELETE FROM invoices WHERE tenant_id=$1",[ids.tenant]);
-      await client.query("DELETE FROM quotes WHERE tenant_id=$1",[ids.tenant]);
-      await client.query("DELETE FROM enquiries WHERE tenant_id=$1",[ids.tenant]);
-      await client.query("DELETE FROM tenant_memberships WHERE tenant_id=$1",[ids.tenant]);
-      await client.query("DELETE FROM app_users WHERE id=$1",[ids.user]);
-      await client.query("DELETE FROM tenants WHERE id=$1",[ids.tenant]);
-      await client.query("COMMIT");
-    } catch (error) {
-      try { await client.query("ROLLBACK"); } catch {}
-      console.error("Fixture cleanup failed:",error);
-      throw error;
-    }
-  }
   client.release();
   await pool.end();
 }

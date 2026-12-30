@@ -142,3 +142,14 @@ test("calculates the accepted enquiry conversion percentage to one decimal place
   const summary = await f.service.summary(owner);
   assert.equal(summary.enquiryToAcceptedQuotePercent, 33.3);
 });
+
+test("rejects malformed aggregate scalar types instead of coercing them", async () => {
+  for (const value of [true, false, "", " ", "1.0", "1e2", "0x10", [], {}]) {
+    const f = fixture({ enquiry_count: value });
+    await assert.rejects(
+      f.service.summary(owner),
+      error => error.code === "REPORT_TOTAL_OUT_OF_RANGE",
+      "must reject malformed aggregate value " + String(value)
+    );
+  }
+});

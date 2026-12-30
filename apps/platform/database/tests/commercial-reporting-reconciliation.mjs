@@ -15,7 +15,8 @@ const ids = {
   quote: randomUUID(), paidInvoice: randomUUID(), unpaidInvoice: randomUUID(),
   receipt: randomUUID(), refund: randomUUID(), draftInvoice: randomUUID(), voidInvoice: randomUUID(),
   otherTenant: randomUUID(), otherUser: randomUUID(), otherEnquiry: randomUUID(),
-  otherInvoice: randomUUID(), otherReceipt: randomUUID()
+  otherInvoice: randomUUID(), otherReceipt: randomUUID(),
+  emptyTenant: randomUUID(), emptyUser: randomUUID()
 };
 const client = await pool.connect();
 let seeded = false;
@@ -79,6 +80,12 @@ try {
   );
   await client.query("UPDATE invoices SET status='paid',version=version+1 WHERE tenant_id=$1 AND id=$2",[ids.otherTenant,ids.otherInvoice]);
 
+  // A third tenant has membership but no commercial records. PostgreSQL
+  // aggregates must return zeroes rather than NULLs for every measure.
+  await client.query("INSERT INTO tenants (id,name) VALUES ($1,'Empty commercial reporting test')",[ids.emptyTenant]);
+  await client.query("INSERT INTO app_users (id,auth_subject) VALUES ($1,$2)",[ids.emptyUser,"commercial-reporting-empty-"+ids.emptyUser]);
+  await client.query("INSERT INTO tenant_memberships (tenant_id,user_id,role,status) VALUES ($1,$2,'tenant_owner','active')",[ids.emptyTenant,ids.emptyUser]);
+
   await client.query("COMMIT");
   seeded = true;
 
@@ -89,6 +96,7 @@ try {
     membershipDirectory: { async resolveActiveMembership({ tenantId }) {
       if (tenantId === ids.tenant) return { userId: ids.user, tenantId, role: "tenant_owner" };
       if (tenantId === ids.otherTenant) return { userId: ids.otherUser, tenantId, role: "tenant_owner" };
+      if (tenantId === ids.emptyTenant) return { userId: ids.emptyUser, tenantId, role: "tenant_owner" };
       return null;
     } }
   });
@@ -130,7 +138,23 @@ try {
   });
   assert.notEqual(otherActual.enquiry_count, actual.enquiry_count);
   assert.notEqual(otherActual.net_collected_minor, actual.net_collected_minor);
-  console.log("PASS: commercial reporting reconciles financial totals independently for two tenants; neither tenant's records leak into the other's aggregates.");
+
+  const emptyPrincipal = await resolver.resolve({ sessionToken: "disposable-test-session", requestedTenantId: ids.emptyTenant });
+  const emptySummary = await repository.withTenantTransaction(emptyPrincipal, tx => tx.getCommercialSummary());
+  const emptyActual = Object.fromEntries(Object.entries(emptySummary).map(([key,value]) => [key, Number(value)]));
+  assert.deepEqual(emptyActual, {
+    enquiry_count: 0,
+    accepted_quote_count: 0,
+    accepted_enquiry_count: 0,
+    accepted_quote_value_minor: 0,
+    invoice_count: 0,
+    invoiced_value_minor: 0,
+    gross_receipts_minor: 0,
+    refunds_minor: 0,
+    net_collected_minor: 0,
+    outstanding_minor: 0
+  });
+  console.log("PASS: commercial reporting reconciles independently across two populated tenants and returns zero-valued aggregates for a genuinely empty tenant.");
 } finally {
   // The payment ledger is intentionally append-only. Keep this committed
   // fixture in the ephemeral CI database rather than bypassing that invariant.

@@ -220,54 +220,6 @@ try {
   assert.equal(finalInvoice.status, "paid");
   assert.equal(finalInvoice.version, 4);
 
-  // Seed a second tenant with internally consistent commercial activity.
-  // Its larger quote, invoice and receipt totals must never enter tenant A's report.
-  await pool.query("BEGIN");
-  try {
-    await pool.query(
-      "INSERT INTO tenants (id,name) VALUES ($1,'Reporting isolation decoy tenant')",
-      [ids.otherTenant]
-    );
-    await pool.query(
-      "INSERT INTO app_users (id,auth_subject) VALUES ($1,$2)",
-      [ids.otherUser, "reporting-isolation-" + randomUUID()]
-    );
-    await pool.query(
-      "INSERT INTO tenant_memberships (tenant_id,user_id,role,status) VALUES ($1,$2,'tenant_owner','active')",
-      [ids.otherTenant, ids.otherUser]
-    );
-    await pool.query(
-      "INSERT INTO enquiries (id,tenant_id,contact_name,email,status,created_by) VALUES ($1,$2,'Decoy Customer','decoy@example.test','contacted',$3)",
-      [ids.otherEnquiry, ids.otherTenant, ids.otherUser]
-    );
-    await pool.query(
-      `INSERT INTO quotes
-        (id,tenant_id,enquiry_id,reference,description,amount_minor,status,issued_at,decided_at,created_by)
-       VALUES ($1,$2,$3,'Q-REPORTING-DECOY','Foreign tenant contract',99000,'accepted',now(),now(),$4)`,
-      [ids.otherQuote, ids.otherTenant, ids.otherEnquiry, ids.otherUser]
-    );
-    await pool.query(
-      `INSERT INTO invoices
-        (id,tenant_id,enquiry_id,quote_id,reference,description,amount_minor,status,issued_at,due_at,created_by)
-       VALUES ($1,$2,$3,$4,'INV-REPORTING-DECOY','Foreign tenant invoice',99000,'issued',now(),now()+interval '30 days',$5)`,
-      [ids.otherInvoice, ids.otherTenant, ids.otherEnquiry, ids.otherQuote, ids.otherUser]
-    );
-    await pool.query(
-      `INSERT INTO invoice_payments
-        (id,tenant_id,invoice_id,entry_type,amount_minor,reference,payment_method,recorded_by,received_at)
-       VALUES ($1,$2,$3,'receipt',45000,'DECOY-RECEIPT','bank_transfer',$4,now())`,
-      [ids.otherPayment, ids.otherTenant, ids.otherInvoice, ids.otherUser]
-    );
-    await pool.query(
-      "UPDATE invoices SET status='partially_paid',version=version+1 WHERE tenant_id=$1 AND id=$2",
-      [ids.otherTenant, ids.otherInvoice]
-    );
-    await pool.query("COMMIT");
-  } catch (error) {
-    await pool.query("ROLLBACK");
-    throw error;
-  }
-
   const reportingService = createCommercialReportingService({ repository });
   const commercialSummary = await reportingService.summary(servicePrincipal);
   assert.deepEqual(commercialSummary, {

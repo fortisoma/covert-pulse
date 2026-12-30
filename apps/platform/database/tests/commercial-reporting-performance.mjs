@@ -76,14 +76,30 @@ try {
     FROM quotes q JOIN benchmark_tenant_users t ON t.tenant_id=q.tenant_id
   `);
   await client.query(`
-    INSERT INTO invoice_payments (id,tenant_id,invoice_id,entry_type,amount_minor,recorded_by,received_at)
-    SELECT gen_random_uuid(),i.tenant_id,i.id,
-      CASE WHEN entry_number=3 THEN 'refund' ELSE 'receipt' END,
-      CASE WHEN entry_number=3 THEN 500 ELSE 2500 END,
-      t.user_id,now()
-    FROM invoices i
-    JOIN benchmark_tenant_users t ON t.tenant_id=i.tenant_id
-    CROSS JOIN generate_series(1,3) AS entry_number
+    WITH receipt_seed AS MATERIALIZED (
+      SELECT i.tenant_id,i.id AS invoice_id,t.user_id,entry_number
+      FROM invoices i
+      JOIN benchmark_tenant_users t ON t.tenant_id=i.tenant_id
+      CROSS JOIN generate_series(1,2) AS entry_number
+    ),
+    inserted_receipts AS (
+      INSERT INTO invoice_payments
+        (id,tenant_id,invoice_id,entry_type,amount_minor,recorded_by,received_at)
+      SELECT gen_random_uuid(),tenant_id,invoice_id,'receipt',2500,user_id,now()
+      FROM receipt_seed
+      RETURNING id,tenant_id,invoice_id
+    ),
+    refund_targets AS (
+      SELECT DISTINCT ON (invoice_id)
+        tenant_id,invoice_id,id AS receipt_id
+      FROM inserted_receipts
+      ORDER BY invoice_id,id
+    )
+    INSERT INTO invoice_payments
+      (id,tenant_id,invoice_id,entry_type,amount_minor,reversal_of_payment_id,recorded_by,received_at)
+    SELECT gen_random_uuid(),tenant_id,invoice_id,'refund',500,receipt_id,t.user_id,now()
+    FROM refund_targets r
+    JOIN benchmark_tenant_users t ON t.tenant_id=r.tenant_id
   `);
   // The database's deferred payment-state invariant requires invoice status
   // to reflect the newly appended receipt before the transaction commits.

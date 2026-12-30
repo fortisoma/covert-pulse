@@ -268,6 +268,26 @@ export function createPostgresRepository({ pool }) {
                 invoice.description,invoice.amountMinor,invoice.dueAt,userId,invoice.createdAt,invoice.updatedAt]);
             return mapInvoice(r.rows[0]);
           },
+          async claimInvoiceCreationIdempotency({ idempotencyKey, requestHash, enquiryId, quoteId }) {
+            await client.query(`INSERT INTO invoice_creation_idempotency
+              (tenant_id,idempotency_key,request_hash,enquiry_id,quote_id,created_by)
+              VALUES ($1,$2,$3,$4,$5,$6)
+              ON CONFLICT (tenant_id,idempotency_key) DO NOTHING`,
+              [tenantId,idempotencyKey,requestHash,requireUuid(enquiryId,"idempotency.enquiryId"),
+                requireUuid(quoteId,"idempotency.quoteId"),userId]);
+            const r = await client.query(`SELECT request_hash,enquiry_id,quote_id,invoice_id
+              FROM invoice_creation_idempotency
+              WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE`,[tenantId,idempotencyKey]);
+            const row = r.rows[0];
+            return row ? { requestHash:row.request_hash,enquiryId:row.enquiry_id,
+              quoteId:row.quote_id,invoiceId:row.invoice_id } : null;
+          },
+          async completeInvoiceCreationIdempotency(idempotencyKey, invoiceId) {
+            const r = await client.query(`UPDATE invoice_creation_idempotency SET invoice_id=$3
+              WHERE tenant_id=$1 AND idempotency_key=$2 AND invoice_id IS NULL RETURNING invoice_id`,
+              [tenantId,idempotencyKey,requireUuid(invoiceId,"invoiceId")]);
+            return r.rows.length === 1;
+          },
           async getInvoice(id, { forUpdate = false } = {}) {
             const r = await client.query(`SELECT ${INVOICE_COLUMNS} FROM invoices
               WHERE tenant_id=$1 AND id=$2 LIMIT 1${forUpdate ? " FOR UPDATE" : ""}`,

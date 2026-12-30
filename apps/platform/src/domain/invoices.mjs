@@ -34,6 +34,13 @@ const snapshot = value => Object.freeze({ ...value });
 function paymentKey(value) {
   return requiredText(value, "idempotencyKey", 128);
 }
+function invoiceCreationReplay(claim, requestHash, enquiryId, quoteId) {
+  if (!claim || claim.requestHash !== requestHash ||
+      claim.enquiryId !== enquiryId || claim.quoteId !== quoteId) {
+    throw new DomainError("IDEMPOTENCY_KEY_REUSED",
+      "This idempotency key was already used for a different invoice conversion.", 409);
+  }
+}
 function paymentRequestHash(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -56,6 +63,10 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
       const description = requiredText(input.description, "description", 2000);
       const amountMinor = amount(input.amountMinor);
       const dueAt = date(input.dueAt, "dueAt");
+      const idempotencyKey = quoteId ? paymentKey(input.idempotencyKey) : null;
+      const requestHash = quoteId ? paymentRequestHash({
+        enquiryId, quoteId, reference, description, amountMinor, dueAt
+      }) : null;
       const now = clock().toISOString();
       return repository.withTenantTransaction(p, async tx => {
         if (!await tx.getEnquiry(enquiryId)) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
@@ -65,12 +76,31 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
           if (quote.status !== "accepted") throw new DomainError("QUOTE_NOT_ACCEPTED", "Only an accepted quotation can be invoiced.", 409);
           if (quote.amountMinor !== amountMinor) throw new DomainError("QUOTE_AMOUNT_MISMATCH", "Invoice amount must match the accepted quotation.", 409);
         }
+        let creationClaim = null;
+        if (quoteId) {
+          creationClaim = await tx.claimInvoiceCreationIdempotency({
+            idempotencyKey, requestHash, enquiryId, quoteId
+          });
+          invoiceCreationReplay(creationClaim, requestHash, enquiryId, quoteId);
+          if (creationClaim.invoiceId) {
+            const original = await tx.getInvoice(creationClaim.invoiceId);
+            if (!original || original.enquiryId !== enquiryId || original.quoteId !== quoteId) {
+              throw new DomainError("INVOICE_IDEMPOTENCY_INVARIANT",
+                "The original invoice for this idempotency claim is unavailable.", 500);
+            }
+            return Object.freeze({ ...original, replayed: true });
+          }
+        }
         const invoice = {
           id: idFactory(), tenantId: p.tenantId, enquiryId, quoteId, reference, description,
           amountMinor, currency: "GBP", status: "draft", issuedAt: null, dueAt,
           createdBy: p.userId, createdAt: now, updatedAt: now, version: 1
         };
         await tx.insertInvoice(invoice);
+        if (quoteId && !await tx.completeInvoiceCreationIdempotency(idempotencyKey, invoice.id)) {
+          throw new DomainError("INVOICE_IDEMPOTENCY_INVARIANT",
+            "Invoice creation idempotency claim could not be settled.", 500);
+        }
         await tx.appendActivity({
           id: idFactory(), enquiryId, eventType: "invoice.created",
           summary: "Draft invoice created", occurredAt: now,
@@ -81,7 +111,7 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
           action: "invoice.created", occurredAt: now,
           metadata: { enquiryId, quoteId, amountMinor, currency: "GBP" }
         });
-        return snapshot(invoice);
+        return Object.freeze({ ...snapshot(invoice), ...(quoteId ? { replayed: false } : {}) });
       });
     },
 

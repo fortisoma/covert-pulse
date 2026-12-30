@@ -9,6 +9,7 @@ function fixture() {
   const invoices = new Map();
   const payments = new Map();
   const claims = new Map();
+  const invoiceClaims = new Map();
   const activities = [];
   const audits = [];
   const enquiry = { id: "enquiry-a" };
@@ -21,6 +22,19 @@ function fixture() {
         async getEnquiry(id) { return id === enquiry.id && p.tenantId === "tenant-a" ? enquiry : null; },
         async getQuote(id) { return id === quote.id && p.tenantId === "tenant-a" ? quote : null; },
         async insertInvoice(value) { invoices.set(value.id, { ...value }); },
+        async claimInvoiceCreationIdempotency(value) {
+          const existing = invoiceClaims.get(value.idempotencyKey);
+          if (existing) return { ...existing };
+          const claim = { ...value, invoiceId: null };
+          invoiceClaims.set(value.idempotencyKey, claim);
+          return { ...claim };
+        },
+        async completeInvoiceCreationIdempotency(key, invoiceId) {
+          const claim = invoiceClaims.get(key);
+          if (!claim || claim.invoiceId) return false;
+          claim.invoiceId = invoiceId;
+          return true;
+        },
         async getInvoice(id) { const value = invoices.get(id); return value?.tenantId === p.tenantId ? { ...value } : null; },
         async listInvoices({ enquiryId, status, limit }) {
           return [...invoices.values()].filter(v => v.tenantId === p.tenantId && (!enquiryId || v.enquiryId === enquiryId) && (!status || v.status === status)).slice(0, limit);
@@ -75,7 +89,7 @@ async function issuedInvoice(f, extra = {}) {
 test("creates a draft invoice linked only to an accepted quote with matching amount", async () => {
   const f = fixture();
   const invoice = await f.service.create(owner, {
-    enquiryId: "enquiry-a", quoteId: "quote-a", reference: "INV-001",
+    enquiryId: "enquiry-a", quoteId: "quote-a", idempotencyKey: "invoice-create-001", reference: "INV-001",
     description: "Office cleaning", amountMinor: 12000
   });
   assert.equal(invoice.status, "draft");
@@ -84,9 +98,43 @@ test("creates a draft invoice linked only to an accepted quote with matching amo
   assert.equal(f.activities[0].eventType, "invoice.created");
   assert.equal(f.audits[0].action, "invoice.created");
   await assert.rejects(f.service.create(owner, {
-    enquiryId: "enquiry-a", quoteId: "quote-a", reference: "INV-002",
+    enquiryId: "enquiry-a", quoteId: "quote-a", idempotencyKey: "invoice-create-wrong-amount", reference: "INV-002",
     description: "Wrong amount", amountMinor: 12001
   }), /match the accepted quotation/);
+});
+
+
+test("retries accepted-quote conversion with the same key and returns the original invoice", async () => {
+  const f = fixture();
+  const input = { enquiryId: "enquiry-a", quoteId: "quote-a", idempotencyKey: "invoice-create-retry-001",
+    reference: "INV-RETRY-001", description: "Office cleaning", amountMinor: 12000 };
+  const first = await f.service.create(owner, input);
+  const retry = await f.service.create(owner, input);
+  assert.equal(first.replayed, false);
+  assert.equal(retry.replayed, true);
+  assert.equal(retry.id, first.id);
+  assert.equal(retry.reference, first.reference);
+  assert.equal(f.invoices.size, 1);
+  assert.equal(f.activities.filter(value => value.eventType === "invoice.created").length, 1);
+  assert.equal(f.audits.filter(value => value.action === "invoice.created").length, 1);
+});
+
+test("rejects reuse of an invoice-conversion key for a different request", async () => {
+  const f = fixture();
+  const input = { enquiryId: "enquiry-a", quoteId: "quote-a", idempotencyKey: "invoice-create-conflict-001",
+    reference: "INV-CONFLICT-001", description: "Office cleaning", amountMinor: 12000 };
+  await f.service.create(owner, input);
+  await assert.rejects(f.service.create(owner, { ...input, reference: "INV-CONFLICT-002" }),
+    error => error.code === "IDEMPOTENCY_KEY_REUSED" && error.status === 409);
+  assert.equal(f.invoices.size, 1);
+});
+
+test("requires an idempotency key when converting an accepted quotation", async () => {
+  const f = fixture();
+  await assert.rejects(f.service.create(owner, {
+    enquiryId: "enquiry-a", quoteId: "quote-a", reference: "INV-NO-KEY",
+    description: "Office cleaning", amountMinor: 12000
+  }), error => error.code === "VALIDATION_ERROR");
 });
 
 test("rejects missing enquiries, invalid amounts and read-only writes", async () => {

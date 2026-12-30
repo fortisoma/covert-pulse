@@ -124,6 +124,16 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
             -f apps/platform/database/migrations/009_invoice_payment_state_consistency.sql
+      - name: Apply invoice creation idempotency migration 010
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/migrations/010_invoice_creation_idempotency.sql
+      - name: Verify invoice creation idempotency and concurrent retries
+        env:
+          CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test
+        run: node apps/platform/database/tests/invoice-creation-idempotency.mjs
       - name: Verify invoice payment state consistency
         env:
           CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test

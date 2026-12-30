@@ -11,7 +11,7 @@ if (!/(test|disposable|ci)/i.test(databaseName)) {
   throw new Error("Refusing to run: database name must contain test, disposable or ci.");
 }
 
-const pool = new pg.Pool({ connectionString: databaseUrl, max: 2, application_name: "covert-pulse-invoice-quote-integrity-test" });
+const pool = new pg.Pool({ connectionString: databaseUrl, max: 3, application_name: "covert-pulse-invoice-quote-integrity-test" });
 const ids = {
   tenant: randomUUID(),
   user: randomUUID(),

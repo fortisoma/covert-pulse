@@ -49,12 +49,14 @@ async function insertQuote({ id, enquiryId, status, issuedAt = null, decidedAt =
 }
 
 async function insertInvoice({ quoteId, enquiryId = ids.enquiryA, amountMinor = 12000, reference = "INV-" + randomUUID().slice(0, 8) }) {
-  await client.query(
+  const result = await client.query(
     `INSERT INTO invoices
       (tenant_id, enquiry_id, quote_id, reference, description, amount_minor, created_by)
-     VALUES ($1,$2,$3,$4,'Invoice integrity test',$5,$6)`,
+     VALUES ($1,$2,$3,$4,'Invoice integrity test',$5,$6)
+     RETURNING id`,
     [ids.tenant, enquiryId, quoteId, reference, amountMinor, ids.user]
   );
+  return result.rows[0].id;
 }
 
 try {
@@ -110,7 +112,13 @@ try {
     "invoice amount differing from accepted quote is rejected"
   );
 
-  await insertInvoice({ quoteId: ids.quoteAccepted });
+  const invoiceId = await insertInvoice({ quoteId: ids.quoteAccepted });
+  await expectSqlState(
+    "UPDATE invoices SET quote_id=NULL WHERE tenant_id=$1 AND id=$2",
+    [ids.tenant, invoiceId],
+    "23514",
+    "an invoice cannot be detached from its accepted quotation"
+  );
   await expectSqlState(
     `INSERT INTO invoices (tenant_id,enquiry_id,quote_id,reference,description,amount_minor,created_by)
      VALUES ($1,$2,$3,'INV-DUPLICATE','Second invoice',12000,$4)`,

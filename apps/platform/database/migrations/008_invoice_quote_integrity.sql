@@ -40,18 +40,25 @@ AS $invoice_quote_guard$
 DECLARE
   linked_quote quotes%ROWTYPE;
 BEGIN
+  IF TG_OP = 'UPDATE'
+     AND OLD.quote_id IS NOT NULL
+     AND NEW.quote_id IS DISTINCT FROM OLD.quote_id THEN
+    RAISE EXCEPTION 'an invoice quotation link cannot be detached or replaced'
+      USING ERRCODE = '23514';
+  END IF;
+
   IF NEW.quote_id IS NULL THEN
     RETURN NEW;
   END IF;
 
-  -- KEY SHARE serialises invoice creation against changes to the quotation's
-  -- key commercial fields. The row is rechecked after any concurrent update.
+  -- FOR UPDATE serialises invoice creation against every update to the
+  -- quotation, including non-key commercial fields such as status and amount.
   SELECT *
     INTO linked_quote
   FROM quotes
   WHERE tenant_id = NEW.tenant_id
     AND id = NEW.quote_id
-  FOR KEY SHARE;
+  FOR UPDATE;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'invoice quotation does not exist for this tenant'

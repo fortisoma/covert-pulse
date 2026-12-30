@@ -42,7 +42,7 @@ function mapQuote(row) {
   return { id:row.id, tenantId:row.tenant_id, enquiryId:row.enquiry_id,
     reference:row.reference, description:row.description, amountMinor:Number(row.amount_minor),
     currency:row.currency, status:row.status, issuedAt:iso(row.issued_at),
-    expiresAt:iso(row.expires_at), decidedAt:iso(row.decided_at), createdBy:row.created_by,
+    expiresAt:iso(row.expires_at), decidedAt:iso(row.decided_at), supersededAt:iso(row.superseded_at), createdBy:row.created_by,
     createdAt:iso(row.created_at), updatedAt:iso(row.updated_at), version:row.version };
 }
 function mapInvoice(row) {
@@ -75,7 +75,7 @@ const TASK_COLUMNS = `id, tenant_id, enquiry_id, title, description, assigned_to
 const ACTIVITY_COLUMNS = `id, tenant_id, enquiry_id, actor_user_id, activity_type,
   summary, metadata, occurred_at`;
 const QUOTE_COLUMNS = `id, tenant_id, enquiry_id, reference, description, amount_minor,
-  currency, status, issued_at, expires_at, decided_at, created_by, created_at,
+  currency, status, issued_at, expires_at, decided_at, superseded_at, created_by, created_at,
   updated_at, version`;
 const INVOICE_COLUMNS = `id, tenant_id, enquiry_id, quote_id, reference, description, amount_minor,
   currency, status, issued_at, due_at, created_by, created_at, updated_at, version`;

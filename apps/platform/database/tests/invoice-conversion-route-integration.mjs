@@ -44,9 +44,18 @@ try {
     "INSERT INTO app_users (id,auth_issuer,auth_subject) VALUES ($1,$2,$3)",
     [ids.user, issuer, subject]
   );
+  const readOnlyUserId = randomUUID();
+  await pool.query(
+    "INSERT INTO app_users (id,auth_issuer,auth_subject) VALUES ($1,$2,$3)",
+    [readOnlyUserId, issuer, "invoice-read-only-" + randomUUID()]
+  );
   await pool.query(
     "INSERT INTO tenant_memberships (tenant_id,user_id,role,status) VALUES ($1,$2,'tenant_owner','active')",
     [ids.tenant, ids.user]
+  );
+  await pool.query(
+    "INSERT INTO tenant_memberships (tenant_id,user_id,role,status) VALUES ($1,$2,'read_only','active')",
+    [ids.tenant, readOnlyUserId]
   );
   await pool.query(
     "INSERT INTO enquiries (id,tenant_id,contact_name,email,status,created_by) VALUES ($1,$2,'Route Integration','route-integration@example.test','contacted',$3)",
@@ -461,6 +470,54 @@ try {
     error => error.code === "NOT_FOUND" && error.status === 404
   );
 
+  // Read-only tenant membership can inspect invoices but cannot mutate them.
+  const readOnlyPrincipal = {
+    userId: readOnlyUserId,
+    tenantId: ids.tenant,
+    role: "read_only"
+  };
+  const readOnlyInvoice = await invoiceService.get(readOnlyPrincipal, firstBody.data.id);
+  assert.equal(readOnlyInvoice.id, firstBody.data.id);
+  assert.equal(readOnlyInvoice.status, "paid");
+  const readOnlyPaidInvoices = await invoiceService.list(readOnlyPrincipal, {
+    status: "paid",
+    limit: 10
+  });
+  assert.deepEqual(readOnlyPaidInvoices.map(invoice => invoice.id), [firstBody.data.id]);
+  await assert.rejects(
+    invoiceService.create(readOnlyPrincipal, {
+      enquiryId: ids.enquiry,
+      reference: "INV-READ-ONLY-DENIED",
+      description: "Must not be created",
+      amountMinor: 1000
+    }),
+    error => error.code === "FORBIDDEN" && error.status === 403
+  );
+  await assert.rejects(
+    invoiceService.issue(readOnlyPrincipal, {
+      invoiceId: firstBody.data.id,
+      expectedVersion: 8
+    }),
+    error => error.code === "FORBIDDEN" && error.status === 403
+  );
+  await assert.rejects(
+    invoiceService.recordReceipt(readOnlyPrincipal, {
+      invoiceId: firstBody.data.id,
+      amountMinor: 100,
+      idempotencyKey: "read-only-receipt-" + randomUUID()
+    }),
+    error => error.code === "FORBIDDEN" && error.status === 403
+  );
+  await assert.rejects(
+    invoiceService.refundReceipt(readOnlyPrincipal, {
+      invoiceId: firstBody.data.id,
+      receiptId: "not-a-receipt",
+      amountMinor: 100,
+      idempotencyKey: "read-only-refund-" + randomUUID()
+    }),
+    error => error.code === "FORBIDDEN" && error.status === 403
+  );
+
   const firstTenantSummaryAfterOtherTenantWrites = await reportingService.summary(servicePrincipal);
   assert.deepEqual(firstTenantSummaryAfterOtherTenantWrites, commercialSummary);
   const secondTenantSummary = await reportingService.summary(secondTenantPrincipal);
@@ -556,6 +613,8 @@ try {
   console.log("PASS: concurrent refunds serialize against the invoice and cannot collectively exceed the original receipt.");
   console.log("PASS: concurrent receipt and refund operations serialize to a reconciled net balance and invoice status.");
   console.log("PASS: concurrent same-key receipt and refund retries create one ledger entry and replay the original result.");
+  console.log("PASS: read-only tenant members can retrieve and filter invoices without receiving write access.");
+  console.log("PASS: read-only invoice creation, issue, receipt and refund attempts are denied with FORBIDDEN.");
   console.log("PASS: stale invoice versions conflict and repeated issue transitions are rejected.");
   console.log("PASS: draft invoices reject receipts and refunds; valid issue transition advances the version exactly once.");
   console.log("PASS: cross-origin mutation is rejected before invoice creation.");

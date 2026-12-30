@@ -33,6 +33,7 @@ try {
 
   const first = await pool.connect();
   const retry = await pool.connect();
+  const observer = await pool.connect();
   let originalInvoiceId;
   try {
     await first.query("BEGIN");
@@ -53,7 +54,23 @@ try {
       [ids.tenant,key,requestHash,ids.enquiry,ids.quote,ids.user]).then(
         () => ({ error:null }), error => ({ error })
       );
-    await pause(75);
+    // Observe PostgreSQL's actual unique-index contention from a third backend.
+    let lockObserved = false;
+    const lockDeadline = Date.now() + 5000;
+    while (Date.now() < lockDeadline) {
+      const blocked = await observer.query(`SELECT wait_event_type, wait_event
+        FROM pg_stat_activity
+        WHERE application_name = 'covert-pulse-invoice-creation-idempotency-test'
+          AND state = 'active'
+          AND query LIKE 'INSERT INTO invoice_creation_idempotency%'
+          AND wait_event_type = 'Lock'`);
+      if (blocked.rows.some(row => row.wait_event === "transactionid")) {
+        lockObserved = true;
+        break;
+      }
+      await pause(20);
+    }
+    assert.equal(lockObserved, true, "retry INSERT must be observed waiting on the first transaction's transaction-id lock");
 
     const inserted = await first.query(`INSERT INTO invoices
       (tenant_id,enquiry_id,quote_id,reference,description,amount_minor,created_by)
@@ -82,6 +99,7 @@ try {
     try { await retry.query("ROLLBACK"); } catch {}
     first.release();
     retry.release();
+    observer.release();
   }
 
   const verify = await pool.query(`SELECT
@@ -96,7 +114,43 @@ try {
   assert.notEqual(mismatch.rows[0].request_hash,"b".repeat(64),
     "the original request fingerprint must remain immutable");
 
+  // The database trigger must reject mutation and deletion of a durable claim.
+  const guarded = await pool.connect();
+  try {
+    await guarded.query("BEGIN");
+    await guarded.query("SELECT set_config('app.tenant_id',$1,true), set_config('app.user_id',$2,true)",[ids.tenant,ids.user]);
+    await guarded.query("SAVEPOINT immutable_hash");
+    await assert.rejects(guarded.query(`UPDATE invoice_creation_idempotency SET request_hash=$3
+      WHERE tenant_id=$1 AND idempotency_key=$2`,[ids.tenant,key,"b".repeat(64)]), error => error.code === "55000");
+    await guarded.query("ROLLBACK TO SAVEPOINT immutable_hash");
+    await guarded.query("SAVEPOINT immutable_delete");
+    await assert.rejects(guarded.query("DELETE FROM invoice_creation_idempotency WHERE tenant_id=$1 AND idempotency_key=$2",[ids.tenant,key]), error => error.code === "55000");
+    await guarded.query("ROLLBACK TO SAVEPOINT immutable_delete");
+    await guarded.query("COMMIT");
+  } catch (error) {
+    try { await guarded.query("ROLLBACK"); } catch {}
+    throw error;
+  } finally { guarded.release(); }
+
+  // A claim cannot be committed until it points to its matching invoice.
+  const unsettledKey = key + "-unsettled";
+  const unsettled = await pool.connect();
+  try {
+    await unsettled.query("BEGIN");
+    await unsettled.query("SELECT set_config('app.tenant_id',$1,true), set_config('app.user_id',$2,true)",[ids.tenant,ids.user]);
+    await unsettled.query(`INSERT INTO invoice_creation_idempotency
+      (tenant_id,idempotency_key,request_hash,enquiry_id,quote_id,created_by)
+      VALUES ($1,$2,$3,$4,$5,$6)`,[ids.tenant,unsettledKey,requestHash,ids.enquiry,ids.quote,ids.user]);
+    await assert.rejects(unsettled.query("COMMIT"), error => error.code === "23514");
+    await unsettled.query("ROLLBACK");
+  } finally { unsettled.release(); }
+  const absent = await pool.query(`SELECT COUNT(*)::integer AS count
+    FROM invoice_creation_idempotency WHERE tenant_id=$1 AND idempotency_key=$2`,[ids.tenant,unsettledKey]);
+  assert.equal(absent.rows[0].count,0,"unsettled claims must not survive a rejected commit");
+
   console.log("PASS: concurrent quote-to-invoice retries share one durable idempotency claim and recover the original invoice.");
+  console.log("PASS: PostgreSQL transaction-id lock contention is observed directly.");
+  console.log("PASS: claim identity is immutable, claims cannot be deleted, and unsettled claims cannot commit.");
   console.log("NOTE: committed fixtures remain in this disposable database; use a fresh CI/test database.");
 } finally {
   await pool.end();

@@ -345,6 +345,7 @@ test("quote repository methods use a complete, defined PostgreSQL projection", a
       status: "issued",
       issuedAt: "2026-12-27T12:01:00.000Z",
       decidedAt: null,
+      supersededAt: null,
       updatedAt: "2026-12-27T12:01:00.000Z",
       version: 2
     });
@@ -356,6 +357,7 @@ test("quote repository methods use a complete, defined PostgreSQL projection", a
     assert.match(call.sql, /issued_at/);
     assert.match(call.sql, /expires_at/);
     assert.match(call.sql, /decided_at/);
+    assert.match(call.sql, /superseded_at/);
     assert.match(call.sql, /created_by/);
     assert.match(call.sql, /version/);
   }

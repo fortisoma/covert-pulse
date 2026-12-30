@@ -24,10 +24,12 @@ function toHex(buffer) {
  * Builds a deterministic client attempt for accepted-quotation conversion.
  *
  * The same normalized request always produces the same idempotency key,
- * including across reloads and browser tabs. No browser storage is required,
- * and the key contains no customer data. The server remains authoritative:
- * its tenant-scoped claim and accepted-quote uniqueness constraints decide
- * whether a conversion may commit.
+ * including across reloads and browser tabs, provided the caller can reconstruct
+ * the exact request. This helper deliberately does not persist customer data:
+ * the caller must retain the submitted request while its outcome is uncertain.
+ * The key contains no customer data. The server remains authoritative: its
+ * tenant-scoped claim and accepted-quote uniqueness constraints decide whether
+ * a conversion may commit.
  */
 export async function createInvoiceConversionAttempt({
   tenantId, enquiryId, quoteId, reference, description, amountMinor, dueAt = null,

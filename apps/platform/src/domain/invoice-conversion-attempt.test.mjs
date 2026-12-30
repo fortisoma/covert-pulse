@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { webcrypto } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
 import { createInvoiceConversionAttempt } from "./invoice-conversion-attempt.mjs";
 
 const base = {
@@ -27,6 +27,15 @@ test("same normalized conversion request has a stable key across independent att
   assert.equal(first.body.dueAt, "2027-01-15T12:00:00.000Z");
   assert.equal(first.body.idempotencyKey, first.idempotencyKey);
   assert.ok(first.idempotencyKey.length <= 128);
+  const expectedRequestHash = createHash("sha256").update(JSON.stringify({
+    enquiryId: "enquiry-a",
+    quoteId: "quote-a",
+    reference: "INV-001",
+    description: "Office cleaning",
+    amountMinor: 12000,
+    dueAt: "2027-01-15T12:00:00.000Z"
+  })).digest("hex");
+  assert.equal(first.requestHash, expectedRequestHash, "client request fingerprint must match the server canonical field order and normalization");
 });
 
 test("request changes produce a different key while tenant scope changes the key", async () => {

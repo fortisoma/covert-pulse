@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
+import { createInvoiceConversionAttempt } from "./invoice-conversion-attempt.mjs";
 import { createInvoiceService } from "./invoices.mjs";
 
 const owner = { tenantId: "tenant-a", userId: "user-a", role: "tenant_owner" };
@@ -94,6 +96,30 @@ async function issuedInvoice(f, extra = {}) {
   });
   return f.service.issue(owner, { invoiceId: invoice.id, expectedVersion: 1 });
 }
+
+test("client conversion attempts integrate with the invoice service and recover after a retry", async () => {
+  const f = fixture();
+  const input = {
+    tenantId: owner.tenantId,
+    enquiryId: "enquiry-a",
+    quoteId: "quote-a",
+    reference: "INV-CLIENT-001",
+    description: "Office cleaning",
+    amountMinor: 12000,
+    dueAt: "2027-01-15T12:00:00.000Z",
+    cryptoProvider: webcrypto
+  };
+  const firstAttempt = await createInvoiceConversionAttempt(input);
+  const first = await f.service.create(owner, firstAttempt.body);
+  const retryAttempt = await createInvoiceConversionAttempt(input);
+  const retry = await f.service.create(owner, retryAttempt.body);
+  assert.equal(retryAttempt.idempotencyKey, firstAttempt.idempotencyKey);
+  assert.equal(first.replayed, false);
+  assert.equal(retry.replayed, true);
+  assert.equal(retry.id, first.id);
+  assert.equal(f.invoices.size, 1);
+  assert.equal(f.activities.filter(value => value.eventType === "invoice.created").length, 1);
+});
 
 test("creates a draft invoice linked only to an accepted quote with matching amount", async () => {
   const f = fixture();

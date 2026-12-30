@@ -38,8 +38,14 @@ export function createCommercialReportingService({ repository } = {}) {
         const refundsMinor = integer(row?.refunds_minor, "refundsMinor");
         const netCollectedMinor = integer(row?.net_collected_minor, "netCollectedMinor");
         const outstandingMinor = integer(row?.outstanding_minor, "outstandingMinor");
+        if (acceptedQuoteCount !== acceptedEnquiryCount) {
+          throw new DomainError("REPORTING_INVARIANT_VIOLATION", "Accepted quotation counts do not reconcile with accepted enquiries.", 500);
+        }
         if (refundsMinor > grossReceiptsMinor || netCollectedMinor !== grossReceiptsMinor - refundsMinor) {
           throw new DomainError("REPORTING_INVARIANT_VIOLATION", "Payment ledger totals are inconsistent.", 500);
+        }
+        if (netCollectedMinor > invoicedValueMinor || outstandingMinor !== invoicedValueMinor - netCollectedMinor) {
+          throw new DomainError("REPORTING_INVARIANT_VIOLATION", "Invoice balances do not reconcile with net collected cash.", 500);
         }
         return Object.freeze({
           currency: "GBP",

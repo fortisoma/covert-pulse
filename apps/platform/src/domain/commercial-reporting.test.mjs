@@ -16,14 +16,14 @@ function fixture(row) {
 
 test("reports accepted value, invoiced value and cash collected as separate measures", async () => {
   const f = fixture({
-    enquiry_count: "20", accepted_quote_count: "6", accepted_enquiry_count: "5",
+    enquiry_count: "20", accepted_quote_count: "5", accepted_enquiry_count: "5",
     accepted_quote_value_minor: "780000", invoice_count: "4",
     invoiced_value_minor: "520000", gross_receipts_minor: "410000",
     refunds_minor: "10000", net_collected_minor: "400000", outstanding_minor: "120000"
   });
   const summary = await f.service.summary(owner);
   assert.deepEqual(summary, {
-    currency: "GBP", enquiryCount: 20, acceptedQuoteCount: 6, acceptedEnquiryCount: 5,
+    currency: "GBP", enquiryCount: 20, acceptedQuoteCount: 5, acceptedEnquiryCount: 5,
     acceptedQuoteValueMinor: 780000, enquiryToAcceptedQuotePercent: 25,
     invoiceCount: 4, invoicedValueMinor: 520000, grossReceiptsMinor: 410000,
     refundsMinor: 10000, netCollectedMinor: 400000, outstandingMinor: 120000
@@ -49,6 +49,18 @@ test("rejects unauthenticated and non-member roles", async () => {
 test("fails closed when aggregate totals are unsafe or ledger arithmetic is inconsistent", async () => {
   const unsafe = fixture({ enquiry_count: "9007199254740992" });
   await assert.rejects(unsafe.service.summary(owner), error => error.code === "REPORT_TOTAL_OUT_OF_RANGE");
-  const inconsistent = fixture({ gross_receipts_minor: "100", refunds_minor: "20", net_collected_minor: "90" });
-  await assert.rejects(inconsistent.service.summary(owner), error => error.code === "REPORTING_INVARIANT_VIOLATION");
+  const inconsistentLedger = fixture({ gross_receipts_minor: "100", refunds_minor: "20", net_collected_minor: "90" });
+  await assert.rejects(inconsistentLedger.service.summary(owner), error => error.code === "REPORTING_INVARIANT_VIOLATION");
+  const inconsistentAcceptedQuotes = fixture({ accepted_quote_count: "2", accepted_enquiry_count: "1" });
+  await assert.rejects(inconsistentAcceptedQuotes.service.summary(owner), error => error.code === "REPORTING_INVARIANT_VIOLATION");
+  const inconsistentOutstanding = fixture({
+    invoiced_value_minor: "1000", gross_receipts_minor: "400",
+    refunds_minor: "100", net_collected_minor: "300", outstanding_minor: "600"
+  });
+  await assert.rejects(inconsistentOutstanding.service.summary(owner), error => error.code === "REPORTING_INVARIANT_VIOLATION");
+  const overCollected = fixture({
+    invoiced_value_minor: "100", gross_receipts_minor: "120",
+    refunds_minor: "0", net_collected_minor: "120", outstanding_minor: "0"
+  });
+  await assert.rejects(overCollected.service.summary(owner), error => error.code === "REPORTING_INVARIANT_VIOLATION");
 });

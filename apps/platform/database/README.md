@@ -20,7 +20,7 @@ The first migration creates tenants, identity-provider subject mappings, members
 
 Row-level security is enabled and forced for tenant metadata, identity mappings, tenant memberships, enquiries, audit events, quotations, invoices, invoice payment entries and invoice payment idempotency claims. Payment entries reject UPDATE and DELETE; corrections must be represented by additional ledger entries. Idempotency claims reject DELETE and permit only one guarded update from an unsettled claim to its matching payment entry. The authenticated request boundary's runtime-role readiness check requires invoice SELECT/INSERT/UPDATE and payment SELECT/INSERT while explicitly rejecting payment UPDATE/DELETE privileges. Missing tenant context returns no rows and denies writes. Cross-tenant writes are rejected by policy.
 
-The commercial reporting service reads a single tenant-scoped aggregate inside the normal verified tenant transaction. It keeps accepted quotation value, issued invoice value, gross receipts, refunds, net cash collected and outstanding balances separate. Cash collected is calculated from immutable receipt/refund ledger entries, not from enquiry, quotation or invoice status.
+The commercial reporting service reads a single tenant-scoped aggregate inside the normal verified tenant transaction. It keeps accepted quotation value, issued invoice value, gross receipts, refunds, net cash collected and outstanding balances separate. Cash collected is calculated from immutable receipt/refund ledger entries, not from enquiry, quotation or invoice status. The service rejects aggregates unless accepted quotation count equals accepted enquiry count (migration 007 permits at most one accepted quotation per enquiry), gross receipts less refunds equals net collected, and invoiced value less net collected equals outstanding.
 
 ## Verification
 
@@ -31,7 +31,9 @@ The commercial reporting service reads a single tenant-scoped aggregate inside t
   - `psql -v ON_ERROR_STOP=1 ... -f apps/platform/database/migrations/008_invoice_quote_integrity.sql`
   - `CP_DISPOSABLE_DATABASE_URL=postgres://.../covert_pulse_test node apps/platform/database/tests/invoice-quote-integrity.mjs`
   - `psql -v ON_ERROR_STOP=1 ... -f apps/platform/database/migrations/009_invoice_payment_state_consistency.sql`
-  - `CP_DISPOSABLE_DATABASE_URL=postgres://.../covert_pulse_test node apps/platform/database/tests/invoice-payment-state.mjs`\n  - `CP_DISPOSABLE_DATABASE_URL=postgres://.../covert_pulse_test node apps/platform/database/tests/invoice-payment-concurrency.mjs`
+  - `CP_DISPOSABLE_DATABASE_URL=postgres://.../covert_pulse_test node apps/platform/database/tests/invoice-payment-state.mjs`
+  - `CP_DISPOSABLE_DATABASE_URL=postgres://.../covert_pulse_test node apps/platform/database/tests/invoice-payment-concurrency.mjs`
+  - `CP_DISPOSABLE_DATABASE_URL=postgres://.../covert_pulse_test node apps/platform/database/tests/commercial-reporting-reconciliation.mjs`
 - These integration scripts refuse database names that do not contain `test`, `disposable` or `ci`. Use a dedicated disposable database with a test-only superuser or BYPASSRLS role able to create fixtures and inspect lock waits; never grant BYPASSRLS to the application runtime role. The concurrency test commits tenant, invoice and ledger fixtures because independent sessions must observe them; use a fresh disposable database, as CI does, and do not reuse it for customer or production data. Never point these tests at customer or production data.
 
 `tests/tenant-isolation.sql` is an executable integration test intended for a disposable PostgreSQL database. It verifies read isolation, cross-tenant write rejection, append-only audit and payment-ledger behaviour, invoice/payment tenant isolation, and the restricted identity lookup function, including revoked and cross-tenant membership rejection. Never run it against a database containing customer data.

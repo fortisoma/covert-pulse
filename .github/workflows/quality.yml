@@ -146,6 +146,12 @@ jobs:
         env:
           CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test
         run: node apps/platform/database/tests/invoice-payment-concurrency.mjs
+      - name: Apply commercial reporting covering indexes migration 011
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/migrations/011_commercial_reporting_covering_indexes.sql
       - name: Verify commercial reporting ledger reconciliation
         env:
           CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test

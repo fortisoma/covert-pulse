@@ -41,6 +41,17 @@ function invoiceCreationReplay(claim, requestHash, enquiryId, quoteId) {
       "This idempotency key was already used for a different invoice conversion.", 409);
   }
 }
+function invoiceCreationFailure(error) {
+  if (error?.code === "23505" && error.constraint === "invoices_one_per_accepted_quote_idx") {
+    return new DomainError("QUOTE_ALREADY_INVOICED",
+      "This accepted quotation already has an invoice. Refresh the enquiry to retrieve it.", 409);
+  }
+  if (error?.code === "POSTGRES_COMMIT_OUTCOME_UNKNOWN") {
+    return new DomainError("INVOICE_CREATION_OUTCOME_UNKNOWN",
+      "We could not confirm whether the invoice was committed. Retry the exact same request with the same idempotency key to safely recover the result.", 503);
+  }
+  return error;
+}
 function paymentRequestHash(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -68,7 +79,8 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
         enquiryId, quoteId, reference, description, amountMinor, dueAt
       }) : null;
       const now = clock().toISOString();
-      return repository.withTenantTransaction(p, async tx => {
+      try {
+        return await repository.withTenantTransaction(p, async tx => {
         if (!await tx.getEnquiry(enquiryId)) throw new DomainError("NOT_FOUND", "Enquiry not found.", 404);
         if (quoteId) {
           const quote = await tx.getQuote(quoteId);
@@ -112,7 +124,10 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
           metadata: { enquiryId, quoteId, amountMinor, currency: "GBP" }
         });
         return Object.freeze({ ...snapshot(invoice), ...(quoteId ? { replayed: false } : {}) });
-      });
+        });
+      } catch (error) {
+        throw invoiceCreationFailure(error);
+      }
     },
 
     async list(p, { enquiryId, status, limit = 50 } = {}) {

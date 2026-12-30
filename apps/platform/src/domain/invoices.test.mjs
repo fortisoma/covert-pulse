@@ -16,12 +16,17 @@ function fixture() {
   const quote = { id: "quote-a", enquiryId: "enquiry-a", status: "accepted", amountMinor: 12000 };
   let n = 0;
   let now = "2026-12-27T12:00:00.000Z";
+  let insertInvoiceError = null;
+  let commitError = null;
   const repository = {
     async withTenantTransaction(p, work) {
       const tx = {
         async getEnquiry(id) { return id === enquiry.id && p.tenantId === "tenant-a" ? enquiry : null; },
         async getQuote(id) { return id === quote.id && p.tenantId === "tenant-a" ? quote : null; },
-        async insertInvoice(value) { invoices.set(value.id, { ...value }); },
+        async insertInvoice(value) {
+          if (insertInvoiceError) throw insertInvoiceError;
+          invoices.set(value.id, { ...value });
+        },
         async claimInvoiceCreationIdempotency(value) {
           const existing = invoiceClaims.get(value.idempotencyKey);
           if (existing) return { ...existing };
@@ -70,12 +75,16 @@ function fixture() {
         async appendActivity(value) { activities.push(value); },
         async appendAudit(value) { audits.push(value); }
       };
-      return work(tx);
+      const result = await work(tx);
+      if (commitError) throw commitError;
+      return result;
     }
   };
   return {
     service: createInvoiceService({ repository, clock: () => new Date(now), idFactory: () => "generated-" + (++n) }),
-    invoices, payments, activities, audits, setNow(value) { now = value; }, quote
+    invoices, payments, activities, audits, setNow(value) { now = value; },
+    setInsertInvoiceError(value) { insertInvoiceError = value; },
+    setCommitError(value) { commitError = value; }, quote
   };
 }
 async function issuedInvoice(f, extra = {}) {
@@ -126,6 +135,41 @@ test("rejects reuse of an invoice-conversion key for a different request", async
   await f.service.create(owner, input);
   await assert.rejects(f.service.create(owner, { ...input, reference: "INV-CONFLICT-002" }),
     error => error.code === "IDEMPOTENCY_KEY_REUSED" && error.status === 409);
+  assert.equal(f.invoices.size, 1);
+});
+
+test("maps a second conversion with a different key to a stable already-invoiced conflict", async () => {
+  const f = fixture();
+  const first = await f.service.create(owner, {
+    enquiryId: "enquiry-a", quoteId: "quote-a", idempotencyKey: "invoice-first-key",
+    reference: "INV-FIRST", description: "Office cleaning", amountMinor: 12000
+  });
+  const duplicate = Object.assign(new Error("duplicate key"), {
+    code: "23505", constraint: "invoices_one_per_accepted_quote_idx"
+  });
+  f.setInsertInvoiceError(duplicate);
+  await assert.rejects(f.service.create(owner, {
+    enquiryId: "enquiry-a", quoteId: "quote-a", idempotencyKey: "invoice-second-key",
+    reference: "INV-SECOND", description: "Office cleaning", amountMinor: 12000
+  }), error => error.code === "QUOTE_ALREADY_INVOICED" && error.status === 409);
+  assert.equal(f.invoices.size, 1);
+  assert.equal(f.invoices.get(first.id).id, first.id);
+});
+
+test("surfaces uncertain commit outcomes with an explicit same-key recovery instruction", async () => {
+  const f = fixture();
+  const input = { enquiryId: "enquiry-a", quoteId: "quote-a", idempotencyKey: "invoice-uncertain-commit",
+    reference: "INV-UNCERTAIN", description: "Office cleaning", amountMinor: 12000 };
+  f.setCommitError(Object.assign(new Error("connection dropped after COMMIT"), {
+    code: "POSTGRES_COMMIT_OUTCOME_UNKNOWN"
+  }));
+  await assert.rejects(f.service.create(owner, input), error =>
+    error.code === "INVOICE_CREATION_OUTCOME_UNKNOWN" && error.status === 503 &&
+    error.message.includes("same idempotency key"));
+  f.setCommitError(null);
+  const recovered = await f.service.create(owner, input);
+  assert.equal(recovered.replayed, true);
+  assert.equal(recovered.reference, input.reference);
   assert.equal(f.invoices.size, 1);
 });
 

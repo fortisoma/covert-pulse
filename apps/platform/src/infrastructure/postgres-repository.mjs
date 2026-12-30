@@ -253,9 +253,9 @@ export function createPostgresRepository({ pool }) {
             return r.rows.map(mapQuote);
           },
           async updateQuote(id,expectedVersion,patch) {
-            const r=await client.query(`UPDATE quotes SET status=$4,issued_at=$5,decided_at=$6,updated_at=$7,version=$8
+            const r=await client.query(`UPDATE quotes SET status=$4,issued_at=$5,decided_at=$6,superseded_at=$7,updated_at=$8,version=$9
               WHERE tenant_id=$1 AND id=$2 AND version=$3 RETURNING ${QUOTE_COLUMNS}`,
-              [tenantId,requireUuid(id,"quoteId"),expectedVersion,patch.status,patch.issuedAt,patch.decidedAt,patch.updatedAt,patch.version]);
+              [tenantId,requireUuid(id,"quoteId"),expectedVersion,patch.status,patch.issuedAt,patch.decidedAt,patch.supersededAt ?? null,patch.updatedAt,patch.version]);
             return mapQuote(r.rows[0]);
           },
           async insertInvoice(invoice) {

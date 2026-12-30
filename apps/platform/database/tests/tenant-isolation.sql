@@ -175,12 +175,12 @@ INSERT INTO enquiries (id, tenant_id, contact_name, email, created_by) VALUES
   ('bbbbbbbb-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'B Contact', 'b-contact@example.test', '22222222-2222-4222-8222-222222222222');
  
 INSERT INTO quotes
-  (id,tenant_id,enquiry_id,reference,description,amount_minor,created_by)
+  (id,tenant_id,enquiry_id,reference,description,amount_minor,status,issued_at,decided_at,created_by)
 VALUES
   ('aaaaaaaa-0000-4000-8000-000000000010','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-   'aaaaaaaa-0000-4000-8000-000000000001','A-Q-001','Office cleaning',12500,'11111111-1111-4111-8111-111111111111'),
+   'aaaaaaaa-0000-4000-8000-000000000001','A-Q-001','Office cleaning',12500,'accepted','2026-12-27T11:00:00Z','2026-12-27T11:30:00Z','11111111-1111-4111-8111-111111111111'),
   ('bbbbbbbb-0000-4000-8000-000000000010','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-   'bbbbbbbb-0000-4000-8000-000000000001','B-Q-001','Office cleaning',25000,'22222222-2222-4222-8222-222222222222');
+   'bbbbbbbb-0000-4000-8000-000000000001','B-Q-001','Office cleaning',25000,'accepted','2026-12-27T11:00:00Z','2026-12-27T11:30:00Z','22222222-2222-4222-8222-222222222222');
 
 INSERT INTO invoices
   (id,tenant_id,enquiry_id,quote_id,reference,description,amount_minor,status,issued_at,created_by)

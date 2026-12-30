@@ -83,6 +83,7 @@ try {
     receiptId = await insertPayment(setup,invoices.refundRace,"receipt",10000);
     await setup.query("UPDATE invoices SET status='paid',version=version+1 WHERE id=$1",[invoices.refundRace]);
     invoices.idempotency = await createInvoice(setup,"PAY-RACE-IDEMPOTENCY");
+    invoices.idempotencyOther = await createInvoice(setup,"PAY-RACE-IDEMPOTENCY-OTHER");
     await setup.query("COMMIT");
   } catch (error) {
     try { await setup.query("ROLLBACK"); } catch {}
@@ -142,17 +143,21 @@ try {
     await c1.query("UPDATE invoices SET status='partially_paid',version=version+1 WHERE id=$1",[invoices.idempotency]);
 
     await c2.query("BEGIN");
-    const waitingLock = lockInvoice(c2,invoices.idempotency);
-    await pause(75);
-    await c1.query("COMMIT");
-    await waitingLock;
-    await c2.query(
+    // A different invoice row means the unique idempotency-key index, not the
+    // invoice row lock, must arbitrate this cross-invoice collision.
+    await lockInvoice(c2,invoices.idempotencyOther);
+    const competingClaim = c2.query(
       `INSERT INTO invoice_payment_idempotency
         (tenant_id,idempotency_key,request_hash,invoice_id,entry_type,created_by)
        VALUES ($1,$2,$3,$4,'receipt',$5)
        ON CONFLICT (tenant_id,idempotency_key) DO NOTHING`,
-      [ids.tenant,key,requestHash,invoices.idempotency,ids.user]
-    );
+      [ids.tenant,key,conflictingHash,invoices.idempotencyOther,ids.user]
+    ).then(() => ({ error: null }), error => ({ error }));
+    await pause(75);
+    await c1.query("COMMIT");
+    const claimResult = await competingClaim;
+    assert.equal(claimResult.error,null,"cross-invoice idempotency collision should resolve through the unique index");
+
     const replay = await c2.query(
       "SELECT request_hash,invoice_id,payment_id FROM invoice_payment_idempotency WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE",
       [ids.tenant,key]
@@ -160,27 +165,15 @@ try {
     assert.equal(replay.rows.length,1);
     assert.equal(replay.rows[0].request_hash,requestHash);
     assert.equal(replay.rows[0].invoice_id,invoices.idempotency);
+    assert.notEqual(replay.rows[0].invoice_id,invoices.idempotencyOther,"a tenant idempotency key cannot be claimed by two invoices");
     assert.equal(replay.rows[0].payment_id,originalPaymentId);
 
-    await c2.query(
-      `INSERT INTO invoice_payment_idempotency
-        (tenant_id,idempotency_key,request_hash,invoice_id,entry_type,created_by)
-       VALUES ($1,$2,$3,$4,'receipt',$5)
-       ON CONFLICT (tenant_id,idempotency_key) DO NOTHING`,
-      [ids.tenant,key,conflictingHash,invoices.idempotency,ids.user]
-    );
-    const conflicting = await c2.query(
-      "SELECT request_hash,payment_id FROM invoice_payment_idempotency WHERE tenant_id=$1 AND idempotency_key=$2",
-      [ids.tenant,key]
-    );
-    assert.notEqual(conflicting.rows[0].request_hash,conflictingHash,"same key with a different payload must remain distinguishable as a conflict");
-    assert.equal(conflicting.rows[0].payment_id,originalPaymentId);
     const count = await c2.query(
-      "SELECT COUNT(*)::integer AS count FROM invoice_payments WHERE tenant_id=$1 AND invoice_id=$2",
-      [ids.tenant,invoices.idempotency]
+      "SELECT COUNT(*)::integer AS count FROM invoice_payments WHERE tenant_id=$1 AND invoice_id IN ($2,$3)",
+      [ids.tenant,invoices.idempotency,invoices.idempotencyOther]
     );
-    assert.equal(count.rows[0].count,1,"concurrent retry must not create a second ledger entry");
-    await c2.query("COMMIT");
+    assert.equal(count.rows[0].count,1,"cross-invoice retry must not create a second ledger entry");
+    await c2.query("ROLLBACK");
   } finally {
     try { await c1.query("ROLLBACK"); } catch {}
     try { await c2.query("ROLLBACK"); } catch {}
@@ -188,7 +181,7 @@ try {
     c2.release();
   }
 
-  console.log("PASS: PostgreSQL serialises concurrent receipts/refunds and preserves idempotent replay without duplicate ledger entries.");
+  console.log("PASS: PostgreSQL serialises concurrent receipts/refunds and enforces tenant-wide idempotency across different invoice rows without duplicate ledger entries.");
   console.log("NOTE: committed fixtures remain in this disposable database; use a fresh CI/test database.");
 } finally {
   await pool.end();

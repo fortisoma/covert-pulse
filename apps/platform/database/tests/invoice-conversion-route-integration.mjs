@@ -500,6 +500,9 @@ try {
     limit: 10
   });
   assert.deepEqual(readOnlyPaidInvoices.map(invoice => invoice.id), [firstBody.data.id]);
+  const readOnlyCommercialSummary = await reportingService.summary(readOnlyPrincipal);
+  assert.deepEqual(readOnlyCommercialSummary, commercialSummary,
+    "read-only members may view the same tenant-scoped commercial summary without gaining mutation access");
   await assert.rejects(
     invoiceService.create(readOnlyPrincipal, {
       enquiryId: ids.enquiry,

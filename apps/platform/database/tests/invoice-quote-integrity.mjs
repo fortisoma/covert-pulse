@@ -19,7 +19,8 @@ const ids = {
   enquiryB: randomUUID(),
   quoteAccepted: randomUUID(),
   quoteIssued: randomUUID(),
-  quoteSuperseded: randomUUID()
+  quoteSuperseded: randomUUID(),
+  quoteConcurrent: randomUUID()
 };
 const client = await pool.connect();
 let seeded = false;
@@ -79,6 +80,7 @@ try {
   await insertQuote({ id: ids.quoteAccepted, enquiryId: ids.enquiryA, status: "accepted", issuedAt: new Date(), decidedAt: new Date() });
   await insertQuote({ id: ids.quoteIssued, enquiryId: ids.enquiryA, status: "issued", issuedAt: new Date() });
   await insertQuote({ id: ids.quoteSuperseded, enquiryId: ids.enquiryA, status: "superseded", issuedAt: new Date(), supersededAt: new Date() });
+  await insertQuote({ id: ids.quoteConcurrent, enquiryId: ids.enquiryA, status: "accepted", issuedAt: new Date(), decidedAt: new Date() });
   await client.query("COMMIT");
   seeded = true;
 
@@ -139,7 +141,45 @@ try {
     "invoiced accepted quotation amount cannot be changed"
   );
   await client.query("COMMIT");
-  console.log("PASS: invoice quotation status, enquiry, amount, uniqueness, and accepted-quote immutability.");
+
+  // Competing invoice conversions must be serialised by the unique
+  // (tenant_id, quote_id) index. Both requests run in independent transactions.
+  async function competingConversion(reference) {
+    const contender = await pool.connect();
+    try {
+      await contender.query("BEGIN");
+      const result = await contender.query(
+        `INSERT INTO invoices
+          (tenant_id,enquiry_id,quote_id,reference,description,amount_minor,created_by)
+         VALUES ($1,$2,$3,$4,'Concurrent invoice conversion',12000,$5)
+         RETURNING id`,
+        [ids.tenant, ids.enquiryA, ids.quoteConcurrent, reference, ids.user]
+      );
+      await contender.query("COMMIT");
+      return { status: "created", id: result.rows[0].id };
+    } catch (error) {
+      try { await contender.query("ROLLBACK"); } catch {}
+      return { status: "rejected", code: error.code };
+    } finally {
+      contender.release();
+    }
+  }
+
+  const competing = await Promise.all([
+    competingConversion("INV-RACE-A"),
+    competingConversion("INV-RACE-B")
+  ]);
+  assert.equal(competing.filter(result => result.status === "created").length, 1,
+    "exactly one concurrent conversion may create an invoice");
+  assert.equal(competing.filter(result => result.status === "rejected" && result.code === "23505").length, 1,
+    "the losing conversion must fail on the unique accepted-quote constraint");
+  const concurrentInvoices = await client.query(
+    "SELECT COUNT(*)::integer AS count FROM invoices WHERE tenant_id=$1 AND quote_id=$2",
+    [ids.tenant, ids.quoteConcurrent]
+  );
+  assert.equal(concurrentInvoices.rows[0].count, 1,
+    "the accepted quotation must have exactly one invoice after concurrent conversion");
+  console.log("PASS: invoice quotation status, enquiry, amount, uniqueness, accepted-quote immutability, and concurrent conversion.");
 } finally {
   try { await client.query("ROLLBACK"); } catch {}
   if (seeded) {

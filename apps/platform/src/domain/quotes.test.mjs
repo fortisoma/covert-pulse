@@ -53,3 +53,28 @@ test("activity and audit metadata exclude user-entered quotation references",asy
   assert.equal(JSON.stringify(f.activity).includes(reference),false);
   assert.equal(JSON.stringify(f.audit).includes(reference),false);
 });
+
+
+test("supersedes draft and issued quotations with distinct lifecycle timestamps",async()=>{
+  const f=fixture();
+  const draft=await f.service.create(owner,{enquiryId:"enquiry-a",reference:"Q-SUPERSEDE-DRAFT",description:"Draft replacement",amountMinor:100});
+  const supersededDraft=await f.service.supersede(owner,{quoteId:draft.id,expectedVersion:1});
+  assert.equal(supersededDraft.status,"superseded");
+  assert.equal(supersededDraft.issuedAt,null);
+  assert.equal(supersededDraft.decidedAt,null);
+  assert.equal(supersededDraft.supersededAt,"2026-12-27T12:00:00.000Z");
+  assert.equal(supersededDraft.version,2);
+
+  const issued=await f.service.create(owner,{enquiryId:"enquiry-a",reference:"Q-SUPERSEDE-ISSUED",description:"Issued replacement",amountMinor:200});
+  await f.service.issue(owner,{quoteId:issued.id,expectedVersion:1});
+  const supersededIssued=await f.service.supersede(owner,{quoteId:issued.id,expectedVersion:2});
+  assert.equal(supersededIssued.status,"superseded");
+  assert.ok(supersededIssued.issuedAt);
+  assert.equal(supersededIssued.decidedAt,null);
+  assert.equal(supersededIssued.supersededAt,"2026-12-27T12:00:00.000Z");
+  assert.equal(supersededIssued.version,3);
+  assert.equal(f.activity.at(-1).eventType,"quote.superseded");
+  assert.equal(f.audit.at(-1).action,"quote.superseded");
+  assert.equal((await f.service.list(owner,{status:"superseded"})).length,2);
+  await assert.rejects(f.service.supersede(owner,{quoteId:issued.id,expectedVersion:3}),/Only draft or issued/);
+});

@@ -450,6 +450,25 @@ try {
     combinedWriteMaintenanceOverheadPercent:summarizeWriteScenario(writeScenarios.allIndexed).overheadPercent
   };
 
+  // Translate measured read savings and payment-index write overhead into a
+  // workload break-even. One read is one tenant-filtered report; one write batch
+  // is the measured all-tenant payment insert volume at the matching 3-entry
+  // fixture density. This is a comparative benchmark ratio, not a production
+  // forecast or a recommendation independent of real workload frequency.
+  const paymentIndexReadWriteBreakEven = paymentCardinalitySensitivity
+    .filter(result=>result.entriesPerInvoice===3)
+    .map(result=>{
+      const readSavingsMs=Number((result.withoutIndex.medianExecutionTimeMs-result.withIndex.medianExecutionTimeMs).toFixed(3));
+      const writeOverheadMs=Number((writeMaintenanceSummary.scenarios.paymentsOnly.medianMs-writeMaintenanceSummary.unindexedMedianMs).toFixed(3));
+      return {
+        entriesPerInvoice:3,
+        tenantFilteredReportReadSavingsMs:readSavingsMs,
+        allTenantPaymentWriteBatchRows:paymentWriteRows,
+        paymentIndexWriteOverheadForBatchMs:writeOverheadMs,
+        tenantFilteredReportReadsToOffsetWriteOverhead:readSavingsMs>0?Math.ceil(writeOverheadMs/readSavingsMs):null
+      };
+    });
+
   console.log("PASS: identical multi-tenant fixture reconciled across repeated indexed/unindexed/restored comparisons.");
   console.log(JSON.stringify({
     rowsPerEntity:rowCount,tenantCount,totalRowsPerTable:rowCount*tenantCount,comparisonCycles,
@@ -460,6 +479,7 @@ try {
     reportingIndexAblationDiagnostics:indexAblationResults,
     reportingIndexAblationSummary:indexAblationSummary,
     paymentCardinalitySensitivity,
+    paymentIndexReadWriteBreakEven,
     reportingIndexStorageBytes:indexFootprint,
     totalReportingIndexStorageBytes:totalIndexBytes,
     writeMaintenance:writeMaintenanceSummary,

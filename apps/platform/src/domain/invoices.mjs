@@ -41,14 +41,16 @@ function invoiceCreationReplay(claim, requestHash, enquiryId, quoteId) {
       "This idempotency key was already used for a different invoice conversion.", 409);
   }
 }
-function invoiceCreationFailure(error) {
+function invoiceCreationFailure(error, canReplayByKey) {
   if (error?.code === "23505" && error.constraint === "invoices_one_per_accepted_quote_idx") {
     return new DomainError("QUOTE_ALREADY_INVOICED",
       "This accepted quotation already has an invoice. Refresh the enquiry to retrieve it.", 409);
   }
   if (error?.code === "POSTGRES_COMMIT_OUTCOME_UNKNOWN") {
-    return new DomainError("INVOICE_CREATION_OUTCOME_UNKNOWN",
-      "We could not confirm whether the invoice was committed. Retry the exact same request with the same idempotency key to safely recover the result.", 503);
+    const message = canReplayByKey
+      ? "We could not confirm whether the invoice was committed. Retry the exact same request with the same idempotency key to safely recover the result."
+      : "We could not confirm whether the invoice was committed. Do not submit another invoice until the uncertain result has been reconciled.";
+    return new DomainError("INVOICE_CREATION_OUTCOME_UNKNOWN", message, 503);
   }
   return error;
 }
@@ -126,7 +128,7 @@ export function createInvoiceService({ repository, clock = () => new Date(), idF
         return Object.freeze({ ...snapshot(invoice), ...(quoteId ? { replayed: false } : {}) });
         });
       } catch (error) {
-        throw invoiceCreationFailure(error);
+        throw invoiceCreationFailure(error, Boolean(quoteId && idempotencyKey));
       }
     },
 

@@ -173,6 +173,19 @@ test("surfaces uncertain commit outcomes with an explicit same-key recovery inst
   assert.equal(f.invoices.size, 1);
 });
 
+test("does not advise a keyless standalone invoice retry after an uncertain commit", async () => {
+  const f = fixture();
+  f.setCommitError(Object.assign(new Error("connection dropped after COMMIT"), {
+    code: "POSTGRES_COMMIT_OUTCOME_UNKNOWN"
+  }));
+  await assert.rejects(f.service.create(owner, {
+    enquiryId: "enquiry-a", reference: "INV-KEYLESS-UNCERTAIN",
+    description: "Office cleaning", amountMinor: 12000
+  }), error => error.code === "INVOICE_CREATION_OUTCOME_UNKNOWN" &&
+    error.status === 503 && !error.message.includes("same idempotency key") &&
+    error.message.includes("reconciled"));
+});
+
 test("requires an idempotency key when converting an accepted quotation", async () => {
   const f = fixture();
   await assert.rejects(f.service.create(owner, {

@@ -283,6 +283,76 @@ try {
   const indexedPaymentIndexUsed = indexScanStatus.every(s=>s.indexed);
   const restoredPaymentIndexUsed = indexScanStatus.every(s=>s.restored);
 
+  // Measure how payment-ledger cardinality changes the read value of the
+  // covering index. The committed fixture above has three entries per invoice;
+  // these isolated temporary tables test one, three and six entries against
+  // the same tenant-filtered aggregation without changing the production schema.
+  const paymentCardinalitySensitivity = [];
+  for (const entriesPerInvoice of [1,3,6]) {
+    await client.query("DROP TABLE IF EXISTS bench_payment_density");
+    await client.query("CREATE TEMP TABLE bench_payment_density (tenant_id uuid NOT NULL,invoice_id uuid NOT NULL,entry_type text NOT NULL,amount_minor bigint NOT NULL) ON COMMIT PRESERVE ROWS");
+    await client.query(`
+      INSERT INTO bench_payment_density (tenant_id,invoice_id,entry_type,amount_minor)
+      SELECT i.tenant_id,i.id,
+        CASE WHEN $1::integer >= 3 AND entry_number % 3 = 0 THEN 'refund' ELSE 'receipt' END,
+        CASE WHEN $1::integer >= 3 AND entry_number % 3 = 0 THEN 500 ELSE 2500 END
+      FROM invoices i
+      CROSS JOIN generate_series(1,$1::integer) AS entry_number
+    `, [entriesPerInvoice]);
+    await client.query("VACUUM (ANALYZE) bench_payment_density");
+    const densitySql = `
+      SELECT invoice_id,
+        COALESCE(SUM(amount_minor) FILTER (WHERE entry_type='receipt'),0) AS gross_receipts_minor,
+        COALESCE(SUM(amount_minor) FILTER (WHERE entry_type='refund'),0) AS refunds_minor,
+        COALESCE(SUM(CASE WHEN entry_type='receipt' THEN amount_minor ELSE -amount_minor END),0) AS net_minor
+      FROM bench_payment_density
+      WHERE tenant_id=$1
+      GROUP BY invoice_id
+    `;
+    const measureDensity = async () => {
+      const durations=[];
+      let lastPlan=null;
+      for(let sample=0;sample<7;sample++){
+        const result=await client.query("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+densitySql,[tenantId]);
+        lastPlan=result.rows[0]["QUERY PLAN"][0];
+        if(sample>0)durations.push(lastPlan["Execution Time"]);
+      }
+      const sorted=[...durations].sort((a,b)=>a-b);
+      const nodes=[];
+      const visit=node=>{
+        if(!node||typeof node!=="object")return;
+        if(node["Node Type"])nodes.push(node);
+        for(const value of Object.values(node)){
+          if(Array.isArray(value))value.forEach(visit);
+          else if(value&&typeof value==="object")visit(value);
+        }
+      };
+      visit(lastPlan.Plan);
+      return {
+        medianExecutionTimeMs:Number(sorted[Math.floor(sorted.length/2)].toFixed(3)),
+        indexOnlyScans:nodes.filter(node=>node["Node Type"]==="Index Only Scan").map(node=>({
+          indexName:node["Index Name"],
+          heapFetches:node["Heap Fetches"]??0,
+          actualRows:node["Actual Rows"]
+        }))
+      };
+    };
+    const withoutIndex=await measureDensity();
+    await client.query("CREATE INDEX bench_payment_density_cover_idx ON bench_payment_density (tenant_id,invoice_id) INCLUDE (entry_type,amount_minor)");
+    await client.query("VACUUM (ANALYZE) bench_payment_density");
+    const withIndex=await measureDensity();
+    paymentCardinalitySensitivity.push({
+      entriesPerInvoice,
+      totalLedgerRows:rowCount*tenantCount*entriesPerInvoice,
+      withoutIndex,
+      withIndex,
+      readImpactPercent:Number(((withoutIndex.medianExecutionTimeMs-withIndex.medianExecutionTimeMs)/withoutIndex.medianExecutionTimeMs*100).toFixed(2)),
+      coveringIndexSelected:withIndex.indexOnlyScans.some(scan=>scan.indexName==="bench_payment_density_cover_idx"),
+      zeroHeapFetches:withIndex.indexOnlyScans.filter(scan=>scan.indexName==="bench_payment_density_cover_idx").every(scan=>scan.heapFetches===0)
+    });
+    await client.query("DROP TABLE bench_payment_density");
+  }
+
   // Measure write-maintenance cost separately on isolated temporary tables.
   // Each trial inserts the same deterministic rows into the same three table
   // shapes; index DDL and fixture setup are excluded from the timed interval.

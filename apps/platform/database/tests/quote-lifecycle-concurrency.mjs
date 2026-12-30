@@ -148,6 +148,14 @@ try {
     "UPDATE enquiries SET status = 'won' WHERE tenant_id = $1 AND id = $2",
     [ids.tenant, ids.enquiryEligible]
   );
+  await expectSqlState(
+    admin,
+    `INSERT INTO quotes (tenant_id, enquiry_id, reference, description, amount_minor, status, created_by)
+     VALUES ($1, $2, 'QL-CLOSED-DRAFT', 'Draft against closed enquiry', 10000, 'draft', $3)`,
+    [ids.tenant, ids.enquiryEligible, ids.user],
+    "23514",
+    "draft quote against closed enquiry is rejected"
+  );
   await admin.query("COMMIT");
 
   await admin.query("BEGIN");
@@ -177,9 +185,9 @@ try {
     admin,
     `INSERT INTO quotes
        (tenant_id, enquiry_id, reference, description, amount_minor, status,
-        issued_at, superseded_at, created_by)
+        issued_at, decided_at, superseded_at, created_by)
      VALUES ($1, $2, 'QL-BAD-ACCEPTED', 'Invalid accepted', 10000,
-             'accepted', now(), now(), $3)`,
+             'accepted', now(), now(), now(), $3)`,
     [ids.tenant, ids.enquiryEligible, ids.user],
     "23514",
     "accepted quote with superseded_at is rejected"

@@ -128,6 +128,10 @@ jobs:
         env:
           CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test
         run: node apps/platform/database/tests/invoice-payment-state.mjs
+      - name: Verify concurrent invoice payment integrity
+        env:
+          CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test
+        run: node apps/platform/database/tests/invoice-payment-concurrency.mjs
       - name: Verify tenant isolation and append-only audit
         env:
           PGPASSWORD: postgres

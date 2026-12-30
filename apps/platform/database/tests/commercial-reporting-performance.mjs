@@ -459,6 +459,7 @@ try {
     reportingIndexScanDiagnostics:indexScanStatus,
     reportingIndexAblationDiagnostics:indexAblationResults,
     reportingIndexAblationSummary:indexAblationSummary,
+    paymentCardinalitySensitivity,
     reportingIndexStorageBytes:indexFootprint,
     totalReportingIndexStorageBytes:totalIndexBytes,
     writeMaintenance:writeMaintenanceSummary,

@@ -86,6 +86,25 @@ try {
   await client.query("INSERT INTO app_users (id,auth_subject) VALUES ($1,$2)",[ids.emptyUser,"commercial-reporting-empty-"+ids.emptyUser]);
   await client.query("INSERT INTO tenant_memberships (tenant_id,user_id,role,status) VALUES ($1,$2,'tenant_owner','active')",[ids.emptyTenant,ids.emptyUser]);
 
+  // Verify reporting-specific covering indexes are installed.
+  const reportingIndexes = await client.query(`
+    SELECT indexname, indexdef FROM pg_indexes
+    WHERE schemaname = 'public' AND indexname = ANY($1::text[])
+    ORDER BY indexname
+  `, [[
+    "quotes_reporting_accepted_cover_idx",
+    "invoices_reporting_active_cover_idx",
+    "invoice_payments_reporting_cover_idx"
+  ]]);
+  assert.deepEqual(reportingIndexes.rows.map(row => row.indexname), [
+    "invoice_payments_reporting_cover_idx",
+    "invoices_reporting_active_cover_idx",
+    "quotes_reporting_accepted_cover_idx"
+  ]);
+  assert.match(reportingIndexes.rows.find(row => row.indexname === "quotes_reporting_accepted_cover_idx").indexdef, /WHERE.*accepted/);
+  assert.match(reportingIndexes.rows.find(row => row.indexname === "invoices_reporting_active_cover_idx").indexdef, /WHERE.*issued.*partially_paid.*paid/);
+  assert.match(reportingIndexes.rows.find(row => row.indexname === "invoice_payments_reporting_cover_idx").indexdef, /INCLUDE.*entry_type.*amount_minor/);
+
   await client.query("COMMIT");
   seeded = true;
 

@@ -202,6 +202,14 @@ VALUES
    'bbbbbbbb-0000-4000-8000-000000000020','receipt',10000,'BANK-B-001',
    '22222222-2222-4222-8222-222222222222','2026-12-27T13:00:00Z');
 
+-- Keep invoice lifecycle state aligned with the committed receipt ledger.
+UPDATE invoices
+SET status='partially_paid', version=version+1
+WHERE id IN (
+  'aaaaaaaa-0000-4000-8000-000000000020',
+  'bbbbbbbb-0000-4000-8000-000000000020'
+);
+
 INSERT INTO invoice_payment_idempotency
   (tenant_id,idempotency_key,request_hash,invoice_id,entry_type,created_by)
 VALUES

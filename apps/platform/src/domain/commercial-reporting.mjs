@@ -10,7 +10,7 @@ function principal(value) {
 }
 function integer(value, field) {
   const raw = value ?? 0;
-  const validType = typeof raw === "number" || (typeof raw === "string" && /^(0|[1-9]\\d*)$/.test(raw));
+  const validType = typeof raw === "number" || (typeof raw === "string" && /^(0|[1-9]\d*)$/.test(raw));
   const result = validType ? Number(raw) : Number.NaN;
   if (!Number.isSafeInteger(result) || result < 0) {
     throw new DomainError("REPORT_TOTAL_OUT_OF_RANGE", field + " exceeds the supported reporting range.", 500);

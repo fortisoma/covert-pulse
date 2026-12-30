@@ -46,14 +46,19 @@ async function competingMutation(invoiceId, first, second, label) {
     await a.query("COMMIT");
     await waitingLock;
 
-    await second(b);
-    await b.query("COMMIT");
+    try {
+      await second(b);
+    } catch (error) {
+      if (error.code !== "23514") throw error;
+      await b.query("ROLLBACK");
+      return error;
+    }
+    await b.query("ROLLBACK");
     throw new Error(label + ": competing mutation unexpectedly succeeded");
   } catch (error) {
     if (error.message === label + ": competing mutation unexpectedly succeeded") throw error;
     if (b) { try { await b.query("ROLLBACK"); } catch {} }
-    if (error.code !== "23514") throw error;
-    return error;
+    throw error;
   } finally {
     try { await a.query("ROLLBACK"); } catch {}
     try { await b.query("ROLLBACK"); } catch {}

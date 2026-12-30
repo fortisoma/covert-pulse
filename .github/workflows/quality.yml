@@ -108,6 +108,16 @@ jobs:
         env:
           CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test
         run: node apps/platform/database/tests/quote-lifecycle-concurrency.mjs
+      - name: Apply invoice quotation integrity migration 008
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d covert_pulse_test \
+            -f apps/platform/database/migrations/008_invoice_quote_integrity.sql
+      - name: Verify invoice quotation integrity
+        env:
+          CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test
+        run: node apps/platform/database/tests/invoice-quote-integrity.mjs
       - name: Verify tenant isolation and append-only audit
         env:
           PGPASSWORD: postgres

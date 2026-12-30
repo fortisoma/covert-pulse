@@ -195,6 +195,51 @@ try {
   assert.equal(receiptReplay.netReceivedMinor, 12000);
   assert.equal(receiptReplay.outstandingMinor, 0);
 
+  const firstRefundInput = {
+    invoiceId: firstBody.data.id,
+    receiptId: firstReceipt.payment.id,
+    amountMinor: 2000,
+    reference: "REFUND-001",
+    idempotencyKey: "refund-one-" + randomUUID()
+  };
+  const firstRefund = await invoiceService.refundReceipt(servicePrincipal, firstRefundInput);
+  assert.equal(firstRefund.invoice.status, "partially_paid");
+  assert.equal(firstRefund.netReceivedMinor, 10000);
+  assert.equal(firstRefund.outstandingMinor, 2000);
+  assert.equal(firstRefund.replayed, false);
+
+  const refundReplay = await invoiceService.refundReceipt(servicePrincipal, firstRefundInput);
+  assert.equal(refundReplay.replayed, true);
+  assert.equal(refundReplay.refund.id, firstRefund.refund.id);
+  assert.equal(refundReplay.netReceivedMinor, 10000);
+
+  await assert.rejects(
+    invoiceService.refundReceipt(servicePrincipal, {
+      ...firstRefundInput,
+      amountMinor: 3001,
+      idempotencyKey: "refund-exceeds-original-" + randomUUID()
+    }),
+    error => error.code === "REFUND_EXCEEDS_RECEIPT" && error.status === 409
+  );
+  const finalRefund = await invoiceService.refundReceipt(servicePrincipal, {
+    invoiceId: firstBody.data.id,
+    receiptId: firstReceipt.payment.id,
+    amountMinor: 3000,
+    reference: "REFUND-002",
+    idempotencyKey: "refund-two-" + randomUUID()
+  });
+  assert.equal(finalRefund.invoice.status, "partially_paid");
+  assert.equal(finalRefund.netReceivedMinor, 7000);
+  assert.equal(finalRefund.outstandingMinor, 5000);
+
+  const crossTenantRefund = await invoiceService.refundReceipt(servicePrincipal, {
+    invoiceId: ids.secondTenantInvoice,
+    receiptId: "00000000-0000-4000-8000-000000000000",
+    amountMinor: 100,
+    idempotencyKey: "cross-tenant-refund-" + randomUUID()
+  }).catch(error => error);
+  assert.equal(crossTenantRefund.code, "NOT_FOUND");
+
   const crossOrigin = await send(payload, { origin: "https://attacker.example" });
   assert.equal(crossOrigin.status, 403);
   assert.equal((await crossOrigin.json()).error, "CSRF_REJECTED");
@@ -205,20 +250,20 @@ try {
        (SELECT COUNT(*)::integer FROM invoice_creation_idempotency WHERE tenant_id=$1 AND idempotency_key=$3) AS creation_claims,
        (SELECT COUNT(*)::integer FROM invoice_payments WHERE tenant_id=$1 AND invoice_id=$5) AS payments,
        (SELECT COUNT(*)::integer FROM invoice_payment_idempotency WHERE tenant_id=$1 AND invoice_id=$5) AS payment_claims,
-       (SELECT COUNT(*)::integer FROM enquiry_activities WHERE tenant_id=$1 AND enquiry_id=$4 AND activity_type IN ('invoice.created','invoice.issued','invoice.payment_received')) AS activities,
+       (SELECT COUNT(*)::integer FROM enquiry_activities WHERE tenant_id=$1 AND enquiry_id=$4 AND activity_type IN ('invoice.created','invoice.issued','invoice.payment_received','invoice.payment_refunded')) AS activities,
        (SELECT COUNT(*)::integer FROM audit_events WHERE tenant_id=$1 AND
           ((entity_type='invoice' AND entity_id=$5 AND action IN ('invoice.created','invoice.issued')) OR
-           (entity_type='invoice_payment' AND action='invoice.payment_received'))) AS audits`,
+           (entity_type='invoice_payment' AND action IN ('invoice.payment_received','invoice.payment_refunded')))) AS audits`,
     [ids.tenant, ids.quote, idempotencyKey, ids.enquiry, firstBody.data.id]
   );
   assert.deepEqual(counts.rows[0], {
-    invoices: 1, creation_claims: 1, payments: 2, payment_claims: 2, activities: 4, audits: 4
+    invoices: 1, creation_claims: 1, payments: 4, payment_claims: 4, activities: 6, audits: 6
   });
   const finalInvoice = await invoiceService.get(
     servicePrincipal, firstBody.data.id
   );
-  assert.equal(finalInvoice.status, "paid");
-  assert.equal(finalInvoice.version, 4);
+  assert.equal(finalInvoice.status, "partially_paid");
+  assert.equal(finalInvoice.version, 6);
 
   const reportingService = createCommercialReportingService({ repository });
   const commercialSummary = await reportingService.summary(servicePrincipal);
@@ -232,9 +277,9 @@ try {
     invoiceCount: 1,
     invoicedValueMinor: 12000,
     grossReceiptsMinor: 12000,
-    refundsMinor: 0,
-    netCollectedMinor: 12000,
-    outstandingMinor: 0
+    refundsMinor: 5000,
+    netCollectedMinor: 7000,
+    outstandingMinor: 5000
   });
 
   const secondTenantHeaders = {
@@ -273,6 +318,15 @@ try {
     idempotencyKey: "second-tenant-receipt-" + randomUUID()
   });
   assert.equal(secondTenantReceipt.outstandingMinor, 6000);
+  const secondTenantRefund = await invoiceService.refundReceipt(secondTenantPrincipal, {
+    invoiceId: secondTenantInvoice.data.id,
+    receiptId: secondTenantReceipt.payment.id,
+    amountMinor: 1000,
+    reference: "SECOND-TENANT-REFUND",
+    idempotencyKey: "second-tenant-refund-" + randomUUID()
+  });
+  assert.equal(secondTenantRefund.netReceivedMinor, 2000);
+  assert.equal(secondTenantRefund.outstandingMinor, 7000);
 
   const firstTenantSummaryAfterOtherTenantWrites = await reportingService.summary(servicePrincipal);
   assert.deepEqual(firstTenantSummaryAfterOtherTenantWrites, commercialSummary);
@@ -287,17 +341,18 @@ try {
     invoiceCount: 1,
     invoicedValueMinor: 9000,
     grossReceiptsMinor: 3000,
-    refundsMinor: 0,
-    netCollectedMinor: 3000,
-    outstandingMinor: 6000
+    refundsMinor: 1000,
+    netCollectedMinor: 2000,
+    outstandingMinor: 7000
   });
 
   console.log("PASS: authenticated route resolves real PostgreSQL membership and creates one tenant-scoped invoice.");
   console.log("PASS: same-key invoice replay returns the original; changed request conflicts without duplication.");
   console.log("PASS: invoice is issued, partially paid, then fully paid through the domain service.");
   console.log("PASS: receipt replay recovers the original ledger entry; overpayment is rejected.");
-  console.log("PASS: invoice, receipts, idempotency claims, activity and audit reconcile exactly once.");
-  console.log("PASS: commercial reporting reconciles the accepted quote, issued invoice, gross and net receipts, and zero outstanding balance.");
+  console.log("PASS: partial refunds, cumulative receipt limits, same-key refund replay and refund audit/activity reconcile in PostgreSQL.");
+  console.log("PASS: refund reconciliation reports gross receipts, refunds, net collected cash and outstanding invoice balance independently.");
+  console.log("PASS: cross-tenant refund attempts cannot access another tenant's invoice.");
   console.log("PASS: a second tenant's accepted quote, partially paid invoice and receipt are excluded from the first tenant's commercial summary.");
   console.log("PASS: second-tenant invoice and payment activity remain isolated from the first tenant's commercial summary.");
   console.log("PASS: cross-origin mutation is rejected before invoice creation.");

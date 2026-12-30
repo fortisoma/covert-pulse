@@ -6,13 +6,13 @@ import { createTenantPrincipalResolver } from "./tenant-principal.mjs";
 const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const userId = "11111111-1111-4111-8111-111111111111";
 
-async function verifiedPrincipal() {
+async function verifiedPrincipal(role = "tenant_owner") {
   const resolver = createTenantPrincipalResolver({
     sessionVerifier: { async verify() {
       return { issuer: "https://identity.example", subject: "subject-1", expiresAt: 2000 };
     } },
     membershipDirectory: { async resolveActiveMembership() {
-      return { userId, tenantId, role: "tenant_owner" };
+      return { userId, tenantId, role };
     } },
     clock: () => 1000
   });
@@ -35,6 +35,25 @@ test("serves a no-store commercial summary only after tenant authentication", as
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
   assert.deepEqual(await response.json(), {
     data: { currency: "GBP", enquiryCount: 4, netCollectedMinor: 25000 }
+  });
+  assert.equal(receivedPrincipal, principal);
+});
+
+test("serves commercial reporting to a verified read-only tenant member", async () => {
+  const principal = await verifiedPrincipal("read_only");
+  let receivedPrincipal;
+  const route = createCommercialReportingRoute({
+    boundary: { async authenticate() { return principal; } },
+    reportingService: { async summary(value) {
+      receivedPrincipal = value;
+      return { currency: "GBP", enquiryCount: 2, netCollectedMinor: 5000 };
+    } }
+  });
+  const response = await route(new Request("https://app.example/api/commercial/summary"));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), {
+    data: { currency: "GBP", enquiryCount: 2, netCollectedMinor: 5000 }
   });
   assert.equal(receivedPrincipal, principal);
 });

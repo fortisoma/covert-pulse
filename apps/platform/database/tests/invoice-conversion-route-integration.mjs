@@ -232,6 +232,32 @@ try {
   assert.equal(finalRefund.netReceivedMinor, 7000);
   assert.equal(finalRefund.outstandingMinor, 5000);
 
+  const fullRefund = await invoiceService.refundReceipt(servicePrincipal, {
+    invoiceId: firstBody.data.id,
+    receiptId: secondReceipt.payment.id,
+    amountMinor: 7000,
+    reference: "REFUND-FULL-LIFECYCLE",
+    idempotencyKey: "refund-full-lifecycle-" + randomUUID()
+  });
+  assert.equal(fullRefund.invoice.status, "issued",
+    "fully refunding all collected cash must return the invoice to issued state");
+  assert.equal(fullRefund.netReceivedMinor, 0);
+  assert.equal(fullRefund.outstandingMinor, 12000);
+  assert.equal(fullRefund.invoice.version, 7);
+
+  const recollected = await invoiceService.recordReceipt(servicePrincipal, {
+    invoiceId: firstBody.data.id,
+    amountMinor: 12000,
+    reference: "BANK-RECEIPT-AFTER-FULL-REFUND",
+    paymentMethod: "bank_transfer",
+    idempotencyKey: "receipt-after-full-refund-" + randomUUID()
+  });
+  assert.equal(recollected.invoice.status, "paid",
+    "an issued invoice after full refund must accept a new valid receipt");
+  assert.equal(recollected.netReceivedMinor, 12000);
+  assert.equal(recollected.outstandingMinor, 0);
+  assert.equal(recollected.invoice.version, 8);
+
   const crossOrigin = await send(payload, { origin: "https://attacker.example" });
   assert.equal(crossOrigin.status, 403);
   assert.equal((await crossOrigin.json()).error, "CSRF_REJECTED");
@@ -249,13 +275,13 @@ try {
     [ids.tenant, ids.quote, idempotencyKey, ids.enquiry, firstBody.data.id]
   );
   assert.deepEqual(counts.rows[0], {
-    invoices: 1, creation_claims: 1, payments: 4, payment_claims: 4, activities: 6, audits: 6
+    invoices: 1, creation_claims: 1, payments: 6, payment_claims: 6, activities: 8, audits: 8
   });
   const finalInvoice = await invoiceService.get(
     servicePrincipal, firstBody.data.id
   );
-  assert.equal(finalInvoice.status, "partially_paid");
-  assert.equal(finalInvoice.version, 6);
+  assert.equal(finalInvoice.status, "paid");
+  assert.equal(finalInvoice.version, 8);
 
   const reportingService = createCommercialReportingService({ repository });
   const commercialSummary = await reportingService.summary(servicePrincipal);
@@ -268,10 +294,10 @@ try {
     enquiryToAcceptedQuotePercent: 100,
     invoiceCount: 1,
     invoicedValueMinor: 12000,
-    grossReceiptsMinor: 12000,
-    refundsMinor: 5000,
-    netCollectedMinor: 7000,
-    outstandingMinor: 5000
+    grossReceiptsMinor: 24000,
+    refundsMinor: 12000,
+    netCollectedMinor: 12000,
+    outstandingMinor: 0
   });
 
   const secondTenantHeaders = {
@@ -458,6 +484,7 @@ try {
   console.log("PASS: invoice is issued, partially paid, then fully paid through the domain service.");
   console.log("PASS: receipt replay recovers the original ledger entry; overpayment is rejected.");
   console.log("PASS: partial refunds, cumulative receipt limits, same-key refund replay and refund audit/activity reconcile in PostgreSQL.");
+  console.log("PASS: a full refund restores issued status; a subsequent receipt recollects the invoice and returns it to paid.");
   console.log("PASS: refund reconciliation reports gross receipts, refunds, net collected cash and outstanding invoice balance independently.");
   console.log("PASS: cross-tenant refund attempts cannot access another tenant's invoice.");
   console.log("PASS: a second tenant's accepted quote, partially paid invoice and receipt are excluded from the first tenant's commercial summary.");

@@ -156,6 +156,11 @@ jobs:
         env:
           CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test
         run: node apps/platform/database/tests/commercial-reporting-reconciliation.mjs
+      - name: Benchmark commercial reporting with disposable tenant data
+        env:
+          CP_DISPOSABLE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/covert_pulse_test
+          CP_REPORTING_BENCHMARK_ROWS: 1500
+        run: node apps/platform/database/tests/commercial-reporting-performance.mjs
       - name: Verify tenant isolation and append-only audit
         env:
           PGPASSWORD: postgres

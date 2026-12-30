@@ -25,4 +25,10 @@ The commercial reporting service reads a single tenant-scoped aggregate inside t
 
 ## Verification
 
+- Apply migration 007 only after reviewing the duplicate-acceptance preflight output. It deliberately aborts if an enquiry already has multiple accepted quotations; resolve those records explicitly rather than silently choosing a winner.
+- On a disposable database containing migrations 001–006, run the migration-preflight test first, then the quote lifecycle concurrency test after migration 007 has succeeded:
+  - `CP_DISPOSABLE_DATABASE_URL=postgres://.../covert_pulse_test node apps/platform/database/tests/quote-lifecycle-migration-preflight.mjs`
+  - `CP_DISPOSABLE_DATABASE_URL=postgres://.../covert_pulse_test node apps/platform/database/tests/quote-lifecycle-concurrency.mjs`
+- Both scripts refuse database names that do not contain `test`, `disposable` or `ci`. Use a dedicated disposable database with a role able to create the fixture records and inspect lock waits. Never point these tests at customer or production data.
+
 `tests/tenant-isolation.sql` is an executable integration test intended for a disposable PostgreSQL database. It verifies read isolation, cross-tenant write rejection, append-only audit and payment-ledger behaviour, invoice/payment tenant isolation, and the restricted identity lookup function, including revoked and cross-tenant membership rejection. Never run it against a database containing customer data.

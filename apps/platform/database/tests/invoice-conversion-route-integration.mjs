@@ -84,12 +84,19 @@ try {
     [ids.secondQuote, ids.secondTenant, ids.secondEnquiry, ids.user]
   );
 
+  const readOnlySessionToken = "integration-read-only-session-" + randomUUID();
+  const readOnlySubject = "invoice-read-only-session-" + randomUUID();
   const boundary = createPostgresAuthenticatedRequestBoundary({
     pool,
     sessionVerifier: {
       async verify(token) {
-        assert.equal(token, sessionToken);
-        return { issuer, subject, expiresAt: Date.now() + 60_000 };
+        if (token === sessionToken) {
+          return { issuer, subject, expiresAt: Date.now() + 60_000 };
+        }
+        if (token === readOnlySessionToken) {
+          return { issuer, subject: readOnlySubject, expiresAt: Date.now() + 60_000 };
+        }
+        throw new Error("Unexpected integration session token.");
       }
     },
     expectedOrigin: origin
@@ -471,11 +478,20 @@ try {
   );
 
   // Read-only tenant membership can inspect invoices but cannot mutate them.
-  const readOnlyPrincipal = {
-    userId: readOnlyUserId,
-    tenantId: ids.tenant,
-    role: "read_only"
-  };
+  const readOnlyPrincipal = await boundary.authenticate(new Request(
+    "https://app.example.test/api/invoices",
+    {
+      method: "GET",
+      headers: {
+        cookie: SESSION_COOKIE_NAME + "=" + readOnlySessionToken,
+        origin,
+        [WORKSPACE_SELECTION_HEADER]: ids.tenant
+      }
+    }
+  ));
+  assert.equal(readOnlyPrincipal.userId, readOnlyUserId);
+  assert.equal(readOnlyPrincipal.tenantId, ids.tenant);
+  assert.equal(readOnlyPrincipal.role, "read_only");
   const readOnlyInvoice = await invoiceService.get(readOnlyPrincipal, firstBody.data.id);
   assert.equal(readOnlyInvoice.id, firstBody.data.id);
   assert.equal(readOnlyInvoice.status, "paid");

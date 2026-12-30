@@ -1,6 +1,6 @@
 # Platform database
 
-The PostgreSQL migrations are applied in numeric order: `001_initial_tenant_schema.sql`, `002_follow_up_tasks_and_activity.sql`, then `003_trusted_identity_lookup.sql`, followed by `004_quotes.sql`, `005_invoices_and_payment_ledger.sql` and `006_invoice_payment_idempotency.sql`.
+The PostgreSQL migrations are applied in numeric order: `001_initial_tenant_schema.sql`, `002_follow_up_tasks_and_activity.sql`, then `003_trusted_identity_lookup.sql`, followed by `004_quotes.sql`, `005_invoices_and_payment_ledger.sql` and `006_invoice_payment_idempotency.sql`, followed by `007_quote_lifecycle_integrity.sql`.
 
 ## Runtime contract
 

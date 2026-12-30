@@ -479,6 +479,70 @@ try {
     outstandingMinor: 7700
   });
 
+  // Lifecycle invariants: optimistic concurrency and unsupported transitions.
+  await assert.rejects(
+    invoiceService.issue(servicePrincipal, {
+      invoiceId: firstBody.data.id,
+      expectedVersion: 7
+    }),
+    error => error.code === "VERSION_CONFLICT" && error.status === 409
+  );
+  await assert.rejects(
+    invoiceService.issue(servicePrincipal, {
+      invoiceId: firstBody.data.id,
+      expectedVersion: 8
+    }),
+    error => error.code === "INVALID_INVOICE_TRANSITION"
+  );
+
+  const lifecycleDraft = await invoiceService.create(servicePrincipal, {
+    enquiryId: ids.enquiry,
+    reference: "INV-LIFECYCLE-DRAFT",
+    description: "Lifecycle transition test invoice",
+    amountMinor: 2500,
+    dueAt: "2027-01-20T12:00:00.000Z"
+  });
+  assert.equal(lifecycleDraft.status, "draft");
+  await assert.rejects(
+    invoiceService.recordReceipt(servicePrincipal, {
+      invoiceId: lifecycleDraft.id,
+      amountMinor: 500,
+      reference: "DRAFT-RECEIPT-REJECTED",
+      paymentMethod: "bank_transfer",
+      idempotencyKey: "draft-receipt-" + randomUUID()
+    }),
+    error => error.code === "INVALID_INVOICE_TRANSITION"
+  );
+  await assert.rejects(
+    invoiceService.refundReceipt(servicePrincipal, {
+      invoiceId: lifecycleDraft.id,
+      receiptId: "not-a-receipt",
+      amountMinor: 100,
+      idempotencyKey: "draft-refund-" + randomUUID()
+    }),
+    error => error.code === "INVALID_INVOICE_TRANSITION"
+  );
+  await assert.rejects(
+    invoiceService.issue(servicePrincipal, {
+      invoiceId: lifecycleDraft.id,
+      expectedVersion: 2
+    }),
+    error => error.code === "VERSION_CONFLICT" && error.status === 409
+  );
+  const lifecycleIssued = await invoiceService.issue(servicePrincipal, {
+    invoiceId: lifecycleDraft.id,
+    expectedVersion: 1
+  });
+  assert.equal(lifecycleIssued.status, "issued");
+  assert.equal(lifecycleIssued.version, 2);
+  await assert.rejects(
+    invoiceService.issue(servicePrincipal, {
+      invoiceId: lifecycleDraft.id,
+      expectedVersion: 2
+    }),
+    error => error.code === "INVALID_INVOICE_TRANSITION"
+  );
+
   console.log("PASS: authenticated route resolves real PostgreSQL membership and creates one tenant-scoped invoice.");
   console.log("PASS: same-key invoice replay returns the original; changed request conflicts without duplication.");
   console.log("PASS: invoice is issued, partially paid, then fully paid through the domain service.");
@@ -492,6 +556,8 @@ try {
   console.log("PASS: concurrent refunds serialize against the invoice and cannot collectively exceed the original receipt.");
   console.log("PASS: concurrent receipt and refund operations serialize to a reconciled net balance and invoice status.");
   console.log("PASS: concurrent same-key receipt and refund retries create one ledger entry and replay the original result.");
+  console.log("PASS: stale invoice versions conflict and repeated issue transitions are rejected.");
+  console.log("PASS: draft invoices reject receipts and refunds; valid issue transition advances the version exactly once.");
   console.log("PASS: cross-origin mutation is rejected before invoice creation.");
   console.log("NOTE: immutable fixtures remain in this disposable CI database by design.");
 } finally {

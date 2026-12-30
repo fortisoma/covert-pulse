@@ -13,7 +13,7 @@ if (!/(test|disposable|ci)/i.test(databaseName)) {
 
 const pool = new pg.Pool({
   connectionString: databaseUrl,
-  max: 6,
+  max: 8,
   application_name: "covert-pulse-quote-lifecycle-test"
 });
 const ids = {

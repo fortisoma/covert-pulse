@@ -182,6 +182,8 @@ VALUES
   ('bbbbbbbb-0000-4000-8000-000000000010','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
    'bbbbbbbb-0000-4000-8000-000000000001','B-Q-001','Office cleaning',25000,'accepted','2026-12-27T11:00:00Z','2026-12-27T11:30:00Z','22222222-2222-4222-8222-222222222222');
 
+BEGIN;
+
 INSERT INTO invoices
   (id,tenant_id,enquiry_id,quote_id,reference,description,amount_minor,status,issued_at,created_by)
 VALUES
@@ -209,6 +211,8 @@ WHERE id IN (
   'aaaaaaaa-0000-4000-8000-000000000020',
   'bbbbbbbb-0000-4000-8000-000000000020'
 );
+
+COMMIT;
 
 INSERT INTO invoice_payment_idempotency
   (tenant_id,idempotency_key,request_hash,invoice_id,entry_type,created_by)

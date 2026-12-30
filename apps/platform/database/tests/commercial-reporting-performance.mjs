@@ -161,15 +161,39 @@ try {
   const indexedSummary = summarize("indexed");
   const unindexedSummary = summarize("unindexed");
   const restoredSummary = summarize("restored");
-  const indexScanStatus = phaseResults.map(({indexed,restored}) => {
-    const hasPaymentIndex = result => {
-      const nodes=[]; const walk=n=>{if(!n||typeof n!=="object")return;if(n["Node Type"])nodes.push(n);for(const v of Object.values(n)){if(Array.isArray(v))v.forEach(walk);else if(v&&typeof v==="object")walk(v);}};
-      walk(result.plan.Plan);
-      return nodes.some(n=>n["Node Type"]==="Index Only Scan"&&n["Index Name"]==="invoice_payments_reporting_cover_idx");
+  const reportingIndexNames = [
+    "quotes_reporting_accepted_cover_idx",
+    "invoices_reporting_active_cover_idx",
+    "invoice_payments_reporting_cover_idx"
+  ];
+  const collectIndexScans = result => {
+    const scans=[];
+    const walk=node=>{
+      if(!node||typeof node!=="object")return;
+      if(node["Index Name"]) scans.push({
+        indexName:node["Index Name"],
+        nodeType:node["Node Type"],
+        actualRows:node["Actual Rows"],
+        heapFetches:node["Heap Fetches"]??0
+      });
+      for(const value of Object.values(node)){
+        if(Array.isArray(value))value.forEach(walk);
+        else if(value&&typeof value==="object")walk(value);
+      }
     };
-    return {indexed:hasPaymentIndex(indexed),restored:hasPaymentIndex(restored)};
-  });
-  assert.ok(indexScanStatus.every(s=>s.indexed&&s.restored),"payment covering index must be selected before and after every restoration");
+    walk(result.plan.Plan);
+    return scans;
+  };
+  const indexScanStatus = phaseResults.map(({indexed,restored}) => ({
+    cycle:indexed===undefined?null:phaseResults.indexOf(phaseResults.find(r=>r.indexed===indexed))+1,
+    indexed:collectIndexScans(indexed),
+    restored:collectIndexScans(restored)
+  }));
+  assert.ok(
+    indexScanStatus.every(s=>s.indexed.some(scan=>scan.indexName==="invoice_payments_reporting_cover_idx"&&scan.nodeType==="Index Only Scan")
+      &&s.restored.some(scan=>scan.indexName==="invoice_payments_reporting_cover_idx"&&scan.nodeType==="Index Only Scan")),
+    "payment covering index must be selected before and after every restoration"
+  );
 
   const totals = (await client.query(reportingSql,[tenantId])).rows[0];
   assert.equal(Number(totals.enquiry_count),rowCount);
@@ -292,6 +316,7 @@ try {
     indexed:indexedSummary,unindexed:unindexedSummary,restored:restoredSummary,
     indexedImprovementPercent:Number(((unindexedSummary.medianExecutionTimeMs-indexedSummary.medianExecutionTimeMs)/unindexedSummary.medianExecutionTimeMs*100).toFixed(2)),
     indexedPaymentCoveringIndexUsed:indexedPaymentIndexUsed,
+    reportingIndexScanDiagnostics:indexScanStatus,
     reportingIndexStorageBytes:indexFootprint,
     totalReportingIndexStorageBytes:totalIndexBytes,
     writeMaintenance:writeMaintenanceSummary,

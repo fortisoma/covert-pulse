@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createInvoiceConversionRoute } from "./invoice-conversion-route.mjs";
 import { createTenantPrincipalResolver } from "./tenant-principal.mjs";
+import { createPostgresAuthenticatedRequestBoundary, SESSION_COOKIE_NAME, WORKSPACE_SELECTION_HEADER } from "./authenticated-request-boundary.mjs";
 
 const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const userId = "11111111-1111-4111-8111-111111111111";
@@ -61,6 +62,60 @@ test("creates an invoice through the verified principal and returns replay statu
   assert.equal(calls[0].principal.userId, userId);
   assert.equal(Object.hasOwn(calls[0].input, "tenantId"), false);
   assert.equal(Object.hasOwn(calls[0].input, "role"), false);
+});
+
+test("uses the PostgreSQL-backed session and membership boundary with origin protection", async () => {
+  const membershipQueries = [];
+  const boundary = createPostgresAuthenticatedRequestBoundary({
+    pool: { async query(sql, params) {
+      membershipQueries.push({ sql, params });
+      return { rows: [{ user_id: userId, tenant_id: tenantId, role: "tenant_owner" }] };
+    } },
+    sessionVerifier: { async verify(token) {
+      assert.equal(token, "opaque-session");
+      return { issuer: "https://identity.example", subject: "subject-1", expiresAt: 2000 };
+    } },
+    expectedOrigin: "https://app.example.test",
+    clock: () => 1000
+  });
+  const calls = [];
+  const route = createInvoiceConversionRoute({
+    boundary,
+    invoiceService: { async create(principal, input) {
+      calls.push({ principal, input });
+      return { id: "invoice-from-real-boundary", replayed: false };
+    } }
+  });
+  const trustedHeaders = {
+    cookie: SESSION_COOKIE_NAME + "=opaque-session",
+    origin: "https://app.example.test",
+    [WORKSPACE_SELECTION_HEADER]: tenantId
+  };
+  const accepted = await route(request(payload, { headers: trustedHeaders }));
+  assert.equal(accepted.status, 201);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].principal.tenantId, tenantId);
+  assert.equal(calls[0].principal.userId, userId);
+  assert.equal(membershipQueries.length, 1);
+  assert.deepEqual(membershipQueries[0].params, [
+    "https://identity.example", "subject-1", tenantId
+  ]);
+
+  const crossOrigin = await route(request(payload, {
+    headers: { ...trustedHeaders, origin: "https://attacker.example" }
+  }));
+  assert.equal(crossOrigin.status, 403);
+  assert.deepEqual(await crossOrigin.json(), {
+    error: "CSRF_REJECTED",
+    message: "The request could not be validated."
+  });
+  assert.equal(calls.length, 1);
+
+  const missingCookie = await route(request(payload, {
+    headers: { origin: "https://app.example.test", [WORKSPACE_SELECTION_HEADER]: tenantId }
+  }));
+  assert.equal(missingCookie.status, 401);
+  assert.equal(calls.length, 1);
 });
 
 test("requires an accepted quote and stable idempotency key before invoking the service", async () => {

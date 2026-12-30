@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { createInvoiceService } from "../../src/domain/invoices.mjs";
+import { createCommercialReportingService } from "../../src/domain/commercial-reporting.mjs";
 import { createInvoiceConversionRoute } from "../../src/infrastructure/invoice-conversion-route.mjs";
 import {
   createPostgresAuthenticatedRequestBoundary,
@@ -200,11 +201,29 @@ try {
   assert.equal(finalInvoice.status, "paid");
   assert.equal(finalInvoice.version, 4);
 
+  const reportingService = createCommercialReportingService({ repository });
+  const commercialSummary = await reportingService.summary(servicePrincipal);
+  assert.deepEqual(commercialSummary, {
+    currency: "GBP",
+    enquiryCount: 1,
+    acceptedQuoteCount: 1,
+    acceptedEnquiryCount: 1,
+    acceptedQuoteValueMinor: 12000,
+    enquiryToAcceptedQuotePercent: 100,
+    invoiceCount: 1,
+    invoicedValueMinor: 12000,
+    grossReceiptsMinor: 12000,
+    refundsMinor: 0,
+    netCollectedMinor: 12000,
+    outstandingMinor: 0
+  });
+
   console.log("PASS: authenticated route resolves real PostgreSQL membership and creates one tenant-scoped invoice.");
   console.log("PASS: same-key invoice replay returns the original; changed request conflicts without duplication.");
   console.log("PASS: invoice is issued, partially paid, then fully paid through the domain service.");
   console.log("PASS: receipt replay recovers the original ledger entry; overpayment is rejected.");
   console.log("PASS: invoice, receipts, idempotency claims, activity and audit reconcile exactly once.");
+  console.log("PASS: commercial reporting reconciles the accepted quote, issued invoice, gross and net receipts, and zero outstanding balance.");
   console.log("PASS: cross-origin mutation is rejected before invoice creation.");
   console.log("NOTE: immutable fixtures remain in this disposable CI database by design.");
 } finally {

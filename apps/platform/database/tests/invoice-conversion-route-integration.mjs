@@ -232,14 +232,6 @@ try {
   assert.equal(finalRefund.netReceivedMinor, 7000);
   assert.equal(finalRefund.outstandingMinor, 5000);
 
-  const crossTenantRefund = await invoiceService.refundReceipt(servicePrincipal, {
-    invoiceId: ids.secondTenantInvoice,
-    receiptId: "00000000-0000-4000-8000-000000000000",
-    amountMinor: 100,
-    idempotencyKey: "cross-tenant-refund-" + randomUUID()
-  }).catch(error => error);
-  assert.equal(crossTenantRefund.code, "NOT_FOUND");
-
   const crossOrigin = await send(payload, { origin: "https://attacker.example" });
   assert.equal(crossOrigin.status, 403);
   assert.equal((await crossOrigin.json()).error, "CSRF_REJECTED");
@@ -327,6 +319,16 @@ try {
   });
   assert.equal(secondTenantRefund.netReceivedMinor, 2000);
   assert.equal(secondTenantRefund.outstandingMinor, 7000);
+
+  await assert.rejects(
+    invoiceService.refundReceipt(servicePrincipal, {
+      invoiceId: secondTenantInvoice.data.id,
+      receiptId: secondTenantReceipt.payment.id,
+      amountMinor: 100,
+      idempotencyKey: "cross-tenant-refund-" + randomUUID()
+    }),
+    error => error.code === "NOT_FOUND" && error.status === 404
+  );
 
   const firstTenantSummaryAfterOtherTenantWrites = await reportingService.summary(servicePrincipal);
   assert.deepEqual(firstTenantSummaryAfterOtherTenantWrites, commercialSummary);

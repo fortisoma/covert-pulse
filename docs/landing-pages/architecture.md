@@ -68,3 +68,28 @@ The page's current CTA leads to explanatory content or the existing website. It 
 - The GitHub Pages publisher concurrency configuration has been stabilised in the default branch (PR #6; merge commit `6169137a78c909245836f27c45e00514ac5cc4ee`).
 - The design-preview publication must still complete successfully and the nested URL must be checked before it is presented as live.
 - PR #3 remains open and draft; no merge to `main` of the homepage redesign or landing-page content has occurred.
+
+## Contractor Growth Network website integration
+
+**Status:** Website section implemented on `design/opportunity-control-experience`; network itself is proposed and not launched.
+
+The homepage includes a dedicated Community section between the audience positioning and FAQ. It introduces the Contractor Growth Network, explains three proposed value pillars (peer conversations, practical resources and structured learning), and clearly labels the initiative as a pilot in development. The navigation includes a Community anchor.
+
+### Integration boundary
+
+- The website remains the owned COVERT PULSE discovery and authority surface.
+- A future Skool or alternative community destination must be configured and verified before any external join link is activated.
+- No external community URL, member registration, payment, tracking or personal-data collection is currently configured.
+- The current CTA returns visitors to the existing on-site opportunity diagnostic; it does not claim that membership is open.
+- The website must not display fabricated member counts, testimonials, events, activity or outcomes.
+
+### Pilot governance
+
+The proposed pilot's audience, discovery evidence, operating cadence, moderation, privacy, measures and launch approval gates are defined in [the Contractor Growth Network Pilot Charter](../community/contractor-growth-network-pilot-charter.md).
+
+The proposed internal launch gates include at least 10 owner/operator discovery conversations, five explicit founding-participant commitments, three repeatedly evidenced problem themes, a named operator and approved community rules/privacy information. These are future decision thresholds, not achieved results or public claims.
+
+### Verification
+
+`tests/community.spec.js` checks the pilot status and messaging, community navigation, the absence of a live Skool link or unapproved lead capture, and narrow mobile viewport overflow. The shared website quality workflow must complete before this increment is treated as verified. Manual visual, keyboard and assistive-technology review remains required.
+

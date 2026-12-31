@@ -1,4 +1,4 @@
-import "./community.css";
+import "../community.css";
 
 const app = document.querySelector("#app");
 const faq = document.querySelector("#faq");

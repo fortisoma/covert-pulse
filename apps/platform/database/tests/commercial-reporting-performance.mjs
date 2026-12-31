@@ -462,10 +462,13 @@ try {
       const writeOverheadMs=Number((writeMaintenanceSummary.scenarios.paymentsOnly.medianMs-writeMaintenanceSummary.unindexedMedianMs).toFixed(3));
       return {
         entriesPerInvoice:3,
+        tenantCount,
         tenantFilteredReportReadSavingsMs:readSavingsMs,
         allTenantPaymentWriteBatchRows:paymentWriteRows,
         paymentIndexWriteOverheadForBatchMs:writeOverheadMs,
-        tenantFilteredReportReadsToOffsetWriteOverhead:readSavingsMs>0?Math.ceil(writeOverheadMs/readSavingsMs):null
+        tenantFilteredReportReadsToOffsetWriteOverhead:readSavingsMs>0?Math.ceil(writeOverheadMs/readSavingsMs):null,
+        tenantScopedReportReadsPerFullTenantSweep:tenantCount,
+        fullTenantReportSweepsToOffsetWriteOverhead:readSavingsMs>0?Math.ceil(writeOverheadMs/(readSavingsMs*tenantCount)):null
       };
     });
 

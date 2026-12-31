@@ -13,7 +13,10 @@ export default defineConfig({
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "mobile-chromium", use: { ...devices["Pixel 7"] } }
+    { name: "mobile-chromium", use: { ...devices["Pixel 7"] } },
+    { name: "tablet-chromium", use: { ...devices["iPad Mini"], browserName: "chromium" } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    { name: "webkit", use: { ...devices["Desktop Safari"] } }
   ],
   webServer: {
     command: "npm run preview -- --host 127.0.0.1",

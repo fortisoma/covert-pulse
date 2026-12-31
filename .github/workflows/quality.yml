@@ -2,9 +2,9 @@ name: Website quality
 
 on:
   push:
-    branches: [main]
+    branches: [main, design/opportunity-control-experience, feat/conversion-landing-pages-v1]
   pull_request:
-    branches: [main]
+    branches: [main, design/opportunity-control-experience]
 
 permissions:
   contents: read
@@ -22,9 +22,11 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Audit dependency tree
+        run: npm audit --audit-level=high
       - name: Build production site
         run: npm run build
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium, Firefox and WebKit
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: Run browser checks
         run: npm test

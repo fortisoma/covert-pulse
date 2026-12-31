@@ -14,6 +14,8 @@ test("community section presents an honest contractor network pilot", async ({ p
 
 test("community navigation and primary action resolve to existing website sections", async ({ page }) => {
   await page.goto("/");
+  const menuToggle = page.locator(".menu-toggle");
+  if (await menuToggle.isVisible()) await menuToggle.click();
   await page.getByRole("navigation").getByRole("link", { name: "Community" }).click();
   await expect(page).toHaveURL(/#community$/);
   await page.locator("#community").getByRole("link", { name: /Explore your growth opportunities/ }).click();
